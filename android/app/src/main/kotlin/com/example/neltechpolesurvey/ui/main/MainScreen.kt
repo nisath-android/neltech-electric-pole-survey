@@ -27,11 +27,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -76,6 +78,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -266,21 +269,33 @@ fun MainScreen(
           modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-          Column {
-            Text("⚡ ${s.appTitle}", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "⚡ ${s.appTitle}",
+              color = Color.White,
+              fontWeight = FontWeight.ExtraBold,
+              fontSize = 15.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
             Text(
               text = s.appSubtitle,
               color = Color.White.copy(alpha = 0.85f),
-              fontSize = 11.sp
+              fontSize = 11.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
             )
           }
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { vm.toggleLang() }) {
-              Text("🌐 ${s.langBadge}", color = Color.White, fontWeight = FontWeight.Bold)
+          Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+              onClick = { vm.toggleLang() },
+              contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+              Text("🌐 ${s.langBadge}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
             }
             if (activeSession?.role == "SURVEYOR") {
               val unread = vm.dashboardData?.unreadNotifications ?: 0
@@ -292,12 +307,15 @@ fun MainScreen(
                 color = Color.White.copy(alpha = 0.16f),
                 shape = RoundedCornerShape(999.dp)
               ) {
-                Text("🔔 $unread", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                Text("🔔 $unread", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), maxLines = 1)
               }
             }
             if (activeSession != null) {
-              TextButton(onClick = { vm.logout() }) {
-                Text(s.logout, color = Color.White, fontSize = 12.sp)
+              TextButton(
+                onClick = { vm.logout() },
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+              ) {
+                Text(s.logout, color = Color.White, fontSize = 11.sp, maxLines = 1)
               }
             }
           }
@@ -312,26 +330,26 @@ fun MainScreen(
               selected = vm.adminPage == 0,
               onClick = { vm.setAdminTab(0) },
               icon = { Text("📊", fontSize = 18.sp) },
-              label = { Text(s.tabAdminOverview, fontWeight = FontWeight.Bold) }
+              label = { Text(s.tabAdminOverview, fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 2) }
             )
             NavigationBarItem(
               selected = vm.adminPage == 1,
               onClick = { vm.setAdminTab(1) },
               icon = { Text("🎁", fontSize = 18.sp) },
-              label = { Text(s.tabAdminOrders, fontWeight = FontWeight.Bold) }
+              label = { Text(s.tabAdminOrders, fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 2) }
             )
           } else {
             NavigationBarItem(
               selected = vm.surveyorPage == 0,
               onClick = { vm.setSurveyorTab(0) },
               icon = { Text("⚡", fontSize = 18.sp) },
-              label = { Text(s.tabSurvey, fontWeight = FontWeight.Bold) }
+              label = { Text(s.tabSurvey, fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 2) }
             )
             NavigationBarItem(
               selected = vm.surveyorPage == 1,
               onClick = { vm.setSurveyorTab(1) },
               icon = { Text("💰", fontSize = 18.sp) },
-              label = { Text(s.tabDashboard, fontWeight = FontWeight.Bold) }
+              label = { Text(s.tabDashboard, fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 2) }
             )
           }
         }
@@ -615,19 +633,28 @@ private fun UnpublishedMaintenanceView(
       border = BorderStroke(1.dp, NelLine)
     ) {
       Column(
-        modifier = Modifier.fillMaxWidth().padding(22.dp),
+        modifier = Modifier.fillMaxWidth().padding(18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
       ) {
-        Text("⏸️", fontSize = 40.sp)
-        Text(s.pausedTitle, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = NelInk)
-        Text(reason.ifBlank { s.pausedDefaultMsg }, color = NelMuted, fontSize = 14.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-          Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = NelGreen), modifier = Modifier.weight(1f)) {
-            Text("↻ ${s.checkAgainBtn}")
+        Text("⏸️", fontSize = 36.sp)
+        Text(s.pausedTitle, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = NelInk, textAlign = TextAlign.Center)
+        Text(reason.ifBlank { s.pausedDefaultMsg }, color = NelMuted, fontSize = 14.sp, textAlign = TextAlign.Center)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          Button(
+            onClick = onRetry,
+            colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+          ) {
+            Text("↻ ${s.checkAgainBtn}", fontSize = 12.sp, textAlign = TextAlign.Center)
           }
-          OutlinedButton(onClick = onAdminLogin, modifier = Modifier.weight(1f)) {
-            Text("🛡 ${s.adminLoginBtn}")
+          OutlinedButton(
+            onClick = onAdminLogin,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+          ) {
+            Text("🛡 ${s.adminLoginBtn}", fontSize = 12.sp, textAlign = TextAlign.Center)
           }
         }
       }
@@ -637,6 +664,7 @@ private fun UnpublishedMaintenanceView(
 
 /* ==================== LOGIN VIEW ==================== */
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LoginView(
   s: UiStrings,
@@ -668,7 +696,7 @@ private fun LoginView(
     modifier = Modifier
       .fillMaxSize()
       .verticalScroll(rememberScrollState())
-      .padding(18.dp),
+      .padding(14.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
     Card(
@@ -676,11 +704,11 @@ private fun LoginView(
       shape = RoundedCornerShape(22.dp),
       border = BorderStroke(1.dp, NelLine)
     ) {
-      Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(s.loginTitle, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = NelInk)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          FilterChip(selected = !isAdmin, onClick = { isAdmin = false }, label = { Text("👷 ${s.roleSurveyor}") })
-          FilterChip(selected = isAdmin, onClick = { isAdmin = true }, label = { Text("🛡 ${s.roleAdmin}") })
+      Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(s.loginTitle, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = NelInk)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          FilterChip(selected = !isAdmin, onClick = { isAdmin = false }, label = { Text("👷 ${s.roleSurveyor}", fontSize = 13.sp) })
+          FilterChip(selected = isAdmin, onClick = { isAdmin = true }, label = { Text("🛡 ${s.roleAdmin}", fontSize = 13.sp) })
         }
 
         if (!isAdmin) {
@@ -693,9 +721,10 @@ private fun LoginView(
             enabled = !isLoading,
             colors = ButtonDefaults.buttonColors(containerColor = NelMint, contentColor = NelGreen),
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().height(50.dp)
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
           ) {
-            Text("📧 ${s.oneTapGmailBtn}", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+            Text("📧 ${s.oneTapGmailBtn}", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, textAlign = TextAlign.Center)
           }
           OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text(s.phoneEmailLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
           OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(s.nameLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -710,10 +739,11 @@ private fun LoginView(
           enabled = !isLoading,
           colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
           shape = RoundedCornerShape(16.dp),
-          modifier = Modifier.fillMaxWidth().height(56.dp)
+          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) {
           if (isLoading) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp))
-          else Text("${s.continueBtn} →", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+          else Text("${s.continueBtn} →", fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         }
       }
     }
@@ -722,6 +752,7 @@ private fun LoginView(
 
 /* ==================== SURVEYOR PAGE 1: QUICK SURVEY ==================== */
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SurveyorQuickSurveyPage(
   vm: MainScreenViewModel,
@@ -768,7 +799,11 @@ private fun SurveyorQuickSurveyPage(
         }
       }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+      modifier = Modifier.fillMaxWidth()
+    ) {
       StatusPill("${s.todayLabel}: ${dash?.todayPoles ?: 0} | ₹${"%.2f".format(dash?.todayGift ?: 0.0)}", NelMint, NelGreen)
       StatusPill("${s.serialLabel}: ${vm.nextPoleSerial}", NelMint, NelGreen)
       if (pendingCount > 0) {
@@ -829,9 +864,16 @@ private fun SurveyorQuickSurveyPage(
             )
           }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalArrangement = Arrangement.Center
+        ) {
           Text("🟢 ${s.legendPole}   🟡 ${s.legendPending}   🔵 ${s.legendMe}", fontSize = 11.sp, color = NelMuted)
-          TextButton(onClick = onOpenLocDetails) {
+          TextButton(
+            onClick = onOpenLocDetails,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+          ) {
             Text("📊 ${s.accuracyAndStepsBtn}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
           }
         }
@@ -862,17 +904,19 @@ private fun SurveyorQuickSurveyPage(
           enabled = !vm.isLocating,
           colors = ButtonDefaults.buttonColors(containerColor = NelGoldBg, contentColor = NelInk),
           shape = RoundedCornerShape(16.dp),
-          modifier = Modifier.fillMaxWidth().height(58.dp)
+          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) {
           if (vm.isLocating) {
             CircularProgressIndicator(color = NelInk, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
-            Text(s.gettingFastGps, fontWeight = FontWeight.Bold)
+            Text(s.gettingFastGps, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
           } else {
             Text(
               text = "📍 ${if (vm.currentFix == null) s.getLocationBtn else s.refreshLocationBtn}",
-              fontSize = 16.sp,
-              fontWeight = FontWeight.ExtraBold
+              fontSize = 15.sp,
+              fontWeight = FontWeight.ExtraBold,
+              textAlign = TextAlign.Center
             )
           }
         }
@@ -939,20 +983,21 @@ private fun SurveyorQuickSurveyPage(
                 border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) NelGreen else NelLine),
                 modifier = Modifier.weight(1f)
               ) {
-                Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                   Image(
                     painter = painterResource(id = poleDrawableRes(pt)),
                     contentDescription = s.poleName(pt),
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(12.dp))
+                    modifier = Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(12.dp))
                   )
                   Spacer(Modifier.height(6.dp))
                   Text(
                     text = s.poleName(pt),
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 3
                   )
                 }
               }
@@ -965,10 +1010,11 @@ private fun SurveyorQuickSurveyPage(
           enabled = vm.currentFix != null && vm.selectedPoleType != null && vm.duplicateMatch == null && !vm.isSubmitting,
           colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
           shape = RoundedCornerShape(18.dp),
-          modifier = Modifier.fillMaxWidth().height(58.dp)
+          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) {
           if (vm.isSubmitting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp))
-          else Text("✓ ${s.submitSurveyBtn}", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+          else Text("✓ ${s.submitSurveyBtn}", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
         }
       }
     }
@@ -1001,13 +1047,18 @@ private fun SurveyorDashboardPage(
   ) {
     // Salary Card
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, NelLine)) {
-      Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-          Column {
+          Column(modifier = Modifier.weight(1f)) {
             Text(s.salaryOverviewHeader, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NelGreen)
             Text(vm.session?.name ?: s.surveyorDefaultName, fontSize = 14.sp, color = NelMuted)
           }
-          OutlinedButton(onClick = { vm.refreshSurveyorDashboard(false) }) { Text("↻ ${s.refreshBtn}", fontSize = 12.sp) }
+          OutlinedButton(
+            onClick = { vm.refreshSurveyorDashboard(false) },
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+          ) {
+            Text("↻ ${s.refreshBtn}", fontSize = 12.sp)
+          }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
           StatBox(s.monthlySalaryLabel, "₹${"%.0f".format(sal?.monthlySalary ?: 0.0)}", Modifier.weight(1f))
@@ -1017,41 +1068,67 @@ private fun SurveyorDashboardPage(
           StatBox(s.pendingLabel, "₹${"%.0f".format(sal?.pendingSalary ?: 0.0)}", Modifier.weight(1f), NelGoldInk)
           StatBox(s.totalTodayPolesLabel, "${d?.totalPoles ?: 0} / ${d?.todayPoles ?: 0}", Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          OutlinedButton(onClick = onOpenSalary, modifier = Modifier.weight(1f)) { Text("💰 ${s.salaryBtn}", fontSize = 12.sp) }
-          OutlinedButton(onClick = onOpenHistory, modifier = Modifier.weight(1f)) { Text("📜 ${s.historyBtn}", fontSize = 12.sp) }
-          OutlinedButton(onClick = onOpenNotifs, modifier = Modifier.weight(1f)) { Text("🔔 ${d?.unreadNotifications ?: 0}", fontSize = 12.sp) }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+          OutlinedButton(
+            onClick = onOpenSalary,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+          ) { Text("💰 ${s.salaryBtn}", fontSize = 11.sp, textAlign = TextAlign.Center) }
+          OutlinedButton(
+            onClick = onOpenHistory,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+          ) { Text("📜 ${s.historyBtn}", fontSize = 11.sp, textAlign = TextAlign.Center) }
+          OutlinedButton(
+            onClick = onOpenNotifs,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.weight(0.75f).heightIn(min = 42.dp)
+          ) { Text("🔔 ${d?.unreadNotifications ?: 0}", fontSize = 11.sp, textAlign = TextAlign.Center) }
         }
       }
     }
 
     // Gift Wallet & Orders Card
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, NelLine)) {
-      Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(s.giftWalletHeader, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NelGreen)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
           StatBox(s.availableGiftLabel, "₹${"%.2f".format(wal?.availableBalance ?: 0.0)}", Modifier.weight(1f), NelGreen)
           StatBox(s.reservedSpentLabel, "₹${"%.0f".format(wal?.reservedAmount ?: 0.0)} / ₹${"%.0f".format(wal?.spentAmount ?: 0.0)}", Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          OutlinedButton(onClick = { onOpenShoppingApp("https://www.amazon.in") }, modifier = Modifier.weight(1f)) { Text(s.amazonName, fontSize = 12.sp) }
-          OutlinedButton(onClick = { onOpenShoppingApp("https://www.flipkart.com") }, modifier = Modifier.weight(1f)) { Text(s.flipkartName, fontSize = 12.sp) }
-          OutlinedButton(onClick = { onOpenShoppingApp("https://www.meesho.com") }, modifier = Modifier.weight(1f)) { Text(s.meeshoName, fontSize = 12.sp) }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+          OutlinedButton(
+            onClick = { onOpenShoppingApp("https://www.amazon.in") },
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 40.dp)
+          ) { Text(s.amazonName, fontSize = 11.sp, textAlign = TextAlign.Center) }
+          OutlinedButton(
+            onClick = { onOpenShoppingApp("https://www.flipkart.com") },
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 40.dp)
+          ) { Text(s.flipkartName, fontSize = 11.sp, textAlign = TextAlign.Center) }
+          OutlinedButton(
+            onClick = { onOpenShoppingApp("https://www.meesho.com") },
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 40.dp)
+          ) { Text(s.meeshoName, fontSize = 11.sp, textAlign = TextAlign.Center) }
         }
         Button(
           onClick = onOpenGiftReq,
           colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
           shape = RoundedCornerShape(16.dp),
-          modifier = Modifier.fillMaxWidth().height(54.dp)
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
         ) {
-          Text("🎁 ${s.requestGiftBtn}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+          Text("🎁 ${s.requestGiftBtn}", fontWeight = FontWeight.Bold, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
         OutlinedButton(
           onClick = onOpenMyOrders,
           shape = RoundedCornerShape(16.dp),
-          modifier = Modifier.fillMaxWidth().height(50.dp)
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
         ) {
-          Text("📦 ${s.myGiftOrdersPrefix} (${d?.orders?.size ?: 0})", fontWeight = FontWeight.Bold)
+          Text("📦 ${s.myGiftOrdersPrefix} (${d?.orders?.size ?: 0})", fontWeight = FontWeight.Bold, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
       }
     }
@@ -1060,6 +1137,7 @@ private fun SurveyorDashboardPage(
 
 /* ==================== ADMIN 2-PAGE VIEWS ==================== */
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdminOverviewPage(
   vm: MainScreenViewModel,
@@ -1081,30 +1159,50 @@ private fun AdminOverviewPage(
   ) {
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, NelLine)) {
       Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("🛡 ${s.adminOverviewTitle}", fontWeight = FontWeight.ExtraBold, color = NelGreen)
+        FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("🛡 ${s.adminOverviewTitle}", fontWeight = FontWeight.ExtraBold, color = NelGreen, fontSize = 13.sp)
             StatusPill(
               text = if (cfg.published) "${s.liveTag} ${cfg.latestVersionName}" else s.pausedTag,
               bg = if (cfg.published) NelMint else Color(0xFFFFE4E4),
               fg = if (cfg.published) NelGreen else NelRed
             )
           }
-          OutlinedButton(onClick = { vm.refreshAdminOverview() }) { Text("↻ ${s.refreshBtn}", fontSize = 12.sp) }
+          OutlinedButton(
+            onClick = { vm.refreshAdminOverview() },
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+          ) { Text("↻ ${s.refreshBtn}", fontSize = 12.sp) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
           StatBox(s.totalTodayPolesLabel, "${adm?.totalPoles ?: 0} / ${adm?.todayPoles ?: 0}", Modifier.weight(1f))
           StatBox(s.pendingSalaryLabel, "₹${"%.0f".format(adm?.pendingSalaryTotal ?: 0.0)}", Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          Button(onClick = onOpenNotify, colors = ButtonDefaults.buttonColors(containerColor = NelGreen), modifier = Modifier.weight(1f)) {
-            Text("📣 ${s.notifyBtn}", fontSize = 11.sp, maxLines = 1)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+          Button(
+            onClick = onOpenNotify,
+            colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+          ) {
+            Text("📣 ${s.notifyBtn}", fontSize = 11.sp, textAlign = TextAlign.Center)
           }
-          OutlinedButton(onClick = onOpenAppControl, modifier = Modifier.weight(1f)) {
-            Text("⚙ ${s.publishApkBtn}", fontSize = 11.sp, maxLines = 1)
+          OutlinedButton(
+            onClick = onOpenAppControl,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+          ) {
+            Text("⚙ ${s.publishApkBtn}", fontSize = 11.sp, textAlign = TextAlign.Center)
           }
-          OutlinedButton(onClick = onOpenNotificationAccess, modifier = Modifier.weight(1f)) {
-            Text("🔔 ${s.autoTrackBtn}", fontSize = 11.sp, maxLines = 1)
+          OutlinedButton(
+            onClick = onOpenNotificationAccess,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+          ) {
+            Text("🔔 ${s.autoTrackBtn}", fontSize = 11.sp, textAlign = TextAlign.Center)
           }
         }
       }
@@ -1166,8 +1264,8 @@ private fun AdminOverviewPage(
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically
             ) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text("${srv.name} (${srv.poleCount} ${s.polesWord})", fontWeight = FontWeight.Bold)
+              Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("${srv.name} (${srv.poleCount} ${s.polesWord})", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 val deviceLine = listOfNotNull(
                   srv.email.takeIf { it.isNotBlank() },
                   srv.deviceModel.takeIf { it.isNotBlank() },
@@ -1178,7 +1276,10 @@ private fun AdminOverviewPage(
                 }
                 Text("${s.paidLabel}: ₹${"%.0f".format(srv.paidSalary)} | ${s.pendingLabel}: ₹${"%.0f".format(srv.pendingSalary)}", fontSize = 12.sp, color = NelMuted)
               }
-              OutlinedButton(onClick = { onOpenSalaryEdit(srv) }) { Text(s.editSalaryBtn, fontSize = 11.sp) }
+              OutlinedButton(
+                onClick = { onOpenSalaryEdit(srv) },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+              ) { Text(s.editSalaryBtn, fontSize = 11.sp, textAlign = TextAlign.Center) }
             }
           }
         }
@@ -1187,6 +1288,7 @@ private fun AdminOverviewPage(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdminGiftOrdersPage(
   vm: MainScreenViewModel,
@@ -1203,9 +1305,16 @@ private fun AdminGiftOrdersPage(
       .padding(14.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-      Text("🎁 ${s.giftOrderRequestsTitle} (${orders.size})", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-      OutlinedButton(onClick = { vm.adminPollGmail() }) { Text("✉ ${s.syncGmailBtn}", fontSize = 12.sp) }
+    FlowRow(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+      Text("🎁 ${s.giftOrderRequestsTitle} (${orders.size})", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+      OutlinedButton(
+        onClick = { vm.adminPollGmail() },
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+      ) { Text("✉ ${s.syncGmailBtn}", fontSize = 12.sp) }
     }
     if (orders.isEmpty()) {
       Text(s.noGiftOrdersYet, color = NelMuted)
@@ -1213,17 +1322,27 @@ private fun AdminGiftOrdersPage(
       orders.forEach { o ->
         Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, NelLine)) {
           Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-              Text("${o.surveyorName} · ${s.platformLabel(o.platform)}", fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+              Text("${o.surveyorName} · ${s.platformLabel(o.platform)}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
               StatusPill(s.orderStageLabel(o.orderStatus), NelMint, NelGreen)
             }
             Text("${o.productName} (₹${"%.2f".format(o.reservedAmount)})", fontWeight = FontWeight.SemiBold)
             val fullAddr = "${o.receiverName}, ${o.receiverMobile}, ${o.deliveryAddress} - ${o.deliveryPincode}"
             Text("${s.deliverToLabel}: $fullAddr", fontSize = 12.sp, color = NelMuted)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              OutlinedButton(onClick = { onOpenLink(o.productUrl) }) { Text("↗ ${s.openLinkBtn}", fontSize = 12.sp) }
-              OutlinedButton(onClick = { onCopyAddress(fullAddr) }) { Text(s.copyAddrBtn, fontSize = 12.sp) }
-              Button(onClick = { onManageOrder(o) }, colors = ButtonDefaults.buttonColors(containerColor = NelGreen)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              OutlinedButton(
+                onClick = { onOpenLink(o.productUrl) },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+              ) { Text("↗ ${s.openLinkBtn}", fontSize = 12.sp) }
+              OutlinedButton(
+                onClick = { onCopyAddress(fullAddr) },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+              ) { Text(s.copyAddrBtn, fontSize = 12.sp) }
+              Button(
+                onClick = { onManageOrder(o) },
+                colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+              ) {
                 Text(s.updateBtn, fontSize = 12.sp)
               }
             }
@@ -1361,8 +1480,8 @@ private fun MyOrdersBottomSheet(
           var showOtp by remember { mutableStateOf(false) }
           Card(colors = CardDefaults.cardColors(containerColor = NelBg), shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, NelLine)) {
             Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${s.platformLabel(o.platform)} · ${o.productName}", fontWeight = FontWeight.Bold)
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                Text("${s.platformLabel(o.platform)} · ${o.productName}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Text("₹${"%.2f".format(o.reservedAmount)}", fontWeight = FontWeight.Bold, color = NelGreen)
               }
               val idx = stages.indexOf(o.orderStatus)
@@ -1687,9 +1806,9 @@ private fun rememberPinDrawable(context: Context, colorInt: Int): BitmapDrawable
 @Composable
 private fun StatBox(label: String, value: String, modifier: Modifier = Modifier, valueColor: Color = NelInk) {
   Surface(modifier = modifier, color = NelBg, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, NelLine)) {
-    Column(modifier = Modifier.padding(12.dp)) {
-      Text(label, fontSize = 11.sp, color = NelMuted, fontWeight = FontWeight.Bold)
-      Text(value, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = valueColor)
+    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(label, fontSize = 11.sp, lineHeight = 14.sp, color = NelMuted, fontWeight = FontWeight.Bold)
+      Text(value, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.ExtraBold, color = valueColor)
     }
   }
 }
