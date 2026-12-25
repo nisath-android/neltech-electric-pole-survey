@@ -1,1684 +1,1296 @@
 <!doctype html>
 <html lang="ta">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#155d47"><title>NelTech • Electric Pole Survey</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#26734D">
+<title>NelTech Electric Pole Survey</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
-:root{--green:#155d47;--green2:#197954;--mint:#e7f3ed;--yellow:#f6df88;--bg:#f4f7f4;--white:#fff;--ink:#183129;--muted:#63766c;--line:#e0e8e2;--red:#b6443f;--shadow:0 8px 28px #203c2c0b}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,"Noto Sans Tamil","Nirmala UI",Arial,sans-serif;font-size:14px;line-height:1.55}button,input,select,textarea{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #d9a929;outline-offset:2px}button:disabled{opacity:.55;cursor:default}button{transition:background .15s,transform .15s}button:active{transform:scale(.98)}header{position:sticky;top:0;z-index:20;background:var(--green);color:#fff;box-shadow:0 3px 18px #0d472224}.topbar{max-width:1216px;margin:auto;display:flex;align-items:center;justify-content:space-between;padding:17px 26px;gap:12px}.brand{display:flex;align-items:center;gap:12px}.logo{background:#d8efde;color:var(--green);display:grid;place-items:center;width:43px;height:43px;border-radius:13px;font-size:25px;font-weight:900}.brandname{font-size:18px;font-weight:800;letter-spacing:-.4px}.sub{font-size:11px;opacity:.8}.top-actions{display:flex;align-items:center;gap:8px}.topbtn{border:1px solid #ffffff52;color:#fff;background:#ffffff14;padding:9px 13px;border-radius:10px;font-weight:650;white-space:nowrap}.layout{max-width:1216px;margin:0 auto;padding:28px 26px 110px;display:grid;grid-template-columns:260px minmax(0,1fr);gap:28px}.rail{position:sticky;top:100px;align-self:start}.project{padding:18px;background:#fff;border:1px solid var(--line);border-radius:18px;margin-bottom:16px;box-shadow:var(--shadow)}.kicker{font-size:11px;color:var(--green2);font-weight:800;letter-spacing:1px;text-transform:uppercase}.project h2{font-size:19px;margin:5px 0 2px;letter-spacing:-.4px}.project p{margin:0;color:var(--muted);font-size:12px}.meter{height:8px;border-radius:20px;background:#edf0ed;overflow:hidden;margin:10px 0 5px}.meter>div{height:100%;transition:width .3s;background:var(--green2);border-radius:20px}.count{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:12px}.nav{display:grid;gap:5px}.step{padding:12px 11px;border:0;background:transparent;color:var(--muted);text-align:left;border-radius:12px;display:flex;align-items:center;gap:11px;min-height:58px}.step:hover{background:#ebf0eb}.step.active{background:var(--mint);color:var(--green);font-weight:700}.step .num{width:34px;height:34px;border:1px solid #d9e2da;background:#fff;border-radius:11px;display:grid;place-items:center;color:#63756b;flex:none;font-weight:700}.step.active .num{background:var(--green);color:white;border-color:var(--green)}.step small{display:block;font-size:11px;font-weight:400;color:var(--muted)}.step .done{margin-left:auto;font-size:11px;color:var(--green2);white-space:nowrap}.note{margin-top:20px;background:#fff9e6;border:1px solid #f1e5b6;padding:14px;border-radius:14px;font-size:12px;color:#7d652d}.intro{margin-bottom:20px}.eyebrow{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--green2);font-weight:700;flex-wrap:wrap}.pill{display:inline-flex;align-items:center;gap:6px;border-radius:20px;background:var(--mint);color:var(--green);font-size:11px;font-weight:750;padding:5px 10px}.pill .dot{background:#46956d;border-radius:50%;height:7px;width:7px}.pill.warn{background:#fff4dd;color:#8a5a12}.pill.warn .dot{background:#d9a929}.intro h1{font-size:30px;line-height:1.3;letter-spacing:-.7px;margin:10px 0 5px}.intro p{color:var(--muted);margin:0;font-size:14px}.section{display:none;animation:enter .22s ease}.section.active{display:block}@keyframes enter{from{opacity:.5;transform:translateY(5px)}to{opacity:1;transform:none}}.panel{background:#fff;border:1px solid var(--line);padding:24px;border-radius:20px;box-shadow:var(--shadow);margin-bottom:16px}.panel-head{display:flex;gap:13px;align-items:flex-start;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:19px}.panel-head .icon{flex:none;background:var(--mint);color:var(--green);border-radius:12px;width:40px;height:40px;display:grid;place-items:center;font-size:21px}.panel-head h2{margin:0;font-size:18px;line-height:1.4}.panel-head p{margin:3px 0 0;color:var(--muted);font-size:12px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:17px}.field{min-width:0}.field.full{grid-column:1/-1}.field label,.label{display:block;margin:0 0 7px;font-weight:700;font-size:13px}.field label small{color:var(--muted);font-weight:400;display:block;font-size:11px}.input,select,textarea{width:100%;border:1px solid #d9e3da;background:#fafcf9;color:var(--ink);border-radius:11px;padding:12px 13px;min-height:46px}textarea{resize:vertical;min-height:100px}.checkline{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-top:10px}.checkline input{width:18px;height:18px;accent-color:var(--green)}.choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.choice{padding:0;overflow:hidden;border:1.5px solid var(--line);border-radius:15px;background:#fff;color:var(--ink);text-align:left;min-width:0;position:relative}.choice:hover{border-color:#76b197}.choice[aria-pressed=true]{border:2px solid var(--green2);background:#eff9f1;box-shadow:0 0 0 2px #bce5c6}.choice-img{height:150px;width:100%;object-fit:cover;display:block;background:#e6efea}.choice-txt{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:12px}.choice-txt strong{display:block;font-size:14px}.choice-txt small{display:block;color:var(--muted);font-size:11px;margin-top:2px}.radio{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid #c7d6cc;display:grid;place-items:center;color:transparent;font-size:13px;font-weight:800}.choice[aria-pressed=true] .radio{background:var(--green2);border-color:var(--green2);color:#fff}.chips{display:flex;gap:8px;flex-wrap:wrap}.chip{min-height:42px;border:1px solid var(--line);border-radius:10px;padding:8px 13px;background:#f9fbf8;color:var(--muted);font-weight:600;text-align:left}.chip[aria-pressed=true]{color:var(--green);background:#dff2e4;border-color:#68ac7f;font-weight:800}.qrow{padding:17px 0;border-top:1px solid var(--line)}.qrow:first-child{border-top:0;padding-top:0}.qrow .label{margin:0 0 10px}.qrow small{display:block;color:var(--muted);font-weight:400;margin-top:3px}.muted{color:var(--muted);font-size:12px}.btn{background:var(--green);color:#fff;border:0;border-radius:12px;min-height:46px;padding:11px 16px;font-weight:750;display:inline-flex;justify-content:center;align-items:center;gap:7px;text-decoration:none}.btn.secondary{background:#fff;color:var(--green);border:1px solid #cddbd0}.btn.soft{background:var(--mint);color:var(--green)}.btn.danger{background:#fff4f2;color:var(--red);border:1px solid #edcbc7}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.spacer{flex:1}.gps-card{padding:18px;background:linear-gradient(130deg,#e6f3ea,#f6f8ea);border:1px solid #d5e7d8;border-radius:15px;margin-bottom:17px;display:flex;gap:14px;align-items:center}.gps-icon{font-size:31px;background:#fff;border-radius:13px;padding:8px 13px;flex:none}.gps-card h3{margin:0;font-size:15px}.gps-card p{margin:2px 0 0;color:var(--muted);font-size:12px}.status{margin-top:10px;font-size:12px;color:var(--green)}.photo-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.photo{min-width:0;min-height:148px;background:#f6faf6;border:1.5px dashed #b9cdbb;border-radius:15px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:14px;position:relative}.photo span{font-size:29px;color:var(--green);margin-bottom:5px}.photo label{font-weight:700;font-size:13px;display:block;cursor:pointer}.photo small{color:var(--muted);margin-top:4px}.photo input{position:absolute;width:1px;height:1px;opacity:0}.photo:focus-within{outline:3px solid #d9a929}.photo img{width:100%;height:110px;object-fit:cover;border-radius:9px;display:none;margin-bottom:8px}.photo.has-image img{display:block}.photo.has-image span{display:none}.remove{border:0;background:transparent;color:var(--red);font-size:11px;font-weight:700;margin-top:8px;display:none}.photo.has-image .remove{display:block}.safety{padding:14px;border-radius:12px;background:#fff7de;color:#77622e;border:1px solid #f3e8c2;font-size:12px;margin-top:12px}.safety.critical{display:none;background:#fff0ed;border-color:#f0ccc7;color:#9e3b33}.safety.info{background:var(--mint);border-color:#c6e2d0;color:var(--green)}.summary{display:grid;gap:8px}.summary-section{border:1px solid var(--line);border-radius:12px;overflow:hidden}.summary-title{padding:12px 14px;background:#f5f9f5;display:flex;justify-content:space-between;align-items:center;font-weight:750}.edit{background:none;border:0;color:var(--green);font-weight:750;text-decoration:underline;font-size:12px}.summary-body{padding:8px 14px}.item{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;padding:8px 0;border-bottom:1px solid #edf1ed;font-size:12px}.item:last-child{border:0}.item span{color:var(--muted)}.item strong{overflow-wrap:anywhere}.empty{color:#87958a;font-weight:400!important}.footer{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);z-index:25;box-shadow:0 -5px 24px #203c2c0d;padding-bottom:env(safe-area-inset-bottom)}.footer-in{max-width:1216px;margin:auto;display:flex;align-items:center;gap:10px;padding:13px 26px}.footer-in .small{font-size:12px;color:var(--muted)}.footer-in .actions{display:flex;gap:9px;margin-left:auto}.mobile-progress{display:none}.toast{position:fixed;bottom:90px;left:50%;max-width:calc(100vw - 28px);transform:translateX(-50%);z-index:40;padding:13px 18px;background:#17372a;color:#fff;border-radius:12px;font-size:13px;box-shadow:0 6px 24px #18251c33;display:none}.toast.show{display:block}.success{display:none;text-align:center;padding:40px 24px}.success .mark{margin:0 auto 15px;width:72px;height:72px;background:var(--mint);color:var(--green);font-size:40px;border-radius:50%;display:grid;place-items:center}.success h1{margin:0 0 4px}.success p{color:var(--muted)}.success .row{justify-content:center;margin-top:22px}.history-entry{border:1px solid var(--line);border-radius:12px;padding:13px;display:flex;justify-content:space-between;gap:10px;align-items:center;margin:10px 0}.history-entry small{color:var(--muted);display:block}.history-entry button{white-space:nowrap}.dialog{position:fixed;inset:0;background:#102a1a75;z-index:50;display:none;align-items:center;justify-content:center;padding:18px}.dialog.open{display:flex}.dialog-content{background:#fff;border-radius:19px;max-width:560px;width:100%;padding:20px;max-height:85vh;overflow:auto}.hide{display:none!important}.clear{border:0;background:transparent;color:var(--green);font-size:12px;font-weight:700;padding:5px 0}.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:var(--mint);color:var(--green)}.badge.pending{background:#fff4dd;color:#8a5a12}
-@media (max-width:760px){.topbar{padding:11px 14px}.logo{width:36px;height:36px;font-size:21px;border-radius:10px}.brand{gap:9px}.brandname{font-size:15px}.sub{font-size:10px}.topbtn{padding:8px 9px;font-size:11px}.layout{display:block;padding:16px 13px 115px}.rail{position:static}.project,.note{display:none}.nav{display:flex;overflow-x:auto;scrollbar-width:none;gap:8px;padding:0 0 8px;margin-bottom:9px}.step{min-width:46px;min-height:42px;padding:6px;gap:0;justify-content:center;border:1px solid var(--line);background:white;flex:1}.step .num{height:28px;width:28px;border:0;background:transparent}.step .nav-text,.step .done{display:none}.step.active .num{border-radius:8px}.mobile-progress{display:block;margin-bottom:10px}.mobile-progress .meter{margin-top:6px;height:6px}.intro{margin-bottom:15px}.intro h1{font-size:24px;margin:7px 0 5px}.intro p{font-size:12px}.panel{padding:16px;border-radius:16px}.panel-head{gap:10px;padding-bottom:12px;margin-bottom:14px}.panel-head h2{font-size:16px}.panel-head .icon{width:36px;height:36px;font-size:18px}.grid{gap:13px}.field.full-mobile{grid-column:1/-1}.choices{grid-template-columns:repeat(2,minmax(0,1fr))}.choice-img{height:140px;object-position:center 40%}.choice-txt{padding:9px 8px}.choice-txt strong{font-size:12px}.choice-txt small{font-size:10px}.radio{width:18px;height:18px;font-size:10px}.choice-txt{gap:4px}.chips{gap:6px}.chip{padding:8px 10px;min-height:40px;font-size:12px}.footer-in{padding:10px 13px;gap:5px;display:block}.footer-in>.small{display:none}.footer-in .actions{display:grid;grid-template-columns:.9fr .8fr .9fr 1.4fr;gap:6px}.footer-in .btn{padding:10px 5px;min-height:45px;font-size:11px;white-space:nowrap}.gps-card{padding:12px;flex-wrap:wrap}.gps-card .btn{width:100%}.photo{min-height:130px;padding:11px 8px}.photo label{font-size:12px}.photo-grid{gap:10px}.item{grid-template-columns:1.1fr 1fr}.success{padding:26px 15px}.count{font-size:11px}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+:root{
+  --primary:#26734D;--pastel:#E5F4E9;--yellow:#FFF1BD;--bg:#F7F9F5;--ink:#182B22;--muted:#5E7267;
+  --line:#DDE8E0;--err:#D64545;--errbg:#FFF0EE;--card:#FFFFFF;--shadow:0 8px 24px rgba(24,43,34,.06);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Roboto,"Noto Sans Tamil","Nirmala UI",Arial,sans-serif;font-size:15px;line-height:1.45}
+button,input,select,textarea{font:inherit}
+button{cursor:pointer;transition:transform .12s,opacity .12s}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.topbar{position:sticky;top:0;z-index:30;background:var(--primary);color:#fff;padding:12px 16px;box-shadow:0 3px 14px rgba(24,43,34,.15)}
+.topbar-in{max-width:720px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:38px;height:38px;border-radius:12px;background:var(--pastel);color:var(--primary);display:grid;place-items:center;font-size:20px;font-weight:900}
+.brand-title{font-weight:800;font-size:16px}
+.brand-sub{font-size:11px;opacity:.85}
+.top-pills{display:flex;align-items:center;gap:6px}
+.pill-btn{border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.14);color:#fff;border-radius:999px;padding:6px 11px;font-size:12px;font-weight:700}
+.wrap{max-width:720px;margin:0 auto;padding:14px 14px 98px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;box-shadow:var(--shadow);margin-bottom:14px}
+.status-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.chip-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;background:var(--pastel);color:var(--primary)}
+.chip-pill.warn{background:var(--yellow);color:#755400}
+.chip-pill.err{background:var(--errbg);color:var(--err)}
+.map-box{height:210px;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:#EBF2ED;position:relative;z-index:1}
+.map-legend{display:flex;gap:12px;font-size:11px;color:var(--muted);margin-top:8px;flex-wrap:wrap}
+.big-btn{width:100%;min-height:58px;border:0;border-radius:18px;background:var(--primary);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;padding:12px 16px}
+.big-btn.yellow{background:var(--yellow);color:var(--ink)}
+.big-btn.soft{background:var(--pastel);color:var(--primary)}
+.big-btn.danger{background:var(--errbg);color:var(--err)}
+.addr-box{background:#F5FAF6;border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-top:12px}
+.addr-title{font-size:12px;font-weight:800;color:var(--primary);display:flex;justify-content:space-between;align-items:center}
+.addr-text{font-size:14px;font-weight:600;margin-top:4px;color:var(--ink)}
+.dup-banner{margin-top:10px;padding:12px 14px;border-radius:14px;font-size:13px;font-weight:700}
+.dup-banner.ok{background:var(--pastel);color:var(--primary)}
+.dup-banner.blocked{background:var(--errbg);color:var(--err);border:1px solid #F2BFBA}
+.pole-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.pole-card{padding:0;overflow:hidden;border:2px solid var(--line);border-radius:18px;background:#fff;text-align:left;display:flex;flex-direction:column}
+.pole-card.selected{border-color:var(--primary);background:var(--pastel);box-shadow:0 0 0 2px #BCE5C6}
+.pole-card img{width:100%;height:98px;object-fit:cover;display:block}
+.pole-txt{padding:10px 12px}
+.pole-txt strong{display:block;font-size:14px;color:var(--ink)}
+.pole-txt small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat-box{background:#F7FAF7;border:1px solid var(--line);border-radius:16px;padding:12px}
+.stat-box small{display:block;font-size:11px;color:var(--muted);font-weight:700}
+.stat-box strong{display:block;font-size:20px;color:var(--ink);margin-top:2px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.spacer{flex:1}
+.btn-sm{min-height:42px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--primary);font-weight:700;font-size:13px;padding:8px 13px;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.btn-sm.primary{background:var(--primary);color:#fff;border-color:var(--primary)}
+.btn-sm.soft{background:var(--pastel);border-color:#C6E2CE}
+.input,select,textarea{width:100%;min-height:48px;border:1px solid #CFE0D3;border-radius:14px;padding:10px 13px;background:#FAFCFA;color:var(--ink);margin-top:4px}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:12px;font-weight:700;color:var(--muted)}
+.bottom-nav{position:fixed;bottom:0;left:0;right:0;z-index:35;background:#fff;border-top:1px solid var(--line);padding:8px 14px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -4px 18px rgba(24,43,34,.08)}
+.bottom-in{max-width:720px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.nav-tab{min-height:54px;border:0;border-radius:16px;background:#F2F6F3;color:var(--muted);font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;gap:8px}
+.nav-tab.active{background:var(--primary);color:#fff}
+.sheet-backdrop{position:fixed;inset:0;background:rgba(15,32,23,.55);z-index:50;display:none;align-items:flex-end;justify-content:center}
+.sheet-backdrop.open{display:flex}
+.sheet{background:#fff;width:100%;max-width:720px;max-height:88vh;overflow:auto;border-radius:24px 24px 0 0;padding:18px 16px 28px;box-shadow:0 -8px 30px rgba(0,0,0,.2)}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
+.sheet-head h3{margin:0;font-size:17px}
+.list-item{border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:10px;background:#FAFDFB}
+.stepper{display:flex;gap:4px;margin:10px 0;flex-wrap:wrap}
+.step-tag{padding:4px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#EAEFEA;color:var(--muted)}
+.step-tag.done{background:var(--pastel);color:var(--primary)}
+.step-tag.active{background:var(--primary);color:#fff}
+.otp-box{background:var(--yellow);border-radius:12px;padding:10px 12px;font-size:13px;font-weight:700;color:#664A00;margin-top:8px}
+.toast{position:fixed;bottom:82px;left:50%;transform:translateX(-50%);background:#182B22;color:#fff;padding:11px 16px;border-radius:12px;font-size:13px;font-weight:600;z-index:60;display:none;max-width:92vw;text-align:center}
+.toast.show{display:block}
+.hide{display:none!important}
+.pole-pin{background:#26734D;color:#fff;border:2px solid #fff;border-radius:999px;width:26px;height:26px;display:grid;place-items:center;font-size:13px;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.pole-pin.pending{background:#E2A900;color:#182B22}
+.pole-pin.me{background:#1D70B8}
 </style>
 </head>
 <body>
-<header><div class="topbar"><div class="brand"><div class="logo" aria-hidden="true">N</div><div><div class="brandname">NelTech Survey</div><div class="sub">Electric Pole • Google Sheets + Drive</div></div></div><div class="top-actions"><button class="topbtn" id="quickSurveyBtn" style="background:#f6df88;color:#183129;border-color:#f6df88;font-weight:800" title="Auto GPS + Address + ecpo-N">⚡ Quick Survey</button><button class="topbtn" id="giftWalletBtn" title="Surveyor Gift Wallet">🎁 ₹0.00</button><button class="topbtn" id="syncConfigBtn" title="Apps Script Sync Settings">⚙ Sync</button><button class="topbtn" id="historyBtn">▤ &nbsp; Saved</button></div></div></header>
-<div class="layout">
-<aside class="rail"><div class="project"><div class="kicker">Asset survey</div><h2>Electric Pole</h2><p>மின்கம்பம் கணக்கெடுப்பு</p><div class="meter"><div class="progressBar"></div></div><div class="count"><span class="answerCount">0 answered</span><span class="pct">0%</span></div></div><nav class="nav" id="nav" aria-label="Survey sections"></nav><div class="note">✓ அனைத்து கேள்விகளும் Optional.<br>Submit செய்யும்போது Google Spreadsheet &amp; Drive-ல் சேமிக்கப்படும்.</div></aside>
-<main id="main">
-<div class="mobile-progress"><div class="count"><span id="mobileStep">Section 1 of 6</span><span class="answerCount">0 answered</span></div><div class="meter"><div class="progressBar"></div></div></div>
-<div id="formArea">
-<div class="intro"><div class="eyebrow"><span class="pill"><span class="dot"></span> No mandatory fields</span><span class="pill" id="syncBadge"><span class="dot"></span> Sheet + Drive Ready</span><span id="recordLabel">New survey</span></div><h1 id="pageTitle">அடிப்படை விவரங்கள்</h1><p id="pageDesc">மின்கம்பம் அமைந்துள்ள பகுதியின் விவரங்கள்.</p><div class="gps-card" style="margin-top:14px;margin-bottom:0"><div class="gps-icon">⚡</div><div class="spacer"><h3>Quick Electric Pole Survey (<span id="nextPolePreview">ecpo-1</span>)</h3><p id="quickSurveyStatus">Click to auto-capture GPS, fill Street / Area / Village / Pincode / District &amp; increment Pole ID</p></div><button class="btn" id="quickSurveyCardBtn">⚡ Quick Survey</button></div><div class="panel" id="nearbyCheckBox" style="margin-top:12px;margin-bottom:0;padding:15px 18px;box-shadow:none"><div class="row" style="justify-content:space-between;gap:8px"><div><div class="kicker">Location &amp; 10m Nearby Survey Check</div><div id="nearbyLocSummary" style="font-weight:700;font-size:13px;margin-top:3px">📍 GPS: Not captured yet</div><div id="nearbyAddrSummary" class="muted" style="margin-top:2px">🏠 Address: Capture Quick Survey / GPS or type fields</div></div><button class="btn soft" id="checkNearbyBtn" type="button" style="min-height:38px;padding:8px 12px;font-size:12px">🔍 Check 10m</button></div><div id="nearbyStatusBanner" class="safety info" style="margin-top:10px">Capture GPS or enter coordinates to check if another pole was already surveyed within 10 meters.</div><div id="nearbyMatchesList"></div></div></div>
-<section class="section active" data-step="0">
-<div class="panel"><div class="panel-head"><div class="icon">⌖</div><div><h2>Location &amp; Surveyor details</h2><p>நிர்வாகப் பகுதி, தெரு, Area, Village, Pincode மற்றும் Surveyor விவரங்கள் (அனைத்தும் Edit செய்யலாம்)</p></div></div><div class="grid">
-<div class="field full"><label for="surveyor">Surveyor பெயர் / ID <small>Gift reward will be credited to this surveyor</small></label><input class="input" id="surveyor" data-field="surveyor" placeholder="எ.கா. Kumar / Surveyor-01"></div>
-<div class="field full-mobile"><label for="district">மாவட்டம் <small>District</small></label><select id="district" data-field="district"><option value="">தேர்வு செய்யவும்</option></select></div>
-<div class="field full-mobile"><label for="pincode">அஞ்சல் குறியீடு <small>Pincode (Auto-filled from GPS, editable)</small></label><input class="input" id="pincode" data-field="pincode" inputmode="numeric" placeholder="எ.கா. 600001"></div>
-<div class="field full-mobile"><label for="street">தெரு பெயர் <small>Street (Auto-filled from GPS, editable)</small></label><input class="input" id="street" data-field="street" placeholder="தெரு / சாலை பெயர்"></div>
-<div class="field full-mobile"><label for="area">பகுதி <small>Area / Locality (Auto-filled from GPS, editable)</small></label><input class="input" id="area" data-field="area" placeholder="Area / Locality"></div>
-<div class="field full-mobile"><label for="village">ஊர் / நகரம் <small>Village / Town (Auto-filled from GPS, editable)</small></label><input class="input" id="village" data-field="village" placeholder="Village / City"></div>
-<div class="field full-mobile"><label for="localBody">உள்ளாட்சி அமைப்பு <small>Corporation / Municipality / Panchayat</small></label><input class="input" id="localBody" data-field="localBody" placeholder="உள்ளாட்சி அமைப்பின் பெயர்"></div>
-<div class="field"><label for="taluk">வட்டம் <small>Taluk</small></label><input class="input" id="taluk" data-field="taluk" placeholder="வட்டம்"></div>
-<div class="field"><label for="ward">வார்டு எண் <small>Ward number</small></label><input class="input" id="ward" data-field="ward" inputmode="numeric" placeholder="எ.கா. 12"></div>
-<div class="field full"><label for="landmark">அருகிலுள்ள அடையாளம் <small>Landmark</small></label><input class="input" id="landmark" data-field="landmark" placeholder="எ.கா. பேருந்து நிறுத்தம்"></div>
-</div></div>
-<div class="panel"><div class="panel-head"><div class="icon">#</div><div><h2>Pole identification &amp; Quick Type</h2><p>Auto Pole Name (ecpo-1, ecpo-2, ecpo-3...) — தேவைப்பட்டால் Edit செய்யலாம்</p></div></div><div class="field"><label for="poleId">Electricity Pole Name / ID</label><input class="input" id="poleId" data-field="poleId" placeholder="ecpo-1"><label class="checkline"><input type="checkbox" data-field="noPoleId"> கம்பத்தில் அடையாள எண் இல்லை</label></div><div class="qrow" id="poleNumberQuestion"></div><div class="qrow"><div class="label">Type of Pole (Quick Visual Selection)<small>கம்பத்தின் வகையை படத்துடன் தேர்வு செய்யவும்</small></div><div class="choices" id="quickPoleChoices"></div><div class="row" style="margin-top:12px"><button class="btn" id="quickSubmitBtn">⚡ Submit Quick Survey &amp; Generate QR</button><span class="muted" id="quickGpsInline"></span></div></div></div>
-</section>
-<section class="section" data-step="1">
-<div class="panel"><div class="panel-head"><div class="icon">⌖</div><div><h2>GPS coordinates</h2><p>Location permission விருப்பத்திற்கேற்ப மட்டும்</p></div></div>
-<div class="gps-card"><div class="gps-icon">📍</div><div class="spacer"><h3>Capture current location</h3><p>GPS coordinates தானாகப் பதிவு செய்ய</p></div><button class="btn" id="gpsBtn">Capture GPS</button></div>
-<div class="grid"><div class="field"><label for="lat">Latitude</label><input class="input" id="lat" data-field="lat" inputmode="decimal" placeholder="12.000000"></div><div class="field"><label for="lng">Longitude</label><input class="input" id="lng" data-field="lng" inputmode="decimal" placeholder="80.000000"></div><div class="field"><label for="accuracy">GPS Accuracy (m)</label><input class="input" id="accuracy" data-field="accuracy" inputmode="decimal" placeholder="—"></div><div class="field"><label for="locationSource">Location source</label><select id="locationSource" data-field="locationSource"><option value="">தேர்வு செய்யவும்</option><option>GPS</option><option>Manual</option><option>Unknown</option></select></div></div>
-<div class="row" style="margin-top:14px"><button class="btn soft" id="mapBtn">↗ Open in map</button><button class="btn soft" id="gpsCheckNearbyBtn" type="button">🔍 Check 10m Nearby</button><button class="clear" id="clearGPS">Clear location</button></div><div class="status" id="gpsStatus" aria-live="polite">GPS கிடைக்காவிட்டாலும் தொடரலாம்.</div></div>
-</section>
-<section class="section" data-step="2">
-<div class="panel"><div class="panel-head"><div class="icon">⚡</div><div><h2>கம்பத்தின் வகை</h2><p>படங்களைப் பார்த்து தேர்வு செய்யவும் · AI reference photos</p></div></div><div class="choices" id="poleChoices"></div><div class="row" style="margin-top:12px"><div class="chips" id="otherType"></div><button class="clear" data-clear="poleType">Clear</button></div></div>
-<div class="panel"><div class="panel-head"><div class="icon">⚙</div><div><h2>கம்பத்தின் பயன்பாடு</h2><p>ஒன்றுக்கும் மேற்பட்டவற்றைத் தேர்வு செய்யலாம்</p></div></div><div class="chips" id="purposeChoices"></div><div class="grid" style="margin-top:16px"><div class="field"><label for="height">மதிப்பிடப்பட்ட உயரம் (m)</label><input class="input" id="height" data-field="height" inputmode="decimal" placeholder="விருப்பத்திற்கேற்ப"></div><div class="field"><label for="installation">நிறுவிய தேதி <small>Installation date, if known</small></label><input class="input" id="installation" data-field="installation" type="date"></div></div></div>
-</section>
-<section class="section" data-step="3">
-<div class="panel"><div class="panel-head"><div class="icon">✓</div><div><h2>கம்பத்தின் தற்போதைய நிலை</h2><p>கண் பார்வை மூலம் ஆரம்ப மதிப்பீடு · AI reference photos</p></div></div><div class="choices" id="conditionChoices"></div><div class="row" style="margin-top:12px"><div class="chips" id="otherCondition"></div><button class="clear" data-clear="condition">Clear</button></div><div class="safety critical" id="criticalWarning">⚠ அபாயகரமான கம்பத்திற்கு அருகில் செல்ல வேண்டாம். மின்வாரிய அதிகாரிகளுக்கு தகவல் தெரிவிக்கவும்.</div></div><div class="panel"><div class="panel-head"><div class="icon">☷</div><div><h2>Inspection checklist</h2><p>ஒவ்வொரு கேள்விக்கும் பதில் அளிப்பது விருப்பம்</p></div></div><div id="questions"></div><div class="grid" style="margin-top:16px"><div class="field"><label for="lastInspection">கடைசி ஆய்வு தேதி</label><input class="input" id="lastInspection" data-field="lastInspection" type="date"></div><div class="field"><label for="maintenance">Maintenance status</label><select id="maintenance" data-field="maintenance"><option value="">தேர்வு செய்யவும்</option><option>Not required</option><option>Needs inspection</option><option>Maintenance pending</option><option>Completed</option><option>Unknown</option></select></div></div></div>
-</section>
-<section class="section" data-step="4">
-<div class="panel"><div class="panel-head"><div class="icon">▣</div><div><h2>புகைப்பட ஆதாரங்கள்</h2><p>Photo evidence · Google Drive-ல் சேமிக்கப்படும்</p></div></div><div class="photo-grid" id="photos"></div><div class="safety">பாதுகாப்பான தூரத்திலிருந்து மட்டும் புகைப்படம் எடுக்கவும். சேதமடைந்த கம்பம் அல்லது மின்கம்பிகளைத் தொட வேண்டாம்.</div></div>
-<div class="panel"><div class="panel-head"><div class="icon">✎</div><div><h2>கூடுதல் குறிப்புகள்</h2><p>Additional notes</p></div></div><div class="field"><label for="notes">குறிப்புகள் / அடையாள விவரங்கள்</label><textarea id="notes" data-field="notes" placeholder="கூடுதல் விவரங்கள் இருந்தால் இங்கே எழுதவும்…"></textarea></div><div class="row" style="margin-top:12px"><button class="btn soft" id="voiceBtn">🎙 Voice input (Tamil)</button><span class="muted" id="voiceStatus"></span></div></div></section>
-<section class="section" data-step="5"><div class="panel"><div class="panel-head"><div class="icon">✓</div><div><h2>Review &amp; submit</h2><p>தேர்வு செய்த விவரங்களைச் சரிபார்க்கவும். காலியான பதில்களுடனும் சேமிக்கலாம்.</p></div></div><div class="summary" id="summary"></div><div class="safety info" id="submitDestinationInfo">Submit செய்யும்போது இந்த Electric Pole survey விவரங்கள் Google Spreadsheet-லும் புகைப்படங்கள் Google Drive-லும் சேமிக்கப்படும். Offline-ல் இருந்தால் சாதனத்தில் சேமிக்கப்பட்டு பிறகு Sync செய்யப்படும்.</div><div class="row" style="margin-top:16px"><button class="btn secondary" id="exportDraft">↓ Export JSON</button><button class="btn" id="submitReview">Submit survey</button></div></div></section>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <div class="logo">⚡</div>
+      <div>
+        <div class="brand-title" id="appTitle">NelTech Pole Survey</div>
+        <div class="brand-sub" id="appSub">மின்கம்பம் கணக்கெடுப்பு</div>
+      </div>
+    </div>
+    <div class="top-pills">
+      <button class="pill-btn" id="langToggleBtn" type="button">தமிழ் / EN</button>
+      <button class="pill-btn hide" id="notifTopBtn" type="button">🔔 <span id="notifBadge">0</span></button>
+      <button class="pill-btn hide" id="logoutBtn" type="button">Logout</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- FIRST-TIME LOGIN VIEW -->
+  <section id="loginView">
+    <div class="card">
+      <h2 style="margin:0 0 6px" id="loginHeading">Surveyor Login</h2>
+      <p style="margin:0 0 14px;color:var(--muted);font-size:13px" id="loginSub">பெயர் மற்றும் மொபைல் எண்ணை உள்ளிடவும்</p>
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn-sm primary" id="roleSurveyorBtn" type="button">👷 Surveyor</button>
+        <button class="btn-sm" id="roleAdminBtn" type="button">🛡 Admin</button>
+      </div>
+      <div id="surveyorLoginFields">
+        <div class="field"><label for="loginName">Surveyor Name / பெயர்</label><input class="input" id="loginName" placeholder="Kumar"></div>
+        <div class="field"><label for="loginPhone">Mobile Number / கைபேசி எண்</label><input class="input" id="loginPhone" inputmode="numeric" maxlength="10" placeholder="9876543210"></div>
+        <div class="field"><label for="loginPin">4-Digit PIN</label><input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="1234"></div>
+      </div>
+      <div id="adminLoginFields" class="hide">
+        <div class="field"><label for="adminPinInput">Admin PIN</label><input class="input" id="adminPinInput" type="password" inputmode="numeric" placeholder="Enter Admin PIN"></div>
+      </div>
+      <button class="big-btn" id="loginSubmitBtn" type="button">Continue →</button>
+    </div>
+  </section>
+
+  <!-- SURVEYOR 2-PAGE VIEW -->
+  <section id="surveyorApp" class="hide">
+    <!-- PAGE 1: QUICK SURVEY -->
+    <div id="srvPage1">
+      <div class="status-row">
+        <span class="chip-pill" id="todayStatsPill">Today: 0 | Gift: ₹0.00</span>
+        <span class="chip-pill warn hide" id="offlineSyncPill">⏳ 0 Pending — Tap Sync</span>
+        <span class="chip-pill" id="poleSerialPill">Serial: ecpo-1</span>
+      </div>
+
+      <div class="card">
+        <div class="map-box" id="osmMap"></div>
+        <div class="map-legend">
+          <span>🟢 Registered Pole</span>
+          <span>🟡 Offline Pending</span>
+          <span>🔵 My Location</span>
+          <span class="spacer"></span>
+          <button class="btn-sm" id="openLocDetailsBtn" type="button" style="min-height:30px;padding:4px 9px;font-size:11px">📊 Accuracy &amp; Steps</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <button class="big-btn yellow" id="getLocBtn" type="button">📍 Get Current Location / இடம் எடு</button>
+        <div class="addr-box">
+          <div class="addr-title"><span id="addrLabel">Detected Address</span><span id="accBadge"></span></div>
+          <div class="addr-text" id="detectedAddrText">Tap "Get Current Location" above</div>
+        </div>
+        <div class="dup-banner ok hide" id="dupStatusBanner"></div>
+
+        <div style="margin-top:14px;font-weight:800;font-size:14px" id="selectPoleLabel">Select Electric Pole Type / கம்பத்தின் வகை</div>
+        <div class="pole-grid" id="poleTypeGrid"></div>
+
+        <button class="big-btn" id="submitPoleBtn" type="button" style="margin-top:14px" disabled>✓ Submit Survey / சேமி</button>
+      </div>
+    </div>
+
+    <!-- PAGE 2: SALARY & GIFT DASHBOARD -->
+    <div id="srvPage2" class="hide">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <div>
+            <div style="font-size:12px;font-weight:800;color:var(--primary)">SALARY OVERVIEW / சம்பள விவரம்</div>
+            <div style="font-size:13px;color:var(--muted)" id="dashSurveyorTitle">Surveyor</div>
+          </div>
+          <button class="btn-sm soft" id="refreshDashBtn" type="button">↻ Refresh</button>
+        </div>
+        <div class="stat-grid">
+          <div class="stat-box"><small>Monthly Salary</small><strong id="salMonthly">₹0</strong></div>
+          <div class="stat-box"><small>Paid / வழங்கப்பட்டது</small><strong id="salPaid" style="color:var(--primary)">₹0</strong></div>
+          <div class="stat-box"><small>Pending / நிலுவை</small><strong id="salPending" style="color:#B45309">₹0</strong></div>
+          <div class="stat-box"><small>Total / Today Poles</small><strong id="dashPoleCounts">0 / 0</strong></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn-sm soft" id="openSalarySheetBtn" type="button">💰 Salary Details</button>
+          <button class="btn-sm" id="openHistorySheetBtn" type="button">📜 Survey History</button>
+          <button class="btn-sm" id="openNotifSheetBtn" type="button">🔔 Notifications (<span id="notifInlineCount">0</span>)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="font-size:12px;font-weight:800;color:var(--primary);margin-bottom:8px">GIFT WALLET &amp; ORDERS / பரிசு &amp; ஆர்டர்</div>
+        <div class="stat-grid">
+          <div class="stat-box"><small>Available Gift</small><strong id="giftAvail" style="color:var(--primary)">₹0.00</strong></div>
+          <div class="stat-box"><small>Reserved / Spent</small><strong id="giftResSpent">₹0 / ₹0</strong></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <a class="btn-sm" href="https://www.amazon.in" target="_blank" rel="noopener noreferrer">🛒 Amazon</a>
+          <a class="btn-sm" href="https://www.flipkart.com" target="_blank" rel="noopener noreferrer">🛍 Flipkart</a>
+          <a class="btn-sm" href="https://www.meesho.com" target="_blank" rel="noopener noreferrer">🎁 Meesho</a>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="big-btn" id="openGiftReqBtn" type="button" style="flex:1">🎁 Request Gift Order</button>
+          <button class="big-btn soft" id="openMyOrdersBtn" type="button" style="flex:1">📦 My Gifts (<span id="myOrdersCount">0</span>)</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ADMIN 2-PAGE VIEW -->
+  <section id="adminApp" class="hide">
+    <div id="admPage1">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <strong style="color:var(--primary)">🛡 ADMIN OVERVIEW</strong>
+          <button class="btn-sm soft" id="adminRefreshBtn" type="button">↻ Refresh</button>
+        </div>
+        <div class="stat-grid">
+          <div class="stat-box"><small>Total / Today Poles</small><strong id="admPolesStat">0 / 0</strong></div>
+          <div class="stat-box"><small>Surveyors</small><strong id="admSurveyorsStat">0</strong></div>
+          <div class="stat-box"><small>Pending Salary</small><strong id="admSalaryStat">₹0</strong></div>
+          <div class="stat-box"><small>Gift Requests</small><strong id="admOrdersStat">0</strong></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn-sm primary" id="admSendNotifBtn" type="button">📣 Notify Surveyors</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="map-box" id="adminOsmMap"></div>
+      </div>
+      <div class="card">
+        <strong style="display:block;margin-bottom:8px">Surveyors &amp; Salary Management</strong>
+        <div id="adminSurveyorList"></div>
+      </div>
+    </div>
+
+    <div id="admPage2" class="hide">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <strong style="color:var(--primary)">🎁 GIFT ORDERS &amp; TRACKING ENGINE</strong>
+          <button class="btn-sm soft" id="admPollGmailBtn" type="button">✉ Sync Gmail Status</button>
+        </div>
+        <div id="adminOrdersList"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<nav class="bottom-nav hide" id="surveyorBottomNav">
+  <div class="bottom-in">
+    <button class="nav-tab active" id="navSurveyBtn" type="button">⚡ Survey</button>
+    <button class="nav-tab" id="navDashBtn" type="button">💰 Dashboard</button>
+  </div>
+</nav>
+
+<nav class="bottom-nav hide" id="adminBottomNav">
+  <div class="bottom-in">
+    <button class="nav-tab active" id="admNavOverviewBtn" type="button">📊 Overview</button>
+    <button class="nav-tab" id="admNavOrdersBtn" type="button">🎁 Gift Orders</button>
+  </div>
+</nav>
+
+<!-- REUSABLE BOTTOM SHEET MODAL -->
+<div class="sheet-backdrop" id="sheetBackdrop">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h3 id="sheetTitle">Details</h3>
+      <button class="btn-sm" id="sheetCloseBtn" type="button">Close</button>
+    </div>
+    <div id="sheetBody"></div>
+  </div>
 </div>
-<div class="panel success" id="success"><div class="mark">✓</div><h1 id="successTitle">Survey saved</h1><p id="successMsg">Survey சேமிக்கப்பட்டது.</p><div class="row" style="justify-content:center;gap:8px;margin:10px 0"><span class="pill" id="successId"></span><span class="pill" id="successPoleBadge"></span><span class="pill hide" id="successRowBadge"></span><span class="pill hide" id="successGiftBadge"></span></div><div class="panel" id="successQrBox" style="max-width:340px;margin:16px auto;padding:16px;box-shadow:none;text-align:center"><div class="kicker" style="margin-bottom:6px">Google Spreadsheet QR Code</div><canvas id="successQrCanvas" style="max-width:220px;height:auto;border:1px solid var(--line);border-radius:10px;padding:6px;background:#fff"></canvas><pre id="successQrText" style="text-align:left;font-size:11px;white-space:pre-wrap;background:#f7faf7;border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0 8px;max-height:130px;overflow:auto"></pre><div class="row" style="justify-content:center;margin-top:8px"><button class="btn soft" id="downloadQrBtn">↓ Download QR PNG</button><button class="btn secondary" id="copyQrBtn">Copy QR Data</button></div></div><div class="row"><button class="btn soft" id="openGiftFromSuccess">🎁 Gift Wallet</button><a class="btn secondary hide" id="openDriveFolder" target="_blank" rel="noopener noreferrer">↗ Drive Photos</a><a class="btn secondary" id="openSheetLink" href="https://docs.google.com/spreadsheets/d/189tQcG8aax78dRjsFhjVzHftUkYSn0N5wgCc4UVKMsU/edit" target="_blank" rel="noopener noreferrer">↗ Google Sheet</a><button class="btn secondary" id="editSaved">Edit survey</button><button class="btn secondary" id="exportSaved">↓ Export JSON</button><button class="btn" id="newSurvey">Next pole →</button></div></div>
-</main></div>
-<footer class="footer" id="footer"><div class="footer-in"><div class="small" id="footerStatus">Optional questions · Google Sheets + Drive Sync</div><div class="actions"><button class="btn secondary" id="prevBtn">← Back</button><button class="btn secondary" id="draftBtn">Save draft</button><button class="btn soft" id="skipBtn">Skip →</button><button class="btn" id="nextBtn">Next →</button></div></div></footer>
+
 <div class="toast" id="toast" role="status"></div>
-<div class="dialog" id="historyDialog" role="dialog" aria-modal="true" aria-labelledby="historyTitle"><div class="dialog-content"><div class="row"><h2 id="historyTitle" style="margin:0;font-size:20px">Saved surveys</h2><div class="spacer"></div><button class="btn soft hide" id="syncPendingBtn">↻ Sync pending</button><button class="btn secondary" id="closeHistory">Close</button></div><p class="muted">Device backups &amp; Google Sheet sync status</p><div id="historyList"></div></div></div>
-<div class="dialog" id="syncDialog" role="dialog" aria-modal="true" aria-labelledby="syncTitle"><div class="dialog-content"><div class="row"><h2 id="syncTitle" style="margin:0;font-size:20px">Apps Script / Cloudflare Sync</h2><div class="spacer"></div><button class="btn secondary" id="closeSyncDialog">Close</button></div><p class="muted">Google Apps Script Web App URL (<code>.../exec</code>) or Cloudflare Proxy URL.</p><div class="field"><label for="appsScriptUrlInput">Endpoint URL</label><input class="input" id="appsScriptUrlInput" placeholder="https://script.google.com/macros/s/.../exec"></div><div class="row" style="margin-top:14px"><button class="btn" id="saveSyncUrlBtn">Save URL</button><button class="btn secondary" id="testSyncUrlBtn">Test Connection</button><button class="clear" id="resetSyncUrlBtn">Reset default</button></div><div class="status" id="syncTestStatus"></div></div></div>
-<div class="dialog" id="giftDialog" role="dialog" aria-modal="true" aria-labelledby="giftTitle"><div class="dialog-content"><div class="row"><h2 id="giftTitle" style="margin:0;font-size:20px">🎁 Surveyor Gift Wallet</h2><div class="spacer"></div><button class="btn secondary" id="refreshGiftBtn">↻ Refresh</button><button class="btn secondary" id="closeGiftDialog">Close</button></div>
-<p class="muted">ஒவ்வொரு submit-க்கும் ₹0.20 – ₹1.00 random Gift சேரும். ₹100 சேர்ந்ததும் Amazon / Flipkart மூலம் order செய்து link-ஐ Spreadsheet-ல் சேமிக்கலாம்.</p>
-<div class="project" style="margin:12px 0;box-shadow:none">
-<div class="kicker">Gift Balance · <span id="giftSurveyorLabel">Surveyor</span></div>
-<h2 id="giftBalanceAmount" style="font-size:26px;margin:4px 0">₹0.00</h2>
-<div class="meter"><div id="giftProgressBar" style="width:0%"></div></div>
-<div class="count"><span id="giftProgressText">₹0.00 / ₹100.00</span><span id="giftEarnedText">Earned: ₹0.00</span></div>
-</div>
-<div class="row" style="margin-bottom:12px">
-<a class="btn soft" href="https://www.amazon.in" target="_blank" rel="noopener noreferrer">🛒 Open Amazon</a>
-<a class="btn soft" href="https://www.flipkart.com" target="_blank" rel="noopener noreferrer">🛍 Open Flipkart</a>
-</div>
-<div class="panel" style="padding:14px;margin-bottom:12px;box-shadow:none">
-<div class="label" style="margin-bottom:8px">Save Amazon / Flipkart Order Link (₹100+ Unlocked)</div>
-<div class="grid">
-<div class="field"><label for="orderPlatform">Platform</label><select id="orderPlatform"><option value="Amazon">Amazon</option><option value="Flipkart">Flipkart</option></select></div>
-<div class="field"><label for="orderAmount">Order Amount (₹)</label><input class="input" id="orderAmount" type="number" min="100" step="0.01" value="100"></div>
-<div class="field full"><label for="orderLink">Order / Product Link (URL)</label><input class="input" id="orderLink" placeholder="https://www.amazon.in/... or https://www.flipkart.com/..."></div>
-<div class="field full"><label for="orderNotes">Note (Optional)</label><input class="input" id="orderNotes" placeholder="Order ID / Item name"></div>
-</div>
-<div class="row" style="margin-top:12px"><button class="btn" id="placeOrderBtn">Save Order Link to Sheet</button><span class="muted" id="orderLockMsg"></span></div>
-</div>
-<div id="giftHistoryList"></div>
-</div></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script>
 window.ASSET_IMAGES = {
-  concrete: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" fill="#e6efea"/><rect x="0" y="158" width="320" height="42" fill="#c7d8ce"/><polygon points="148,22 172,22 178,168 142,168" fill="#9ea7a3" stroke="#5f6b66" stroke-width="2"/><rect x="115" y="42" width="90" height="8" rx="3" fill="#6b7772"/><circle cx="125" cy="39" r="5" fill="#155d47"/><circle cx="160" cy="39" r="5" fill="#155d47"/><circle cx="195" cy="39" r="5" fill="#155d47"/><line x1="20" y1="36" x2="300" y2="36" stroke="#31443c" stroke-width="2"/></svg>'),
-  steel: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" fill="#e4edf2"/><rect x="0" y="158" width="320" height="42" fill="#c3d4de"/><rect x="150" y="24" width="20" height="142" rx="4" fill="#607d8b" stroke="#37474f" stroke-width="2"/><rect x="145" y="110" width="30" height="8" fill="#455a64"/><rect x="143" y="156" width="34" height="14" rx="2" fill="#455a64"/><path d="M160 32 Q195 20 218 32" fill="none" stroke="#37474f" stroke-width="5" stroke-linecap="round"/><ellipse cx="218" cy="36" rx="10" ry="5" fill="#f6df88" stroke="#8a5a12" stroke-width="2"/></svg>'),
-  lattice: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" fill="#e8efe9"/><rect x="0" y="158" width="320" height="42" fill="#c9d9cc"/><polygon points="145,24 175,24 190,168 130,168" fill="none" stroke="#455a64" stroke-width="3"/><line x1="142" y1="54" x2="181" y2="90" stroke="#455a64" stroke-width="2"/><line x1="178" y1="54" x2="139" y2="90" stroke="#455a64" stroke-width="2"/><line x1="139" y1="90" x2="186" y2="130" stroke="#455a64" stroke-width="2"/><line x1="181" y1="90" x2="134" y2="130" stroke="#455a64" stroke-width="2"/><line x1="134" y1="130" x2="190" y2="168" stroke="#455a64" stroke-width="2"/><line x1="186" y1="130" x2="130" y2="168" stroke="#455a64" stroke-width="2"/><rect x="115" y="34" width="90" height="6" fill="#37474f"/></svg>'),
-  wood: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" fill="#f3efe6"/><rect x="0" y="158" width="320" height="42" fill="#d9cfb9"/><rect x="148" y="24" width="24" height="144" rx="8" fill="#8d6e63" stroke="#5d4037" stroke-width="2"/><line x1="155" y1="45" x2="155" y2="145" stroke="#6d4c41" stroke-width="2"/><line x1="164" y1="60" x2="164" y2="155" stroke="#6d4c41" stroke-width="2"/><rect x="120" y="40" width="80" height="7" rx="2" fill="#5d4037"/></svg>'),
-  good: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" fill="#e7f3ed"/><circle cx="160" cy="100" r="54" fill="#197954"/><polyline points="135,102 153,120 188,82" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg>'),
-  crack: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" fill="#fff7de"/><rect x="140" y="20" width="40" height="160" rx="4" fill="#9ea7a3" stroke="#5f6b66" stroke-width="2"/><polyline points="158,36 149,64 166,88 152,118 164,145" fill="none" stroke="#b6443f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>'),
-  tilted: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" fill="#fff4e5"/><rect x="0" y="158" width="320" height="42" fill="#e6d2b5"/><line x1="160" y1="20" x2="160" y2="160" stroke="#9ea7a3" stroke-dasharray="6 6" stroke-width="2"/><g transform="rotate(16 160 160)"><rect x="148" y="24" width="24" height="140" rx="4" fill="#7d8a84" stroke="#37474f" stroke-width="2"/><rect x="115" y="42" width="90" height="7" fill="#37474f"/></g></svg>'),
-  critical: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" fill="#fff0ed"/><polygon points="160,36 226,154 94,154" fill="#b6443f"/><rect x="154" y="76" width="12" height="42" rx="6" fill="#ffffff"/><circle cx="160" cy="134" r="7" fill="#ffffff"/></svg>')
+  concrete: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 150"><rect width="240" height="150" fill="#E5F4E9"/><rect x="0" y="120" width="240" height="30" fill="#C6E2CE"/><polygon points="110,16 130,16 135,126 105,126" fill="#95A29B" stroke="#4D5B54" stroke-width="2"/><rect x="82" y="34" width="76" height="7" rx="3" fill="#5E6E66"/><circle cx="92" cy="31" r="4.5" fill="#26734D"/><circle cx="120" cy="31" r="4.5" fill="#26734D"/><circle cx="148" cy="31" r="4.5" fill="#26734D"/><line x1="16" y1="28" x2="224" y2="28" stroke="#2B4237" stroke-width="2"/></svg>'),
+  transformer: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 150"><rect width="240" height="150" fill="#FFF1BD"/><rect x="0" y="120" width="240" height="30" fill="#E6D496"/><rect x="76" y="20" width="12" height="106" fill="#7D8C85" stroke="#394840" stroke-width="2"/><rect x="152" y="20" width="12" height="106" fill="#7D8C85" stroke="#394840" stroke-width="2"/><rect x="70" y="70" width="100" height="8" rx="2" fill="#465850"/><rect x="92" y="34" width="56" height="38" rx="4" fill="#4A6B5C" stroke="#21352B" stroke-width="2"/><line x1="100" y1="44" x2="140" y2="44" stroke="#FFF1BD" stroke-width="2.5"/><line x1="100" y1="53" x2="140" y2="53" stroke="#FFF1BD" stroke-width="2.5"/><polygon points="122,40 115,52 121,52 117,64 129,49 123,49" fill="#FFD54F"/></svg>'),
+  wooden: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 150"><rect width="240" height="150" fill="#F4EFE4"/><rect x="0" y="120" width="240" height="30" fill="#DACCB2"/><rect x="110" y="18" width="20" height="108" rx="6" fill="#8D6E63" stroke="#4E342E" stroke-width="2"/><line x1="117" y1="36" x2="117" y2="112" stroke="#5D4037" stroke-width="2"/><line x1="124" y1="48" x2="124" y2="116" stroke="#5D4037" stroke-width="2"/><rect x="86" y="32" width="68" height="6" rx="2" fill="#5D4037"/><circle cx="94" cy="29" r="3.5" fill="#26734D"/><circle cx="146" cy="29" r="3.5" fill="#26734D"/></svg>'),
+  streetlight: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 150"><rect width="240" height="150" fill="#E6EFF4"/><rect x="0" y="120" width="240" height="30" fill="#C4D4DF"/><rect x="98" y="24" width="14" height="102" rx="4" fill="#607D8B" stroke="#37474F" stroke-width="2"/><path d="M106 28 Q138 14 162 28" fill="none" stroke="#37474F" stroke-width="5" stroke-linecap="round"/><ellipse cx="164" cy="31" rx="11" ry="5" fill="#FFF1BD" stroke="#B28704" stroke-width="2"/><polygon points="154,36 174,36 190,94 138,94" fill="#FFF1BD" opacity="0.55"/></svg>')
 };
-
-</script>
-<script>
-/**
- * Lightweight self-contained QR Code (Byte mode, ECC Level L, Versions 1..14)
- * Renders crisp QR codes to <canvas> with zero external dependencies.
- */
-(function (global) {
-  'use strict';
-
-  const EXP = new Uint8Array(512);
-  const LOG = new Uint8Array(256);
-  (function initGF() {
-    let x = 1;
-    for (let i = 0; i < 255; i++) {
-      EXP[i] = x;
-      LOG[x] = i;
-      x <<= 1;
-      if (x & 0x100) x ^= 0x11d;
-    }
-    for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
-  })();
-
-  function gfMul(a, b) {
-    if (a === 0 || b === 0) return 0;
-    return EXP[LOG[a] + LOG[b]];
-  }
-
-  function rsGeneratorPoly(deg) {
-    let poly = [1];
-    for (let i = 0; i < deg; i++) {
-      const next = new Array(poly.length + 1).fill(0);
-      const factor = EXP[i];
-      for (let j = 0; j < poly.length; j++) {
-        next[j] ^= poly[j];
-        next[j + 1] ^= gfMul(poly[j], factor);
-      }
-      poly = next;
-    }
-    return poly;
-  }
-
-  function rsEncode(data, ecCount) {
-    const gen = rsGeneratorPoly(ecCount);
-    const res = new Uint8Array(data.length + ecCount);
-    res.set(data);
-    for (let i = 0; i < data.length; i++) {
-      const coef = res[i];
-      if (coef !== 0) {
-        for (let j = 0; j < gen.length; j++) {
-          res[i + j] ^= gfMul(gen[j], coef);
-        }
-      }
-    }
-    return res.slice(data.length);
-  }
-
-  // [version, totalDataCodewords, ecPerBlock, [[numBlocks, dataCwPerBlock], ...], alignmentPositions]
-  const VERSIONS = [
-    null,
-    [1, 19, 7, [[1, 19]], []],
-    [2, 34, 10, [[1, 34]], [6, 18]],
-    [3, 55, 15, [[1, 55]], [6, 22]],
-    [4, 80, 20, [[1, 80]], [6, 26]],
-    [5, 108, 26, [[1, 108]], [6, 30]],
-    [6, 136, 18, [[2, 68]], [6, 34]],
-    [7, 156, 20, [[2, 78]], [6, 22, 38]],
-    [8, 194, 24, [[2, 97]], [6, 24, 42]],
-    [9, 232, 30, [[2, 116]], [6, 26, 46]],
-    [10, 274, 18, [[2, 68], [2, 69]], [6, 28, 50]],
-    [11, 324, 20, [[4, 81]], [6, 30, 54]],
-    [12, 370, 24, [[2, 92], [2, 93]], [6, 32, 58]],
-    [13, 428, 26, [[4, 107]], [6, 34, 62]],
-    [14, 461, 30, [[3, 115], [1, 116]], [6, 26, 46, 66]]
-  ];
-
-  function encodeData(bytes) {
-    let ver = 1;
-    for (; ver < VERSIONS.length; ver++) {
-      const cap = VERSIONS[ver][1];
-      const hdrBits = ver < 10 ? 12 : 20;
-      const availBytes = Math.floor((cap * 8 - hdrBits - 4) / 8);
-      if (bytes.length <= availBytes) break;
-    }
-    if (ver >= VERSIONS.length) {
-      ver = VERSIONS.length - 1;
-      const cap = VERSIONS[ver][1];
-      bytes = bytes.slice(0, Math.floor((cap * 8 - 24) / 8));
-    }
-    const [, totalDataCw, ecPerBlock, blocksSpec, alignPos] = VERSIONS[ver];
-    const bits = [];
-    const pushBits = (val, len) => {
-      for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
-    };
-    pushBits(0b0100, 4); // Byte mode
-    pushBits(bytes.length, ver < 10 ? 8 : 16);
-    for (let i = 0; i < bytes.length; i++) pushBits(bytes[i], 8);
-    const maxBits = totalDataCw * 8;
-    for (let i = 0; i < 4 && bits.length < maxBits; i++) bits.push(0);
-    while (bits.length % 8 !== 0) bits.push(0);
-    let padIdx = 0;
-    while (bits.length < maxBits) {
-      pushBits(padIdx % 2 === 0 ? 0xec : 0x11, 8);
-      padIdx++;
-    }
-    const dataCw = new Uint8Array(totalDataCw);
-    for (let i = 0; i < totalDataCw; i++) {
-      let b = 0;
-      for (let j = 0; j < 8; j++) b = (b << 1) | bits[i * 8 + j];
-      dataCw[i] = b;
-    }
-
-    const dataBlocks = [];
-    const ecBlocks = [];
-    let offset = 0;
-    for (const [count, len] of blocksSpec) {
-      for (let i = 0; i < count; i++) {
-        const block = dataCw.slice(offset, offset + len);
-        offset += len;
-        dataBlocks.push(block);
-        ecBlocks.push(rsEncode(block, ecPerBlock));
-      }
-    }
-
-    const finalBits = [];
-    const maxDataLen = Math.max(...dataBlocks.map(b => b.length));
-    for (let i = 0; i < maxDataLen; i++) {
-      for (const b of dataBlocks) {
-        if (i < b.length) for (let k = 7; k >= 0; k--) finalBits.push((b[i] >> k) & 1);
-      }
-    }
-    for (let i = 0; i < ecPerBlock; i++) {
-      for (const e of ecBlocks) {
-        for (let k = 7; k >= 0; k--) finalBits.push((e[i] >> k) & 1);
-      }
-    }
-
-    return { ver, alignPos, bits: finalBits };
-  }
-
-  function makeMatrix(ver, alignPos, bits) {
-    const size = ver * 4 + 17;
-    const mod = Array.from({ length: size }, () => new Int8Array(size).fill(-1));
-    const reserved = Array.from({ length: size }, () => new Uint8Array(size));
-
-    const setFinder = (r, c) => {
-      for (let dr = -1; dr <= 7; dr++) {
-        for (let dc = -1; dc <= 7; dc++) {
-          const rr = r + dr, cc = c + dc;
-          if (rr < 0 || rr >= size || cc < 0 || cc >= size) continue;
-          const on = (dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6) &&
-            (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
-          mod[rr][cc] = on ? 1 : 0;
-          reserved[rr][cc] = 1;
-        }
-      }
-    };
-    setFinder(0, 0);
-    setFinder(0, size - 7);
-    setFinder(size - 7, 0);
-
-    for (let i = 8; i < size - 8; i++) {
-      const bit = i % 2 === 0 ? 1 : 0;
-      mod[6][i] = bit; reserved[6][i] = 1;
-      mod[i][6] = bit; reserved[i][6] = 1;
-    }
-
-    for (const r of alignPos) {
-      for (const c of alignPos) {
-        if (reserved[r][c]) continue;
-        for (let dr = -2; dr <= 2; dr++) {
-          for (let dc = -2; dc <= 2; dc++) {
-            const on = Math.max(Math.abs(dr), Math.abs(dc)) === 2 || (dr === 0 && dc === 0);
-            mod[r + dr][c + dc] = on ? 1 : 0;
-            reserved[r + dr][c + dc] = 1;
-          }
-        }
-      }
-    }
-
-    mod[size - 8][8] = 1;
-    reserved[size - 8][8] = 1;
-
-    // Reserve format info
-    for (let i = 0; i < 9; i++) {
-      if (i !== 6) {
-        reserved[8][i] = 1;
-        reserved[i][8] = 1;
-      }
-    }
-    for (let i = 0; i < 8; i++) {
-      reserved[8][size - 1 - i] = 1;
-      reserved[size - 1 - i][8] = 1;
-    }
-    if (ver >= 7) {
-      for (let r = 0; r < 6; r++) {
-        for (let c = 0; c < 3; c++) {
-          reserved[r][size - 11 + c] = 1;
-          reserved[size - 11 + c][r] = 1;
-        }
-      }
-      // Version info (BCH 18-bit)
-      let vBits = ver << 12;
-      for (let i = 5; i >= 0; i--) {
-        if ((vBits >> (i + 12)) & 1) vBits ^= 0x1f25 << i;
-      }
-      const verInfo = (ver << 12) | vBits;
-      for (let i = 0; i < 18; i++) {
-        const b = (verInfo >> i) & 1;
-        const r = Math.floor(i / 3), c = size - 11 + (i % 3);
-        mod[r][c] = b;
-        mod[c][r] = b;
-      }
-    }
-
-    // Place data bits (mask 0: (r + c) % 2 === 0)
-    let bitIdx = 0;
-    let up = true;
-    for (let col = size - 1; col > 0; col -= 2) {
-      if (col === 6) col--;
-      for (let step = 0; step < size; step++) {
-        const r = up ? size - 1 - step : step;
-        for (let dc = 0; dc < 2; dc++) {
-          const c = col - dc;
-          if (!reserved[r][c]) {
-            let b = bitIdx < bits.length ? bits[bitIdx++] : 0;
-            if ((r + c) % 2 === 0) b ^= 1;
-            mod[r][c] = b;
-          }
-        }
-      }
-      up = !up;
-    }
-
-    // Format info for ECC L (01) + Mask 0 (000) -> 0b01000 -> BCH+mask = 0x77c4 (15 bits)
-    // ISO 18004: bit 14 (MSB) at (8,0) & (size-1,8); bit 0 (LSB) at (8,size-1) & (0,8)
-    const fmt = 0x77c4;
-    for (let i = 0; i < 15; i++) {
-      const b = (fmt >> i) & 1;
-      if (i < 8) mod[8][size - 1 - i] = b;
-      else if (i < 9) mod[8][7] = b;
-      else mod[8][14 - i] = b;
-
-      if (i < 6) mod[i][8] = b;
-      else if (i < 8) mod[i + 1][8] = b;
-      else mod[size - 15 + i][8] = b;
-    }
-    return mod;
-  }
-
-  function createQrMatrix(text) {
-    const utf8 = new TextEncoder().encode(String(text || ''));
-    const { ver, alignPos, bits } = encodeData(utf8);
-    return makeMatrix(ver, alignPos, bits);
-  }
-
-  function renderQrCanvas(canvas, text, sizePx = 220) {
-    if (!canvas) return;
-    const mat = createQrMatrix(text);
-    const n = mat.length;
-    const quiet = 3;
-    const scale = Math.max(2, Math.floor(sizePx / (n + quiet * 2)));
-    const total = (n + quiet * 2) * scale;
-    canvas.width = total;
-    canvas.height = total;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, total, total);
-    ctx.fillStyle = '#183129';
-    for (let r = 0; r < n; r++) {
-      for (let c = 0; c < n; c++) {
-        if (mat[r][c] === 1) {
-          ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
-        }
-      }
-    }
-    return canvas;
-  }
-
-  global.createQrMatrix = createQrMatrix;
-  global.renderQrCanvas = renderQrCanvas;
-})(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
 <script>
 'use strict';
-const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const assetImages = window.ASSET_IMAGES || {};
+const $ = s => document.querySelector(s);
+const ASSET_IMAGES = window.ASSET_IMAGES || {};
 
-// Embedded backend endpoint: Cloudflare Worker proxy (/api/survey) or Apps Script Web App (/exec)
-const DEFAULT_CLOUDFLARE_URL = 'https://neltech-electric-pole-survey.neltech2021.workers.dev/api/survey';
-const DEFAULT_APPS_SCRIPT_URL = '';
-const SURVEY_TYPE = 'electric_pole';
-const STORAGE = 'neltech-pole-surveys-v1';
-const STORAGE_ENDPOINT = 'neltech-electric-pole-endpoint-v1';
-const STORAGE_GIFT = 'neltech-electric-pole-gift-v1';
-const STORAGE_SURVEYOR = 'neltech-electric-pole-surveyor-v1';
-const STORAGE_ECPO_NUM = 'neltech-ecpo-seq-v1';
-const SPREADSHEET_BASE_URL = 'https://docs.google.com/spreadsheets/d/189tQcG8aax78dRjsFhjVzHftUkYSn0N5wgCc4UVKMsU/edit';
-
-const districts = ['Ariyalur','Chengalpattu','Chennai','Coimbatore','Cuddalore','Dharmapuri','Dindigul','Erode','Kallakurichi','Kancheepuram','Kanniyakumari','Karur','Krishnagiri','Madurai','Mayiladuthurai','Nagapattinam','Namakkal','Nilgiris','Perambalur','Pudukkottai','Ramanathapuram','Ranipet','Salem','Sivaganga','Tenkasi','Thanjavur','Theni','Thoothukudi','Tiruchirappalli','Tirunelveli','Tirupathur','Tiruppur','Tiruvallur','Tiruvannamalai','Tiruvarur','Vellore','Viluppuram','Virudhunagar'];
-districts.forEach(d => { const o = document.createElement('option'); o.value = o.textContent = d; $('#district').append(o); });
-
-const steps = [
-  ['Basic details', 'அடிப்படை விவரங்கள்', 'மின்கம்பம் அமைந்துள்ள பகுதியின் விவரங்கள்.'],
-  ['GPS location', 'GPS இடம்', 'Location capture அல்லது manual entry.'],
-  ['Pole type', 'கம்பத்தின் வகை', 'படங்களின் உதவியுடன் கம்பத்தை வகைப்படுத்தவும்.'],
-  ['Condition', 'கம்பத்தின் நிலை', 'பாதுகாப்பான தூரத்திலிருந்து கண்ணால் ஆய்வு செய்யவும்.'],
-  ['Photos & notes', 'புகைப்படங்கள் மற்றும் குறிப்புகள்', 'விருப்பத்திற்கேற்ப photo evidence மற்றும் குறிப்புகளைச் சேர்க்கவும்.'],
-  ['Review', 'Survey சரிபார்ப்பு', 'எந்தக் கேள்வியும் கட்டாயமில்லை.']
-];
-const poleTypes = [['concrete','Concrete Pole','கான்கிரீட் கம்பம்'],['steel','Steel Pole','எஃகு கம்பம்'],['lattice','Lattice Pole','குறுக்கு கட்டமைப்புக் கம்பம்'],['wood','Wooden Pole','மரக்கம்பம்']];
-const conditions = [['good','Good Condition','நல்ல நிலை'],['crack','Cracked / Damaged','விரிசல் / சேதம்'],['tilted','Tilted Pole','சாய்ந்த கம்பம்'],['critical','Critical Condition','அவசர ஆய்வு தேவை']];
-const purposes = [['distribution','⚡ மின்விநியோகம்'],['street','💡 தெருவிளக்கு'],['transformer','Transformer support'],['telecom','Telecom / Internet'],['unused','பயன்பாட்டில் இல்லை'],['unknown','தெரியவில்லை']];
-const questions = [
-  ['streetLight','தெருவிளக்கு உள்ளதா?','Street light present'],
-  ['lightWorking','தெருவிளக்கு வேலை செய்கிறதா?','Street light working'],
-  ['cracks','கம்பத்தில் விரிசல் உள்ளதா?','Visible cracks'],
-  ['rust','துருப்பிடித்துள்ளதா?','Visible rust'],
-  ['tilt','கம்பம் சாய்ந்துள்ளதா?','Pole leaning'],
-  ['branches','மரக்கிளைகள் இடையூறு செய்கிறதா?','Tree branch obstruction'],
-  ['baseDamage','அடிப்பகுதி சேதமடைந்துள்ளதா?','Base damage'],
-  ['replace','கம்பத்தை மாற்ற வேண்டுமா?','Replacement assessment']
-];
-const photos = [['full','முழு கம்பம்','Full pole'],['number','கம்ப எண்','Pole number'],['base','அடிப்பகுதி','Base condition'],['damage','சேதப் பகுதி','Damage']];
-const fieldGroups = [
-  ['Basic details', [['surveyor','Surveyor'],['district','District'],['localBody','Local body'],['taluk','Taluk'],['ward','Ward'],['street','Street'],['area','Area'],['village','Village'],['pincode','Pincode'],['landmark','Landmark'],['poleId','Pole Name / ID'],['noPoleId','No ID marked'],['poleNumberPresent','ID present']]],
-  ['GPS location', [['lat','Latitude'],['lng','Longitude'],['accuracy','GPS accuracy'],['locationSource','Source']]],
-  ['Pole type & purpose', [['poleType','Pole type'],['purpose','Purpose'],['height','Height (m)'],['installation','Installation date']]],
-  ['Condition', [['condition','Current condition'], ...questions.map(q => [q[0], q[2]]), ['lastInspection','Last inspection'],['maintenance','Maintenance']]],
-  ['Photos & notes', [...photos.map(p => ['photo_' + p[0], p[2]]), ['notes','Notes']]]
-];
-const keys = fieldGroups.flatMap(g => g[1].map(x => x[0]));
-
-let state = {}, step = 0, record = null, lastSaved = null, toastTimer, isSubmitting = false;
-
-function isAppsScriptEnv() {
-  return typeof google !== 'undefined' && google.script && google.script.run;
-}
-
-function getEndpointUrl() {
-  const custom = (localStorage.getItem(STORAGE_ENDPOINT) || '').trim();
-  if (custom) return custom;
-  if (DEFAULT_APPS_SCRIPT_URL) return DEFAULT_APPS_SCRIPT_URL;
+// Internal API endpoint only — never displayed or configurable in Surveyor UI
+const API_BASE = (() => {
+  if (typeof google !== 'undefined' && google.script && google.script.run) return 'APPS_SCRIPT';
   if (location.protocol.startsWith('http') && !location.hostname.endsWith('github.io') && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
-    return '/api/survey';
+    return '/api';
   }
-  return DEFAULT_CLOUDFLARE_URL;
-}
+  return 'https://neltech-electric-pole-survey.neltech2021.workers.dev/api';
+})();
 
-function readRecords() {
-  try { return JSON.parse(localStorage.getItem(STORAGE) || '[]'); } catch { return []; }
-}
-
-function writeRecordsSafe(records) {
-  try {
-    localStorage.setItem(STORAGE, JSON.stringify(records));
-    return true;
-  } catch {
-    // Strip heavy base64 data only from already-synced records if localStorage quota is tight
-    const trimmed = records.map(r => {
-      if (!r.synced) return r;
-      const cleanAnswers = { ...r.answers };
-      photos.forEach(([k]) => {
-        const p = cleanAnswers['photo_' + k];
-        if (p && p.driveUrl) {
-          cleanAnswers['photo_' + k] = { driveUrl: p.driveUrl, driveFileId: p.driveFileId, capturedAt: p.capturedAt, lat: p.lat, lng: p.lng, uploaded: true };
-        }
-      });
-      return { ...r, answers: cleanAnswers };
-    });
-    try {
-      localStorage.setItem(STORAGE, JSON.stringify(trimmed));
-      return true;
-    } catch {
-      return false;
-    }
-  }
-}
-
-function saveRecord(status, extra = {}) {
-  const now = new Date().toISOString();
-  const id = record?.id || 'EP-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
-  const rec = {
-    id,
-    surveyType: SURVEY_TYPE,
-    createdAt: record?.createdAt || now,
-    updatedAt: now,
-    status,
-    synced: extra.synced ?? (record?.synced || false),
-    rowNumber: extra.rowNumber ?? record?.rowNumber ?? null,
-    folderUrl: extra.folderUrl ?? record?.folderUrl ?? '',
-    sheetRowUrl: extra.sheetRowUrl ?? record?.sheetRowUrl ?? '',
-    qrData: extra.qrData ?? record?.qrData ?? '',
-    answers: JSON.parse(JSON.stringify(state)),
-    step,
-    schemaVersion: 2
-  };
-  const records = readRecords().filter(r => r.id !== id);
-  records.unshift(rec);
-  const ok = writeRecordsSafe(records);
-  record = rec;
-  lastSaved = rec;
-  updateRecordBadge();
-  if (!ok) toast('Local storage full. Export JSON or check Google Sheet.');
-  return rec;
-}
-
-function updateRecordBadge() {
-  if (!record) {
-    $('#recordLabel').textContent = 'New survey';
-    return;
-  }
-  const syncLabel = record.synced ? ' · Synced' : (record.status === 'submitted' ? ' · Pending Sync' : '');
-  $('#recordLabel').textContent = record.id + ' · ' + record.status + syncLabel;
-}
-
-function updateSyncBadge() {
-  const badge = $('#syncBadge');
-  if (isAppsScriptEnv()) {
-    badge.className = 'pill';
-    badge.innerHTML = '<span class="dot"></span> Apps Script Direct';
-    return;
-  }
-  const pendingCount = readRecords().filter(r => r.status === 'submitted' && !r.synced).length;
-  if (pendingCount > 0) {
-    badge.className = 'pill warn';
-    badge.innerHTML = '<span class="dot"></span> ' + pendingCount + ' Pending Sync';
-  } else {
-    badge.className = 'pill';
-    badge.innerHTML = '<span class="dot"></span> Sheet + Drive Ready';
-  }
-}
-
-function toast(msg) {
-  $('#toast').textContent = msg;
-  $('#toast').classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 3800);
-}
-
-function setValue(key, value) {
-  if (value === '' || value === false || value == null || Array.isArray(value) && !value.length) delete state[key];
-  else state[key] = value;
-  if (key === 'surveyor') {
-    if (value) localStorage.setItem(STORAGE_SURVEYOR, String(value).trim());
-    else localStorage.removeItem(STORAGE_SURVEYOR);
-    renderGiftWalletButton();
-  }
-  renderState();
-}
-
-function getActiveSurveyor() {
-  return (state.surveyor || localStorage.getItem(STORAGE_SURVEYOR) || 'Surveyor').trim() || 'Surveyor';
-}
-
-function readGiftStore() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_GIFT) || '{}'); } catch { return {}; }
-}
-
-function writeGiftStore(store) {
-  try { localStorage.setItem(STORAGE_GIFT, JSON.stringify(store)); } catch {}
-}
-
-function getLocalGiftSummary(surveyor) {
-  const store = readGiftStore();
-  const s = store[surveyor] || { totalEarned: 0, totalRedeemed: 0, balance: 0, recent: [] };
-  return { ...s, canOrder: (s.balance || 0) >= 100 };
-}
-
-function updateLocalGiftCache(surveyor, patch) {
-  const store = readGiftStore();
-  store[surveyor] = {
-    totalEarned: Number(patch.totalEarned || 0),
-    totalRedeemed: Number(patch.totalRedeemed || 0),
-    balance: Number(patch.balance || 0),
-    recent: Array.isArray(patch.recent) ? patch.recent : (store[surveyor]?.recent || [])
-  };
-  writeGiftStore(store);
-  renderGiftWalletButton();
-}
-
-function renderGiftWalletButton() {
-  const s = getLocalGiftSummary(getActiveSurveyor());
-  const btn = $('#giftWalletBtn');
-  if (btn) btn.textContent = '🎁 ₹' + Number(s.balance || 0).toFixed(2);
-}
-
-function toggle(key, value, multi = false) {
-  if (multi) {
-    const a = Array.isArray(state[key]) ? state[key] : [];
-    setValue(key, a.includes(value) ? a.filter(x => x !== value) : value === 'unknown' ? ['unknown'] : [...a.filter(x => x !== 'unknown'), value]);
-  } else {
-    setValue(key, state[key] === value ? '' : value);
-  }
-}
-
-function makeChip(parent, key, value, label, multi = false) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'chip';
-  b.dataset.key = key;
-  b.dataset.value = value;
-  b.dataset.multi = multi ? 'true' : 'false';
-  b.setAttribute('aria-pressed', 'false');
-  b.textContent = label;
-  b.addEventListener('click', () => toggle(key, value, multi));
-  parent.append(b);
-}
-
-function makeQuestion(parent, key, title, subtitle, options = [['yes','ஆம்'],['no','இல்லை'],['unknown','தெரியவில்லை'],['na','பொருந்தாது']]) {
-  const wrapper = parent.classList.contains('qrow') ? parent : document.createElement('div');
-  wrapper.className = 'qrow';
-  const label = document.createElement('div');
-  label.className = 'label';
-  label.textContent = title;
-  const small = document.createElement('small');
-  small.textContent = subtitle;
-  label.append(small);
-  wrapper.append(label);
-  const chips = document.createElement('div');
-  chips.className = 'chips';
-  options.forEach(o => makeChip(chips, key, o[0], o[1]));
-  wrapper.append(chips);
-  if (wrapper !== parent) parent.append(wrapper);
-}
-
-function makeCard(parent, key, item) {
-  const [val, en, ta] = item, b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'choice';
-  b.dataset.key = key;
-  b.dataset.value = val;
-  b.setAttribute('aria-pressed', 'false');
-  const img = document.createElement('img');
-  img.className = 'choice-img';
-  img.alt = en;
-  if (assetImages[val]) {
-    img.src = assetImages[val];
-    b.append(img);
-  } else {
-    const placeholder = document.createElement('div');
-    placeholder.className = 'choice-img';
-    placeholder.style.cssText = 'display:grid;place-items:center;font-size:42px;background:linear-gradient(150deg,#e2eee9,#eff4ed)';
-    placeholder.textContent = key === 'condition' ? (val === 'good' ? '✓' : '⚠') : '⚡';
-    b.append(placeholder);
-  }
-  const text = document.createElement('div');
-  text.className = 'choice-txt';
-  const wrapper = document.createElement('div'), strong = document.createElement('strong'), small = document.createElement('small'), radio = document.createElement('span');
-  strong.textContent = en;
-  small.textContent = ta;
-  wrapper.append(strong, small);
-  radio.className = 'radio';
-  radio.textContent = '✓';
-  radio.setAttribute('aria-hidden', 'true');
-  text.append(wrapper, radio);
-  b.append(text);
-  b.onclick = () => toggle(key, val);
-  parent.append(b);
-}
-
-poleTypes.forEach(t => makeCard($('#poleChoices'), 'poleType', t));
-poleTypes.forEach(t => makeCard($('#quickPoleChoices'), 'poleType', t));
-conditions.forEach(c => makeCard($('#conditionChoices'), 'condition', c));
-[['other','வேறு வகை'],['unknown','தெரியவில்லை']].forEach(x => makeChip($('#otherType'), 'poleType', ...x));
-[['unknown','தெரியவில்லை'],['na','பொருந்தாது']].forEach(x => makeChip($('#otherCondition'), 'condition', ...x));
-purposes.forEach(x => makeChip($('#purposeChoices'), 'purpose', ...x, true));
-makeQuestion($('#poleNumberQuestion'), 'poleNumberPresent', 'அடையாள எண் உள்ளதா?', 'Pole number present');
-questions.forEach(q => makeQuestion($('#questions'), q[0], q[1], q[2], q[0] === 'replace' ? [['yes','ஆம்'],['no','இல்லை'],['expert','Expert review'],['unknown','தெரியவில்லை'],['na','பொருந்தாது']] : undefined));
-
-photos.forEach(([key, ta, en]) => {
-  const div = document.createElement('div');
-  div.className = 'photo';
-  div.dataset.photo = key;
-  div.innerHTML = '<img alt=""><span aria-hidden="true">▣</span><label for="photo_' + key + '">' + ta + '</label><small>' + en + ' · Tap to add</small><input type="file" accept="image/*" capture="environment" id="photo_' + key + '"><button class="remove" type="button">Remove photo</button>';
-  $('#photos').append(div);
-  div.querySelector('input').addEventListener('change', async e => {
-    const f = e.target.files[0];
-    if (!f) return;
-    try {
-      const img = await createImageBitmap(f), canvas = document.createElement('canvas'), scale = Math.min(1, 900 / Math.max(img.width, img.height));
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-      const data = canvas.toDataURL('image/jpeg', .72);
-      img.close();
-      setValue('photo_' + key, { data, capturedAt: new Date().toISOString(), lat: state.lat || null, lng: state.lng || null, uploaded: false });
-      toast('Photo added');
-    } catch {
-      toast('Unable to open this image. Try a JPG or PNG.');
-    } finally {
-      e.target.value = '';
-    }
-  });
-  div.querySelector('.remove').onclick = () => setValue('photo_' + key, null);
-});
-
-$$('[data-field]').forEach(el => {
-  el.addEventListener('input', () => {
-    const val = el.type === 'checkbox' ? el.checked : el.value;
-    if (el.dataset.field === 'noPoleId' && val) { delete state.poleId; state.poleNumberPresent = 'no'; }
-    if (el.dataset.field === 'poleId' && val) { delete state.noPoleId; state.poleNumberPresent = 'yes'; }
-    if (['lat', 'lng'].includes(el.dataset.field)) { state.locationSource = 'Manual'; delete state.accuracy; }
-    setValue(el.dataset.field, val);
-  });
-});
-$$('[data-clear]').forEach(b => b.onclick = () => setValue(b.dataset.clear, ''));
-
-function renderNav() {
-  const nav = $('#nav');
-  nav.replaceChildren();
-  steps.forEach((s, i) => {
-    const b = document.createElement('button');
-    b.className = 'step' + (i === step ? ' active' : '');
-    if (i === step) b.setAttribute('aria-current', 'step');
-    b.setAttribute('aria-label', s[0]);
-    b.innerHTML = '<span class="num">' + (i + 1) + '</span><span class="nav-text">' + s[0] + '<small>' + s[1] + '</small></span>';
-    b.onclick = () => showStep(i);
-    nav.append(b);
-  });
-}
-
-function hasAnswer(k) {
-  return state[k] !== undefined && state[k] !== null && state[k] !== '' && (!Array.isArray(state[k]) || state[k].length > 0);
-}
-
-function renderState() {
-  const n = keys.filter(hasAnswer).length, p = Math.round(100 * n / keys.length);
-  $$('.answerCount').forEach(e => e.textContent = n + ' / ' + keys.length + ' answered');
-  $$('.pct').forEach(e => e.textContent = p + '%');
-  $$('.progressBar').forEach(e => e.style.width = p + '%');
-  $$('[data-field]').forEach(el => {
-    const v = state[el.dataset.field];
-    if (el.type === 'checkbox') el.checked = !!v;
-    else if (el !== document.activeElement && el.value !== (v || '')) el.value = v || '';
-  });
-  $$('[data-key]').forEach(b => {
-    const val = state[b.dataset.key];
-    b.setAttribute('aria-pressed', Array.isArray(val) ? val.includes(b.dataset.value) : val === b.dataset.value);
-  });
-  $$('[data-photo]').forEach(div => {
-    const v = state['photo_' + div.dataset.photo];
-    div.classList.toggle('has-image', !!v);
-    if (v && v.data) div.querySelector('img').src = v.data;
-    else div.querySelector('img').removeAttribute('src');
-  });
-  $('#criticalWarning').style.display = state.condition === 'critical' ? 'block' : 'none';
-  renderLocationSummary();
-  if (step === 5) renderSummary();
-}
-
-function valText(k) {
-  const v = state[k];
-  if (!hasAnswer(k)) return 'Not answered';
-  if (k.startsWith('photo_')) return v.driveUrl ? 'Uploaded to Drive' : 'Photo attached';
-  if (v === true) return 'ஆம்';
-  const lookup = Object.fromEntries([...poleTypes, ...conditions, ...purposes].map(a => [a[0], a[1]]));
-  Object.assign(lookup, { yes: 'ஆம்', no: 'இல்லை', unknown: 'தெரியவில்லை', na: 'பொருந்தாது', expert: 'Expert review' });
-  if (Array.isArray(v)) return v.map(x => lookup[x] || x).join(', ');
-  return lookup[v] || String(v);
-}
-
-function renderSummary() {
-  const summary = $('#summary');
-  summary.replaceChildren();
-  fieldGroups.forEach((g, i) => {
-    const box = document.createElement('div');
-    box.className = 'summary-section';
-    const title = document.createElement('div');
-    title.className = 'summary-title';
-    title.textContent = g[0];
-    const edit = document.createElement('button');
-    edit.className = 'edit';
-    edit.textContent = 'Edit';
-    edit.onclick = () => showStep(i);
-    title.append(edit);
-    const body = document.createElement('div');
-    body.className = 'summary-body';
-    g[1].forEach(([k, name]) => {
-      const item = document.createElement('div');
-      item.className = 'item';
-      const a = document.createElement('span'), b = document.createElement('strong');
-      a.textContent = name;
-      b.textContent = valText(k);
-      if (!hasAnswer(k)) b.className = 'empty';
-      item.append(a, b);
-      body.append(item);
-    });
-    box.append(title, body);
-    summary.append(box);
-  });
-}
-
-function showStep(i, scroll = true) {
-  step = Math.min(5, Math.max(0, i));
-  $('#success').style.display = 'none';
-  $('#formArea').classList.remove('hide');
-  $('#footer').classList.remove('hide');
-  $$('.section').forEach(s => s.classList.toggle('active', Number(s.dataset.step) === step));
-  $('#pageTitle').textContent = steps[step][1];
-  $('#pageDesc').textContent = steps[step][2];
-  $('#mobileStep').textContent = 'Section ' + (step + 1) + ' of ' + steps.length;
-  $('#prevBtn').disabled = step === 0;
-  $('#nextBtn').textContent = step === 5 ? (isSubmitting ? 'Saving…' : 'Submit survey') : 'Next →';
-  $('#skipBtn').textContent = step === 5 ? 'Review' : 'Skip →';
-  $('#skipBtn').disabled = step === 5;
-  renderNav();
-  renderState();
-  updateSyncBadge();
-  if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-async function sendToBackend(payload) {
-  if (isAppsScriptEnv()) {
-    return new Promise((resolve, reject) => {
-      google.script.run
-        .withSuccessHandler(res => {
-          if (res && res.ok) resolve(res);
-          else reject(new Error((res && res.error) || 'Apps Script returned an error'));
-        })
-        .withFailureHandler(err => reject(new Error(err && err.message ? err.message : String(err))))
-        .saveSurvey(payload);
-    });
-  }
-  const url = getEndpointUrl();
-  if (!url) throw new Error('Apps Script URL not configured');
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(payload)
-  });
-  const text = await res.text();
-  let json;
-  try { json = JSON.parse(text); } catch { throw new Error('Invalid server response: ' + text.slice(0, 120)); }
-  if (!res.ok || !json.ok) throw new Error(json.error || ('HTTP ' + res.status));
-  return json;
-}
-
-function applyBackendResult(rec, res) {
-  if (res.poleId && !state.noPoleId) {
-    state.poleId = res.poleId;
-    bumpLocalEcpo(res.poleId);
-  } else if (state.poleId) {
-    bumpLocalEcpo(state.poleId);
-  }
-  photos.forEach(([k]) => {
-    const photoObj = state['photo_' + k];
-    if (photoObj && res.photoUrls && res.photoUrls[k]) {
-      photoObj.driveUrl = res.photoUrls[k];
-      photoObj.driveFileId = res.photoFileIds ? res.photoFileIds[k] : photoObj.driveFileId;
-      photoObj.uploaded = true;
-    }
-  });
-  return saveRecord('submitted', {
-    synced: true,
-    rowNumber: res.rowNumber,
-    folderUrl: res.folderUrl || '',
-    sheetRowUrl: res.sheetRowUrl || '',
-    qrData: res.qrData || ''
-  });
-}
-
-async function submit() {
-  if (isSubmitting) return;
-  isSubmitting = true;
-  $('#submitReview').disabled = true;
-  $('#submitReview').textContent = 'Saving to Google Sheet…';
-  $('#nextBtn').disabled = true;
-  $('#nextBtn').textContent = 'Saving…';
-  if ($('#quickSubmitBtn')) $('#quickSubmitBtn').disabled = true;
-
-  if (!state.poleId && !state.noPoleId) {
-    const next = await fetchNextPoleId();
-    state.poleId = next.poleId;
-    state.poleNumberPresent = state.poleNumberPresent || 'yes';
-  }
-  if (state.poleId) bumpLocalEcpo(state.poleId);
-
-  const rec = saveRecord('submitted', { synced: false });
-  const surveyor = getActiveSurveyor();
-  const payload = {
-    surveyType: SURVEY_TYPE,
-    surveyor,
-    id: rec.id,
-    createdAt: rec.createdAt,
-    updatedAt: rec.updatedAt,
-    status: 'submitted',
-    answers: rec.answers
-  };
-
-  try {
-    const res = await sendToBackend(payload);
-    const syncedRec = applyBackendResult(rec, res);
-    if (res.giftBalance !== undefined) {
-      const prev = getLocalGiftSummary(surveyor);
-      const recent = [...(prev.recent || [])];
-      if (res.giftAwarded > 0) {
-        recent.unshift({ entryType: 'Gift', surveyId: rec.id, amount: res.giftAwarded, timestamp: new Date().toISOString() });
-      }
-      updateLocalGiftCache(surveyor, {
-        totalEarned: res.totalEarned ?? prev.totalEarned,
-        totalRedeemed: res.totalRedeemed ?? prev.totalRedeemed,
-        balance: res.giftBalance,
-        recent: recent.slice(0, 12)
-      });
-    }
-    showSuccessScreen(syncedRec, true, null, res);
-  } catch (err) {
-    console.warn('Sync failed, kept offline:', err);
-    showSuccessScreen(rec, false, err.message);
-    toast('Saved locally (Pending Sync): ' + err.message);
-  } finally {
-    isSubmitting = false;
-    $('#submitReview').disabled = false;
-    $('#submitReview').textContent = 'Submit survey';
-    $('#nextBtn').disabled = false;
-    $('#nextBtn').textContent = step === 5 ? 'Submit survey' : 'Next →';
-    if ($('#quickSubmitBtn')) $('#quickSubmitBtn').disabled = false;
-    updateSyncBadge();
-  }
-}
-
-function showSuccessScreen(rec, synced, errMsg, res = null) {
-  $('#successId').textContent = rec.id;
-  $('#successPoleBadge').textContent = rec.answers?.poleId || 'No Pole ID';
-  const sheetUrl = (res && res.sheetRowUrl) || rec.sheetRowUrl || SPREADSHEET_BASE_URL;
-  $('#openSheetLink').href = sheetUrl;
-  const giftBadge = $('#successGiftBadge');
-  if (synced) {
-    $('#successTitle').textContent = 'Saved to Google Sheet & Drive';
-    $('#successMsg').textContent = 'Electric Pole survey விவரங்கள் Google Spreadsheet-லும் புகைப்படங்கள் Google Drive-லும் சேமிக்கப்பட்டன.';
-    if (rec.rowNumber) {
-      $('#successRowBadge').textContent = 'Sheet Row #' + rec.rowNumber;
-      $('#successRowBadge').classList.remove('hide');
-    } else {
-      $('#successRowBadge').classList.add('hide');
-    }
-    if (res && res.giftAwarded > 0) {
-      giftBadge.textContent = '🎁 Gift +₹' + Number(res.giftAwarded).toFixed(2) + ' (Bal: ₹' + Number(res.giftBalance || 0).toFixed(2) + ')';
-      giftBadge.classList.remove('hide');
-    } else if (res && res.giftBalance !== undefined) {
-      giftBadge.textContent = '🎁 Gift Bal: ₹' + Number(res.giftBalance || 0).toFixed(2);
-      giftBadge.classList.remove('hide');
-    } else {
-      giftBadge.classList.add('hide');
-    }
-    if (rec.folderUrl) {
-      $('#openDriveFolder').href = rec.folderUrl;
-      $('#openDriveFolder').classList.remove('hide');
-    } else {
-      $('#openDriveFolder').classList.add('hide');
-    }
-  } else {
-    $('#successTitle').textContent = 'Saved locally (Pending Sync)';
-    $('#successMsg').textContent = 'இப்போது இணைப்பு கிடைக்கவில்லை (' + (errMsg || 'Offline') + '). சாதனத்தில் சேமிக்கப்பட்டது; Sync செய்யும்போது Sheet Row QR & Gift ₹0.20–₹1.00 கிடைக்கும்.';
-    $('#successRowBadge').classList.add('hide');
-    giftBadge.classList.add('hide');
-    $('#openDriveFolder').classList.add('hide');
-  }
-  renderSuccessQr(rec, res);
-  $('#formArea').classList.add('hide');
-  $('#footer').classList.add('hide');
-  $('#success').style.display = 'block';
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-$('#prevBtn').onclick = () => showStep(step - 1);
-$('#skipBtn').onclick = () => showStep(step + 1);
-$('#nextBtn').onclick = () => step === 5 ? submit() : showStep(step + 1);
-$('#draftBtn').onclick = () => { if (saveRecord('draft')) toast('Draft saved on this device'); };
-$('#submitReview').onclick = submit;
-
-function exportJSON(rec) {
-  const data = rec || { id: record?.id || null, surveyType: SURVEY_TYPE, updatedAt: new Date().toISOString(), status: 'draft', answers: { ...state }, schemaVersion: 2 };
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob), a = document.createElement('a');
-  a.href = url;
-  a.download = (data.id || 'electric-pole-survey') + '.json';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  toast('JSON export prepared');
-}
-$('#exportDraft').onclick = () => exportJSON();
-$('#exportSaved').onclick = () => exportJSON(lastSaved);
-$('#editSaved').onclick = () => showStep(0);
-$('#newSurvey').onclick = async () => {
-  const keepSurveyor = state.surveyor || localStorage.getItem(STORAGE_SURVEYOR) || '';
-  const next = await fetchNextPoleId();
-  state = keepSurveyor ? { surveyor: keepSurveyor, poleId: next.poleId, poleNumberPresent: 'yes' } : { poleId: next.poleId, poleNumberPresent: 'yes' };
-  record = null;
-  lastSaved = null;
-  updateNextPolePreview(next.poleId);
-  updateRecordBadge();
-  $('#gpsStatus').textContent = 'GPS கிடைக்காவிட்டாலும் தொடரலாம்.';
-  if ($('#quickSurveyStatus')) $('#quickSurveyStatus').textContent = 'Click to auto-capture GPS, fill Street / Area / Village / Pincode / District & increment Pole ID';
-  if ($('#quickGpsInline')) $('#quickGpsInline').textContent = '';
-  resetNearbyBanner();
-  document.activeElement?.blur();
-  showStep(0);
+const KEYS = {
+  SESSION: 'neltech_session_v2',
+  OFFLINE_QUEUE: 'neltech_offline_queue_v2',
+  DASH_CACHE: 'neltech_dash_cache_v2',
+  MAP_CACHE: 'neltech_map_cache_v2',
+  DELIVERY_ADDR: 'neltech_delivery_addr_v2',
+  LANG: 'neltech_lang_v2'
 };
 
-function parseEcpoNumber(val) {
-  const m = String(val || '').trim().match(/^ecpo-(\d+)$/i);
-  return m ? Number(m[1]) : 0;
-}
+const POLE_TYPES = [
+  { key: 'concrete', en: 'Concrete Pole', ta: 'கான்கிரீட் கம்பம்' },
+  { key: 'transformer', en: 'Transformer', ta: 'டிரான்ஸ்பார்மர் கம்பம்' },
+  { key: 'wooden', en: 'Wooden Pole', ta: 'மரக்கம்பம்' },
+  { key: 'streetlight', en: 'Street Light Pole', ta: 'தெருவிளக்கு கம்பம்' }
+];
 
-function getLocalMaxEcpo() {
-  let maxNum = Number(localStorage.getItem(STORAGE_ECPO_NUM) || 0);
-  readRecords().forEach(r => {
-    const n = parseEcpoNumber(r?.answers?.poleId);
-    if (n > maxNum) maxNum = n;
-  });
-  return maxNum;
-}
+const ORDER_STAGES = ['REQUEST_RECEIVED', 'APPROVED', 'ORDER_PLACED', 'SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED'];
 
-function bumpLocalEcpo(poleId) {
-  const n = parseEcpoNumber(poleId);
-  if (n > Number(localStorage.getItem(STORAGE_ECPO_NUM) || 0)) {
-    localStorage.setItem(STORAGE_ECPO_NUM, String(n));
-  }
-}
+let session = readJson(KEYS.SESSION, null);
+let lang = localStorage.getItem(KEYS.LANG) || 'ta';
+let currentLoc = null; // { lat, lng, accuracy, address, parts, capturedAt }
+let selectedPoleType = '';
+let isDuplicateBlocked = false;
+let duplicateInfo = null;
+let stepCounter = 0;
+let lastAccelTime = 0;
+let lastSubmittedSteps = 0;
+let nextPoleSerial = 'ecpo-1';
+let dashboardData = readJson(KEYS.DASH_CACHE, null);
+let adminData = null;
+let mapMarkers = readJson(KEYS.MAP_CACHE, []);
+let leafletMap = null, leafletLayer = null, adminMap = null, adminLayer = null;
+let toastTimer = null;
 
-async function fetchNextPoleId() {
-  let nextNum = getLocalMaxEcpo() + 1;
-  try {
-    if (isAppsScriptEnv()) {
-      const r = await new Promise((resolve, reject) => {
-        google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getNextPoleNumber();
-      });
-      if (r && r.nextNumber) nextNum = Math.max(nextNum, Number(r.nextNumber));
-    } else {
-      const base = getEndpointUrl();
-      const url = base.includes('/api/survey') ? base.replace('/api/survey', '/api/next-pole') : (base + (base.includes('?') ? '&' : '?') + 'action=nextPoleNumber');
-      const r = await fetch(url);
-      const j = await r.json();
-      if (r.ok && j.ok && j.nextNumber) nextNum = Math.max(nextNum, Number(j.nextNumber));
+function readJson(k, fallback) {
+  try { return JSON.parse(localStorage.getItem(k) || 'null') ?? fallback; } catch { return fallback; }
+}
+function writeJson(k, val) {
+  try { localStorage.setItem(k, JSON.stringify(val)); } catch {}
+}
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+function isAppsScript() { return API_BASE === 'APPS_SCRIPT'; }
+
+function startStepSensor() {
+  if (!window.DeviceMotionEvent) return;
+  window.addEventListener('devicemotion', e => {
+    const a = e.accelerationIncludingGravity || e.acceleration;
+    if (!a) return;
+    const mag = Math.sqrt((a.x || 0) ** 2 + (a.y || 0) ** 2 + (a.z || 0) ** 2);
+    const now = Date.now();
+    if (mag > 12.6 && now - lastAccelTime > 380) {
+      stepCounter++;
+      lastAccelTime = now;
     }
-  } catch {}
-  return { number: nextNum, poleId: 'ecpo-' + nextNum };
+  });
 }
+startStepSensor();
 
-function updateNextPolePreview(customCode) {
-  const el = $('#nextPolePreview');
-  if (el) el.textContent = customCode || ('ecpo-' + (getLocalMaxEcpo() + 1));
-}
-
-function matchDistrictName(rawDistrict) {
-  const clean = String(rawDistrict || '').replace(/\s+district$/i, '').trim();
-  if (!clean) return '';
-  const found = districts.find(d => d.toLowerCase() === clean.toLowerCase() || clean.toLowerCase().includes(d.toLowerCase()));
-  if (found) return found;
-  // Ensure custom district/city is selectable if not in TN 38 list
-  const sel = $('#district');
-  if (sel && ![...sel.options].some(o => o.value === clean)) {
-    const o = document.createElement('option');
-    o.value = o.textContent = clean;
-    sel.append(o);
+async function apiGet(path, params = {}) {
+  const q = new URLSearchParams(params).toString();
+  if (isAppsScript()) {
+    // Fallback direct call in standalone Apps Script
+    const actionMap = {
+      '/next-pole': 'nextPoleNumber',
+      '/nearby-poles': 'nearbyPoles',
+      '/map-poles': 'mapPoles',
+      '/dashboard': 'surveyorDashboard',
+      '/notifications': 'notifications',
+      '/admin/overview': 'adminOverview',
+      '/admin/orders': 'adminGiftOrders'
+    };
+    const res = await fetch(location.href.split('?')[0] + '?action=' + actionMap[path] + (q ? '&' + q : ''));
+    return res.json();
   }
-  return clean;
+  const r = await fetch(API_BASE + path + (q ? '?' + q : ''));
+  const j = await r.json();
+  if (!r.ok || !j.ok) throw new Error(j.error || 'Request failed');
+  return j;
 }
 
-async function reverseGeocodeAndFill(lat, lng) {
-  const url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng) + '&addressdetails=1';
-  const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
-  if (!res.ok) throw new Error('Geocoder HTTP ' + res.status);
-  const data = await res.json();
-  const addr = data.address || {};
-  const street = addr.road || addr.pedestrian || addr.residential || addr.hamlet || addr.suburb || '';
-  const area = addr.neighbourhood || addr.suburb || addr.quarter || addr.city_district || '';
-  const village = addr.village || addr.town || addr.city || addr.municipality || addr.county || '';
-  const pincode = addr.postcode || '';
-  const district = matchDistrictName(addr.state_district || addr.county || addr.city || '');
-  if (street) state.street = street;
-  if (area) state.area = area;
-  if (village) state.village = village;
-  if (pincode) state.pincode = pincode;
-  if (district) state.district = district;
-  renderState();
-  return { street, area, village, pincode, district };
+async function apiPost(path, body = {}) {
+  if (isAppsScript()) {
+    const actionMap = {
+      '/login': 'loginSurveyor',
+      '/admin/login': 'loginAdmin',
+      '/gift/order': 'placeGiftOrder',
+      '/gift/cancel': 'cancelGiftOrder',
+      '/notifications/read': 'markNotificationsRead',
+      '/admin/salary': 'adminUpdateSalary',
+      '/admin/order': 'adminUpdateGiftOrder',
+      '/admin/notify': 'adminSendNotification',
+      '/admin/poll-emails': 'adminPollEmails',
+      '/survey': ''
+    };
+    const payload = { ...body };
+    if (actionMap[path]) payload.action = actionMap[path];
+    const r = await fetch(location.href.split('?')[0], {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    return r.json();
+  }
+  const r = await fetch(API_BASE + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body)
+  });
+  return r.json();
 }
 
 function haversineMeters(lat1, lng1, lat2, lng2) {
-  const R = 6371000;
-  const toRad = d => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1), dLng = toRad(lng2 - lng1);
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  const R = 6371000, rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function renderLocationSummary() {
-  const locEl = $('#nearbyLocSummary');
-  const addrEl = $('#nearbyAddrSummary');
-  if (locEl) {
-    if (hasAnswer('lat') && hasAnswer('lng')) {
-      const accTxt = state.accuracy ? (' · ±' + state.accuracy + 'm') : '';
-      locEl.textContent = '📍 GPS: ' + state.lat + ', ' + state.lng + accTxt + (state.locationSource ? (' (' + state.locationSource + ')') : '');
+function applyLanguage() {
+  const ta = lang === 'ta';
+  $('#appSub').textContent = ta ? 'மின்கம்பம் கணக்கெடுப்பு' : 'Electric Pole Survey';
+  $('#getLocBtn').textContent = ta ? '📍 இடம் எடு (Get Current Location)' : '📍 Get Current Location';
+  $('#selectPoleLabel').textContent = ta ? 'கம்பத்தின் வகையைத் தேர்வு செய்யவும்' : 'Select Electric Pole Type';
+  $('#submitPoleBtn').textContent = ta ? '✓ சேமி (Submit Survey)' : '✓ Submit Survey';
+  renderPoleGrid();
+}
+
+$('#langToggleBtn').onclick = () => {
+  lang = lang === 'ta' ? 'en' : 'ta';
+  localStorage.setItem(KEYS.LANG, lang);
+  applyLanguage();
+};
+
+/* ==================== LOGIN FLOW ==================== */
+
+let loginRole = 'SURVEYOR';
+$('#roleSurveyorBtn').onclick = () => {
+  loginRole = 'SURVEYOR';
+  $('#roleSurveyorBtn').classList.add('primary');
+  $('#roleAdminBtn').classList.remove('primary');
+  $('#surveyorLoginFields').classList.remove('hide');
+  $('#adminLoginFields').classList.add('hide');
+};
+$('#roleAdminBtn').onclick = () => {
+  loginRole = 'ADMIN';
+  $('#roleAdminBtn').classList.add('primary');
+  $('#roleSurveyorBtn').classList.remove('primary');
+  $('#adminLoginFields').classList.remove('hide');
+  $('#surveyorLoginFields').classList.add('hide');
+};
+
+$('#loginSubmitBtn').onclick = async () => {
+  const btn = $('#loginSubmitBtn');
+  btn.disabled = true;
+  try {
+    if (loginRole === 'ADMIN') {
+      const adminPin = $('#adminPinInput').value.trim();
+      if (!adminPin) return toast('Enter Admin PIN');
+      const res = await apiPost('/admin/login', { adminPin });
+      if (!res.ok) throw new Error(res.error || 'Invalid PIN');
+      session = { role: 'ADMIN', name: 'Admin', adminPin };
+      writeJson(KEYS.SESSION, session);
+      bootSession();
     } else {
-      locEl.textContent = '📍 GPS: Not captured yet';
-    }
-  }
-  if (addrEl) {
-    const parts = [state.street, state.area, state.village, state.pincode, state.district].filter(Boolean);
-    addrEl.textContent = '🏠 Address: ' + (parts.length ? parts.join(', ') : 'Capture Quick Survey / GPS or type fields');
-  }
-}
-
-function resetNearbyBanner() {
-  const b = $('#nearbyStatusBanner');
-  const list = $('#nearbyMatchesList');
-  if (b) {
-    b.className = 'safety info';
-    b.style.display = 'block';
-    b.textContent = 'Capture GPS or enter coordinates to check if another pole was already surveyed within 10 meters.';
-  }
-  if (list) list.replaceChildren();
-  renderLocationSummary();
-}
-
-function renderNearbyCheckResult(res) {
-  const b = $('#nearbyStatusBanner');
-  const list = $('#nearbyMatchesList');
-  if (!b || !list) return;
-  list.replaceChildren();
-  const matches = res.matches || [];
-  const totalTxt = 'Total surveys: ' + (res.totalSurveys ?? readRecords().length) + (res.offlineOnly ? ' (Offline local check)' : ' (Sheet + Local)');
-  if (matches.length > 0) {
-    b.className = 'safety critical';
-    b.style.display = 'block';
-    b.textContent = '⚠ Already Surveyed within 10m! Found ' + matches.length + ' existing pole survey(s) near this location. ' + totalTxt;
-    matches.forEach(m => {
-      const row = document.createElement('div');
-      row.className = 'history-entry';
-      row.style.marginBottom = '0';
-      const left = document.createElement('div');
-      const title = document.createElement('strong');
-      title.textContent = (m.poleId || m.surveyId || 'Pole') + ' • ' + m.distanceMeters + 'm away';
-      const meta = document.createElement('small');
-      const addr = [m.street, m.area, m.village, m.pincode, m.district].filter(Boolean).join(', ');
-      meta.textContent = 'Surveyor: ' + (m.surveyor || 'Surveyor') + (m.poleType ? (' · ' + m.poleType) : '') + (addr ? (' · ' + addr) : '') + (m.updatedAt ? (' · ' + new Date(m.updatedAt).toLocaleString()) : '');
-      left.append(title, meta);
-      row.append(left);
-      if (m.sheetRowUrl) {
-        const a = document.createElement('a');
-        a.className = 'btn secondary';
-        a.style.minHeight = '36px';
-        a.style.padding = '6px 10px';
-        a.style.fontSize = '11px';
-        a.href = m.sheetRowUrl;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.textContent = '↗ Sheet #' + (m.rowNumber || '');
-        row.append(a);
+      const name = $('#loginName').value.trim();
+      const phone = $('#loginPhone').value.trim();
+      const pin = $('#loginPin').value.trim();
+      if (!name) return toast('Enter your name');
+      let res;
+      try {
+        res = await apiPost('/login', { name, phone, pin });
+        if (!res.ok) throw new Error(res.error || 'Login failed');
+      } catch (e) {
+        if (navigator.onLine && /PIN|deactivated/i.test(e.message)) throw e;
+        res = { surveyorId: '', name, phone };
       }
-      list.append(row);
-    });
-  } else {
-    b.className = 'safety info';
-    b.style.display = 'block';
-    b.textContent = '✅ Clear — No existing pole survey found within 10 meters. ' + totalTxt;
-  }
-}
-
-async function checkNearbyPoles(latArg, lngArg, radiusMeters = 10) {
-  const lat = Number(latArg ?? state.lat);
-  const lng = Number(lngArg ?? state.lng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-    toast('Capture GPS or enter valid Latitude/Longitude first.');
-    return null;
-  }
-  renderLocationSummary();
-  const b = $('#nearbyStatusBanner');
-  if (b) {
-    b.className = 'safety info';
-    b.style.display = 'block';
-    b.textContent = '🔍 Checking existing pole surveys within ' + radiusMeters + 'm…';
-  }
-
-  const localRecs = readRecords();
-  const excludeId = record?.id || '';
-  const localMatches = [];
-  localRecs.forEach(r => {
-    if (!r || !r.answers || (excludeId && r.id === excludeId)) return;
-    const rLat = Number(r.answers.lat), rLng = Number(r.answers.lng);
-    if (!Number.isFinite(rLat) || !Number.isFinite(rLng)) return;
-    const d = haversineMeters(lat, lng, rLat, rLng);
-    if (d <= radiusMeters) {
-      localMatches.push({
-        surveyId: r.id,
-        poleId: r.answers.poleId || '',
-        surveyor: r.answers.surveyor || 'Surveyor',
-        distanceMeters: Math.round(d * 10) / 10,
-        poleType: r.answers.poleType || '',
-        condition: r.answers.condition || '',
-        street: r.answers.street || '',
-        area: r.answers.area || '',
-        village: r.answers.village || '',
-        pincode: r.answers.pincode || '',
-        district: r.answers.district || '',
-        updatedAt: r.updatedAt || '',
-        rowNumber: r.rowNumber || null,
-        sheetRowUrl: r.sheetRowUrl || ''
-      });
+      session = { role: 'SURVEYOR', surveyorId: res.surveyorId || '', name: res.name || name, phone: res.phone || phone };
+      writeJson(KEYS.SESSION, session);
+      bootSession();
     }
-  });
-
-  let remote = null;
-  try {
-    if (isAppsScriptEnv()) {
-      remote = await new Promise((resolve, reject) => {
-        google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getNearbyPoles(lat, lng, radiusMeters, excludeId);
-      });
-    } else {
-      const base = getEndpointUrl();
-      const q = 'lat=' + encodeURIComponent(lat) + '&lng=' + encodeURIComponent(lng) + '&radius=' + encodeURIComponent(radiusMeters) + '&excludeId=' + encodeURIComponent(excludeId);
-      const url = base.includes('/api/survey') ? base.replace('/api/survey', '/api/nearby-poles?' + q) : (base + (base.includes('?') ? '&' : '?') + 'action=nearbyPoles&' + q);
-      const res = await fetch(url);
-      remote = await res.json();
-      if (!res.ok || !remote.ok) remote = null;
-    }
-  } catch { remote = null; }
-
-  const byId = new Map();
-  (remote?.matches || []).forEach(m => byId.set(m.surveyId || (m.poleId + ':' + m.rowNumber), m));
-  localMatches.forEach(m => { if (!byId.has(m.surveyId)) byId.set(m.surveyId, m); });
-  const merged = [...byId.values()].sort((a, b) => a.distanceMeters - b.distanceMeters);
-  const result = {
-    totalSurveys: remote ? remote.totalSurveys : localRecs.length,
-    offlineOnly: !remote,
-    matches: merged
-  };
-  renderNearbyCheckResult(result);
-  if (merged.length > 0) {
-    toast('⚠ Pole already surveyed ' + merged[0].distanceMeters + 'm away (' + (merged[0].poleId || merged[0].surveyId) + ')');
-  }
-  return result;
-}
-
-function captureGpsCoords() {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error('GPS unavailable on this browser/device'));
-    navigator.geolocation.getCurrentPosition(pos => {
-      const c = pos.coords;
-      resolve({
-        lat: c.latitude.toFixed(6),
-        lng: c.longitude.toFixed(6),
-        accuracy: c.accuracy.toFixed(1)
-      });
-    }, () => reject(new Error('GPS permission denied or location unavailable')), {
-      enableHighAccuracy: true, timeout: 12000, maximumAge: 0
-    });
-  });
-}
-
-async function runQuickSurvey() {
-  const statusEl = $('#quickSurveyStatus');
-  const inlineEl = $('#quickGpsInline');
-  showStep(0);
-  if (statusEl) statusEl.textContent = 'Capturing current location & generating ecpo-N…';
-  if (inlineEl) inlineEl.textContent = 'Locating…';
-
-  // Ensure poleId is assigned ecpo-1, ecpo-2, ecpo-3...
-  if (!state.poleId || /^ecpo-\d+$/i.test(state.poleId)) {
-    const next = await fetchNextPoleId();
-    state.poleId = next.poleId;
-    delete state.noPoleId;
-    state.poleNumberPresent = 'yes';
-    updateNextPolePreview(next.poleId);
-  }
-  renderState();
-
-  try {
-    const gps = await captureGpsCoords();
-    Object.assign(state, { lat: gps.lat, lng: gps.lng, accuracy: gps.accuracy, locationSource: 'GPS' });
-    $('#gpsStatus').textContent = 'GPS captured · Accuracy ±' + gps.accuracy + ' m';
-    renderState();
-    if (statusEl) statusEl.textContent = 'GPS saved (' + gps.lat + ', ' + gps.lng + '). Detecting Street, Area, Village, Pincode, District…';
-
-    try {
-      const addr = await reverseGeocodeAndFill(gps.lat, gps.lng);
-      const summary = [addr.street, addr.area, addr.village, addr.pincode, addr.district].filter(Boolean).join(', ');
-      if (statusEl) statusEl.textContent = 'Auto-filled (' + state.poleId + '): ' + (summary || 'Coordinates saved') + ' — Edit any field below.';
-      if (inlineEl) inlineEl.textContent = '✓ ' + state.poleId + ' · GPS & Address ready';
-      toast('Quick Survey ready: ' + state.poleId + ' + Location auto-filled!');
-    } catch {
-      if (statusEl) statusEl.textContent = 'GPS saved (' + gps.lat + ', ' + gps.lng + '). Address lookup offline — enter fields manually.';
-      if (inlineEl) inlineEl.textContent = '✓ GPS saved (' + state.poleId + ')';
-      toast('GPS & ' + state.poleId + ' saved!');
-    }
-    checkNearbyPoles(gps.lat, gps.lng);
   } catch (err) {
-    if (statusEl) statusEl.textContent = err.message + '. Auto Pole ID ' + state.poleId + ' assigned; enter fields manually.';
-    if (inlineEl) inlineEl.textContent = 'Pole ID: ' + state.poleId;
     toast(err.message);
-  }
-}
-
-$('#quickSurveyBtn').onclick = runQuickSurvey;
-$('#quickSurveyCardBtn').onclick = runQuickSurvey;
-$('#quickSubmitBtn').onclick = submit;
-if ($('#checkNearbyBtn')) $('#checkNearbyBtn').onclick = () => checkNearbyPoles();
-if ($('#gpsCheckNearbyBtn')) $('#gpsCheckNearbyBtn').onclick = () => checkNearbyPoles();
-
-function buildFallbackQrText(rec) {
-  const a = rec.answers || {};
-  return [
-    'NELTECH ELECTRIC POLE',
-    'Pole: ' + (a.poleId || rec.id),
-    'Survey ID: ' + rec.id,
-    'Sheet Row: #' + (rec.rowNumber || 'Pending'),
-    'Type: ' + (a.poleType || '-'),
-    'Condition: ' + (a.condition || '-'),
-    'Street: ' + (a.street || '-'),
-    'Area: ' + (a.area || '-'),
-    'Village: ' + (a.village || '-'),
-    'Pincode: ' + (a.pincode || '-'),
-    'District: ' + (a.district || '-'),
-    'GPS: ' + ((a.lat && a.lng) ? (a.lat + ',' + a.lng) : '-'),
-    'Surveyor: ' + (a.surveyor || getActiveSurveyor()),
-    'Sheet: ' + (rec.sheetRowUrl || SPREADSHEET_BASE_URL)
-  ].join('\n');
-}
-
-function renderSuccessQr(rec, res = null) {
-  const qrText = (res && res.qrData) || rec.qrData || buildFallbackQrText(rec);
-  const canvas = $('#successQrCanvas');
-  if (typeof renderQrCanvas === 'function' && canvas) {
-    renderQrCanvas(canvas, qrText, 220);
-  }
-  $('#successQrText').textContent = qrText;
-  $('#successQrBox').dataset.qrText = qrText;
-  $('#successQrBox').dataset.poleName = rec.answers?.poleId || rec.id;
-}
-
-$('#downloadQrBtn').onclick = () => {
-  const canvas = $('#successQrCanvas');
-  if (!canvas) return;
-  const a = document.createElement('a');
-  a.href = canvas.toDataURL('image/png');
-  a.download = ($('#successQrBox').dataset.poleName || 'electric-pole') + '-qr.png';
-  a.click();
-  toast('QR PNG downloaded');
-};
-
-$('#copyQrBtn').onclick = async () => {
-  const text = $('#successQrBox').dataset.qrText || '';
-  if (!text) return;
-  try {
-    await navigator.clipboard.writeText(text);
-    toast('QR details copied');
-  } catch {
-    toast('Select text in box to copy');
+  } finally {
+    btn.disabled = false;
   }
 };
 
-$('#gpsBtn').onclick = () => {
-  if (!navigator.geolocation) { $('#gpsStatus').textContent = 'GPS unavailable. Enter coordinates manually or skip.'; return; }
-  $('#gpsBtn').disabled = true;
-  $('#gpsStatus').textContent = 'Waiting for GPS permission / position…';
-  navigator.geolocation.getCurrentPosition(async pos => {
-    const c = pos.coords;
-    const lat = c.latitude.toFixed(6), lng = c.longitude.toFixed(6);
-    Object.assign(state, { lat, lng, accuracy: c.accuracy.toFixed(1), locationSource: 'GPS' });
-    $('#gpsBtn').disabled = false;
-    $('#gpsStatus').textContent = 'GPS captured · Accuracy ±' + c.accuracy.toFixed(1) + ' m';
-    renderState();
-    try {
-      await reverseGeocodeAndFill(lat, lng);
-      toast('GPS & Address fields auto-filled!');
-    } catch {}
-    checkNearbyPoles(lat, lng);
-  }, () => {
-    $('#gpsBtn').disabled = false;
-    $('#gpsStatus').textContent = 'GPS unavailable or permission denied. Manual entry and Skip are available.';
-  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+$('#logoutBtn').onclick = () => {
+  session = null;
+  localStorage.removeItem(KEYS.SESSION);
+  location.reload();
 };
-$('#clearGPS').onclick = () => { ['lat','lng','accuracy','locationSource'].forEach(k => delete state[k]); $('#gpsStatus').textContent = 'Location cleared'; resetNearbyBanner(); renderState(); };
-$('#mapBtn').onclick = () => {
-  const lat = Number(state.lat), lng = Number(state.lng);
-  if (!hasAnswer('lat') || !hasAnswer('lng') || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-    toast('Valid coordinates needed only to open map. Survey can still be submitted.');
+
+function bootSession() {
+  if (!session) {
+    $('#loginView').classList.remove('hide');
+    $('#surveyorApp').classList.add('hide');
+    $('#adminApp').classList.add('hide');
+    $('#surveyorBottomNav').classList.add('hide');
+    $('#adminBottomNav').classList.add('hide');
+    $('#notifTopBtn').classList.add('hide');
+    $('#logoutBtn').classList.add('hide');
     return;
   }
-  window.open('https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lng + '#map=19/' + lat + '/' + lng, '_blank', 'noopener,noreferrer');
-};
+  $('#loginView').classList.add('hide');
+  $('#logoutBtn').classList.remove('hide');
 
-$('#voiceBtn').onclick = () => {
-  const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!R) { $('#voiceStatus').textContent = 'Voice recognition not supported here. Type notes or skip.'; return; }
-  try {
-    const r = new R();
-    r.lang = 'ta-IN';
-    r.onresult = e => { setValue('notes', ((state.notes || '') + ' ' + e.results[0][0].transcript).trim()); $('#voiceStatus').textContent = 'Voice note added'; };
-    r.onerror = () => $('#voiceStatus').textContent = 'Voice input unavailable. Type or skip.';
-    r.onend = () => $('#voiceBtn').disabled = false;
-    $('#voiceBtn').disabled = true;
-    $('#voiceStatus').textContent = 'Listening…';
-    r.start();
-  } catch {
-    $('#voiceBtn').disabled = false;
-    $('#voiceStatus').textContent = 'Voice input unavailable.';
-  }
-};
-
-async function syncPendingRecords() {
-  const records = readRecords();
-  const pending = records.filter(r => r.status === 'submitted' && !r.synced);
-  if (!pending.length) { toast('All submitted surveys are already synced.'); return; }
-  $('#syncPendingBtn').disabled = true;
-  $('#syncPendingBtn').textContent = 'Syncing…';
-  let syncedCount = 0;
-  for (const r of pending) {
-    try {
-      const res = await sendToBackend({ surveyType: SURVEY_TYPE, id: r.id, createdAt: r.createdAt, updatedAt: r.updatedAt, status: r.status, answers: r.answers });
-      r.synced = true;
-      r.rowNumber = res.rowNumber;
-      r.folderUrl = res.folderUrl || '';
-      r.sheetRowUrl = res.sheetRowUrl || '';
-      r.qrData = res.qrData || '';
-      if (res.poleId && !r.answers.noPoleId) {
-        r.answers.poleId = res.poleId;
-        bumpLocalEcpo(res.poleId);
-      }
-      photos.forEach(([k]) => {
-        if (r.answers['photo_' + k] && res.photoUrls && res.photoUrls[k]) {
-          r.answers['photo_' + k].driveUrl = res.photoUrls[k];
-          r.answers['photo_' + k].driveFileId = res.photoFileIds ? res.photoFileIds[k] : r.answers['photo_' + k].driveFileId;
-          r.answers['photo_' + k].uploaded = true;
-        }
-      });
-      syncedCount++;
-    } catch (err) {
-      toast('Sync stopped: ' + err.message);
-      break;
-    }
-  }
-  writeRecordsSafe(records);
-  $('#syncPendingBtn').disabled = false;
-  $('#syncPendingBtn').textContent = '↻ Sync pending';
-  updateSyncBadge();
-  openHistory();
-  if (syncedCount > 0) toast(syncedCount + ' survey(s) synced to Google Sheet');
-}
-
-function openHistory() {
-  const list = $('#historyList');
-  list.replaceChildren();
-  const records = readRecords();
-  const hasPending = records.some(r => r.status === 'submitted' && !r.synced);
-  $('#syncPendingBtn').classList.toggle('hide', !hasPending);
-  if (!records.length) list.textContent = 'No saved surveys yet.';
-  records.forEach(rec => {
-    const row = document.createElement('div');
-    row.className = 'history-entry';
-    const label = document.createElement('div'), strong = document.createElement('strong'), small = document.createElement('small');
-    strong.textContent = rec.answers.poleId || rec.id;
-    const badge = document.createElement('span');
-    badge.className = 'badge' + (rec.status === 'submitted' && !rec.synced ? ' pending' : '');
-    badge.textContent = rec.synced ? ('Synced' + (rec.rowNumber ? ' #' + rec.rowNumber : '')) : (rec.status === 'submitted' ? 'Pending Sync' : 'Draft');
-    badge.style.marginLeft = '8px';
-    strong.append(badge);
-    small.textContent = new Date(rec.updatedAt).toLocaleString();
-    label.append(strong, small);
-    const b = document.createElement('button');
-    b.className = 'btn secondary';
-    b.textContent = 'Open';
-    b.onclick = () => {
-      if (Object.keys(state).length && JSON.stringify(state) !== JSON.stringify(record?.answers || {}) && !confirm('Discard current unsaved changes and open saved record?')) return;
-      record = rec;
-      state = { ...rec.answers };
-      updateRecordBadge();
-      $('#historyDialog').classList.remove('open');
-      showStep(rec.step || 0);
-      toast('Saved survey opened');
-    };
-    const qrBtn = document.createElement('button');
-    qrBtn.className = 'btn soft';
-    qrBtn.textContent = 'QR';
-    qrBtn.onclick = () => {
-      $('#historyDialog').classList.remove('open');
-      showSuccessScreen(rec, !!rec.synced, rec.synced ? null : 'Pending Sync');
-    };
-    row.append(label, qrBtn, b);
-    list.append(row);
-  });
-  $('#historyDialog').classList.add('open');
-  $('#closeHistory').focus();
-}
-
-$('#historyBtn').onclick = openHistory;
-$('#syncPendingBtn').onclick = syncPendingRecords;
-$('#closeHistory').onclick = () => { $('#historyDialog').classList.remove('open'); $('#historyBtn').focus(); };
-$('#historyDialog').onclick = e => { if (e.target === $('#historyDialog')) $('#closeHistory').click(); };
-
-$('#syncConfigBtn').onclick = () => {
-  $('#appsScriptUrlInput').value = localStorage.getItem(STORAGE_ENDPOINT) || DEFAULT_APPS_SCRIPT_URL || DEFAULT_CLOUDFLARE_URL;
-  $('#syncTestStatus').textContent = isAppsScriptEnv() ? 'Running inside Google Apps Script directly.' : 'Current endpoint: ' + getEndpointUrl();
-  $('#syncDialog').classList.add('open');
-};
-$('#closeSyncDialog').onclick = () => $('#syncDialog').classList.remove('open');
-$('#syncDialog').onclick = e => { if (e.target === $('#syncDialog')) $('#closeSyncDialog').click(); };
-$('#saveSyncUrlBtn').onclick = () => {
-  const val = $('#appsScriptUrlInput').value.trim();
-  if (val) localStorage.setItem(STORAGE_ENDPOINT, val);
-  else localStorage.removeItem(STORAGE_ENDPOINT);
-  $('#syncTestStatus').textContent = 'Saved: ' + getEndpointUrl();
-  toast('Endpoint URL saved');
-};
-$('#resetSyncUrlBtn').onclick = () => {
-  localStorage.removeItem(STORAGE_ENDPOINT);
-  $('#appsScriptUrlInput').value = DEFAULT_CLOUDFLARE_URL;
-  $('#syncTestStatus').textContent = 'Reset to default: ' + getEndpointUrl();
-};
-$('#testSyncUrlBtn').onclick = async () => {
-  const url = ($('#appsScriptUrlInput').value.trim() || getEndpointUrl());
-  $('#syncTestStatus').textContent = 'Testing…';
-  try {
-    const testUrl = url.includes('/api/survey') ? url.replace('/api/survey', '/api/health') : (url + (url.includes('?') ? '&' : '?') + 'action=ping');
-    const r = await fetch(testUrl);
-    const t = await r.text();
-    $('#syncTestStatus').textContent = r.ok ? 'Connected: ' + t.slice(0, 140) : ('HTTP ' + r.status + ': ' + t.slice(0, 140));
-  } catch (e) {
-    $('#syncTestStatus').textContent = 'Connection error: ' + e.message;
-  }
-};
-
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
-    if ($('#historyDialog').classList.contains('open')) $('#closeHistory').click();
-    if ($('#syncDialog').classList.contains('open')) $('#closeSyncDialog').click();
-    if ($('#giftDialog').classList.contains('open')) $('#closeGiftDialog').click();
-  }
-});
-
-async function fetchGiftSummaryFromBackend() {
-  const surveyor = getActiveSurveyor();
-  if (isAppsScriptEnv()) {
-    return new Promise((resolve, reject) => {
-      google.script.run
-        .withSuccessHandler(res => res && res.ok ? resolve(res) : reject(new Error(res?.error || 'Failed')))
-        .withFailureHandler(err => reject(new Error(err?.message || String(err))))
-        .getGiftSummary(surveyor);
-    });
-  }
-  const base = getEndpointUrl();
-  const giftUrl = base.includes('/api/survey')
-    ? base.replace('/api/survey', '/api/gift?surveyor=' + encodeURIComponent(surveyor))
-    : (base + (base.includes('?') ? '&' : '?') + 'action=giftSummary&surveyor=' + encodeURIComponent(surveyor));
-  const res = await fetch(giftUrl);
-  const json = await res.json();
-  if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to load Gift wallet');
-  return json;
-}
-
-function renderGiftDialog(summary) {
-  const surveyor = getActiveSurveyor();
-  const bal = Number(summary.balance || 0);
-  const earned = Number(summary.totalEarned || 0);
-  const pct = Math.min(100, Math.round((bal / 100) * 100));
-  $('#giftSurveyorLabel').textContent = surveyor;
-  $('#giftBalanceAmount').textContent = '₹' + bal.toFixed(2);
-  $('#giftProgressBar').style.width = pct + '%';
-  $('#giftProgressText').textContent = '₹' + bal.toFixed(2) + ' / ₹100.00';
-  $('#giftEarnedText').textContent = 'Total Earned: ₹' + earned.toFixed(2);
-  const unlocked = bal >= 100;
-  $('#placeOrderBtn').disabled = !unlocked;
-  $('#orderLockMsg').textContent = unlocked
-    ? '✓ ₹100+ Unlocked! Place order on Amazon/Flipkart and save the order link.'
-    : 'Need ₹' + Math.max(0, 100 - bal).toFixed(2) + ' more to unlock Amazon / Flipkart order.';
-
-  const list = $('#giftHistoryList');
-  list.replaceChildren();
-  const recent = summary.recent || [];
-  if (!recent.length) {
-    list.innerHTML = '<div class="muted">No Gift rewards yet. Submit an Electric Pole survey to earn ₹0.20 – ₹1.00!</div>';
+  if (session.role === 'ADMIN') {
+    $('#surveyorApp').classList.add('hide');
+    $('#surveyorBottomNav').classList.add('hide');
+    $('#adminApp').classList.remove('hide');
+    $('#adminBottomNav').classList.remove('hide');
+    $('#notifTopBtn').classList.add('hide');
+    showAdminPage(1);
+    initAdminMap();
+    loadAdminOverview();
   } else {
-    recent.forEach(item => {
-      const row = document.createElement('div');
-      row.className = 'history-entry';
-      const left = document.createElement('div');
-      const strong = document.createElement('strong');
-      const amt = Number(item.amount || 0);
-      strong.textContent = (amt >= 0 ? '+₹' + amt.toFixed(2) + ' Gift' : '-₹' + Math.abs(amt).toFixed(2) + ' ' + (item.platform || 'Order'));
-      const small = document.createElement('small');
-      small.textContent = (item.surveyId || item.entryType || '') + (item.timestamp ? ' · ' + new Date(item.timestamp).toLocaleString() : '');
-      left.append(strong, small);
-      row.append(left);
-      if (item.orderLink) {
-        const a = document.createElement('a');
-        a.className = 'btn secondary';
-        a.href = item.orderLink;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.textContent = '↗ Order';
-        row.append(a);
-      }
-      list.append(row);
-    });
+    $('#adminApp').classList.add('hide');
+    $('#adminBottomNav').classList.add('hide');
+    $('#surveyorApp').classList.remove('hide');
+    $('#surveyorBottomNav').classList.remove('hide');
+    $('#notifTopBtn').classList.remove('hide');
+    showSurveyorPage(1);
+    initSurveyorMap();
+    renderOfflinePill();
+    syncOfflineQueue(true);
+    refreshNextPole();
+    loadSurveyorDashboard(true);
+    refreshMapMarkers();
   }
 }
 
-async function openGiftDialog() {
-  const surveyor = getActiveSurveyor();
-  renderGiftDialog(getLocalGiftSummary(surveyor));
-  $('#giftDialog').classList.add('open');
+/* ==================== 2-PAGE NAVIGATION ==================== */
+
+function showSurveyorPage(p) {
+  $('#srvPage1').classList.toggle('hide', p !== 1);
+  $('#srvPage2').classList.toggle('hide', p !== 2);
+  $('#navSurveyBtn').classList.toggle('active', p === 1);
+  $('#navDashBtn').classList.toggle('active', p === 2);
+  if (p === 1 && leafletMap) setTimeout(() => leafletMap.invalidateSize(), 120);
+  if (p === 2) loadSurveyorDashboard(true);
+}
+$('#navSurveyBtn').onclick = () => showSurveyorPage(1);
+$('#navDashBtn').onclick = () => showSurveyorPage(2);
+
+function showAdminPage(p) {
+  $('#admPage1').classList.toggle('hide', p !== 1);
+  $('#admPage2').classList.toggle('hide', p !== 2);
+  $('#admNavOverviewBtn').classList.toggle('active', p === 1);
+  $('#admNavOrdersBtn').classList.toggle('active', p === 2);
+  if (p === 1 && adminMap) setTimeout(() => adminMap.invalidateSize(), 120);
+  if (p === 2) renderAdminOrders();
+}
+$('#admNavOverviewBtn').onclick = () => showAdminPage(1);
+$('#admNavOrdersBtn').onclick = () => showAdminPage(2);
+
+/* ==================== OPENSTREETMAP MARKERS ==================== */
+
+function initSurveyorMap() {
+  if (leafletMap || typeof L === 'undefined') return;
+  leafletMap = L.map('osmMap', { zoomControl: false }).setView([11.1271, 78.6569], 7);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(leafletMap);
+  leafletLayer = L.layerGroup().addTo(leafletMap);
+  renderMapMarkers();
+}
+
+function initAdminMap() {
+  if (adminMap || typeof L === 'undefined') return;
+  adminMap = L.map('adminOsmMap', { zoomControl: false }).setView([11.1271, 78.6569], 7);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(adminMap);
+  adminLayer = L.layerGroup().addTo(adminMap);
+}
+
+function makePoleIcon(cls) {
+  return L.divIcon({
+    className: '',
+    html: '<div class="pole-pin ' + cls + '">⚡</div>',
+    iconSize: [26, 26],
+    iconAnchor: [13, 13]
+  });
+}
+
+function renderMapMarkers() {
+  if (!leafletLayer) return;
+  leafletLayer.clearLayers();
+  const offline = readJson(KEYS.OFFLINE_QUEUE, []);
+
+  mapMarkers.forEach(m => {
+    if (!Number.isFinite(Number(m.lat)) || !Number.isFinite(Number(m.lng))) return;
+    L.marker([Number(m.lat), Number(m.lng)], { icon: makePoleIcon('') })
+      .bindPopup((m.poleId || 'Pole') + ' · ' + (m.poleType || 'electric'))
+      .addTo(leafletLayer);
+  });
+
+  offline.forEach(q => {
+    if (!Number.isFinite(Number(q.lat)) || !Number.isFinite(Number(q.lng))) return;
+    L.marker([Number(q.lat), Number(q.lng)], { icon: makePoleIcon('pending') })
+      .bindPopup('Pending Sync · ' + (q.poleType || ''))
+      .addTo(leafletLayer);
+  });
+
+  if (currentLoc) {
+    L.marker([currentLoc.lat, currentLoc.lng], { icon: makePoleIcon('me') })
+      .bindPopup('My Location (±' + currentLoc.accuracy + 'm)')
+      .addTo(leafletLayer);
+    leafletMap.setView([currentLoc.lat, currentLoc.lng], 18);
+  }
+}
+
+async function refreshMapMarkers() {
   try {
-    const remote = await fetchGiftSummaryFromBackend();
-    updateLocalGiftCache(surveyor, remote);
-    renderGiftDialog(remote);
+    const params = {
+      surveyorId: session?.surveyorId || '',
+      surveyor: session?.name || ''
+    };
+    if (currentLoc) { params.lat = currentLoc.lat; params.lng = currentLoc.lng; }
+    const res = await apiGet('/map-poles', params);
+    if (res.ok && Array.isArray(res.markers)) {
+      mapMarkers = res.markers;
+      writeJson(KEYS.MAP_CACHE, mapMarkers);
+      renderMapMarkers();
+    }
   } catch {}
 }
 
-$('#giftWalletBtn').onclick = openGiftDialog;
-$('#openGiftFromSuccess').onclick = openGiftDialog;
-$('#closeGiftDialog').onclick = () => $('#giftDialog').classList.remove('open');
-$('#giftDialog').onclick = e => { if (e.target === $('#giftDialog')) $('#closeGiftDialog').click(); };
-$('#refreshGiftBtn').onclick = async () => {
-  const surveyor = getActiveSurveyor();
+/* ==================== FAST LOCATION, ADDRESS & 10M DEDUP ==================== */
+
+function renderPoleGrid() {
+  const grid = $('#poleTypeGrid');
+  grid.replaceChildren();
+  POLE_TYPES.forEach(pt => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pole-card' + (selectedPoleType === pt.key ? ' selected' : '');
+    const img = document.createElement('img');
+    img.src = ASSET_IMAGES[pt.key] || '';
+    img.alt = pt.en;
+    const txt = document.createElement('div');
+    txt.className = 'pole-txt';
+    const strong = document.createElement('strong');
+    strong.textContent = lang === 'ta' ? pt.ta : pt.en;
+    const small = document.createElement('small');
+    small.textContent = lang === 'ta' ? pt.en : pt.ta;
+    txt.append(strong, small);
+    btn.append(img, txt);
+    btn.onclick = () => {
+      selectedPoleType = pt.key;
+      renderPoleGrid();
+      updateSubmitButtonState();
+    };
+    grid.append(btn);
+  });
+}
+
+function updateSubmitButtonState() {
+  $('#submitPoleBtn').disabled = !currentLoc || !selectedPoleType || isDuplicateBlocked;
+}
+
+async function reverseGeocodeFast(lat, lng) {
   try {
-    const remote = await fetchGiftSummaryFromBackend();
-    updateLocalGiftCache(surveyor, remote);
-    renderGiftDialog(remote);
-    toast('Gift balance refreshed');
-  } catch (e) {
-    toast('Refresh failed: ' + e.message);
+    const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + lat + '&lon=' + lng + '&addressdetails=1', {
+      headers: { Accept: 'application/json' }
+    });
+    const d = await r.json();
+    const a = d.address || {};
+    const parts = {
+      street: a.road || a.pedestrian || a.residential || a.hamlet || '',
+      area: a.neighbourhood || a.suburb || a.quarter || '',
+      village: a.village || a.town || a.city || a.municipality || '',
+      pincode: a.postcode || '',
+      district: (a.state_district || a.county || '').replace(/\s+district$/i, '').trim()
+    };
+    return {
+      parts,
+      formatted: [parts.street, parts.area, parts.village, parts.pincode, parts.district].filter(Boolean).join(', ')
+    };
+  } catch {
+    return { parts: {}, formatted: '' };
+  }
+}
+
+async function checkDuplicateNearby(lat, lng) {
+  isDuplicateBlocked = false;
+  duplicateInfo = null;
+  const banner = $('#dupStatusBanner');
+  banner.classList.remove('hide', 'ok', 'blocked');
+
+  // Check local offline queue + cached map poles first for instant response
+  const localSources = [
+    ...readJson(KEYS.OFFLINE_QUEUE, []).map(q => ({ poleId: q.localPoleId || 'Pending Pole', lat: q.lat, lng: q.lng })),
+    ...mapMarkers
+  ];
+  let nearest = null;
+  for (const m of localSources) {
+    const mLat = Number(m.lat), mLng = Number(m.lng);
+    if (!Number.isFinite(mLat) || !Number.isFinite(mLng)) continue;
+    const d = haversineMeters(lat, lng, mLat, mLng);
+    if (d <= 10 && (!nearest || d < nearest.distanceMeters)) {
+      nearest = { poleId: m.poleId || 'Registered Pole', distanceMeters: Math.round(d * 10) / 10 };
+    }
+  }
+
+  try {
+    const remote = await apiGet('/nearby-poles', {
+      lat, lng, radius: 10,
+      surveyorId: session?.surveyorId || '',
+      surveyor: session?.name || ''
+    });
+    if (remote.alreadySurveyedNearby && remote.matches?.length) {
+      nearest = remote.matches[0];
+    }
+  } catch {}
+
+  if (nearest) {
+    isDuplicateBlocked = true;
+    duplicateInfo = nearest;
+    banner.classList.add('blocked');
+    banner.textContent = '🚫 Already Surveyed! (' + (nearest.poleId || 'Pole') + ' · ' + nearest.distanceMeters + 'm away). Re-survey not allowed.';
+  } else {
+    banner.classList.add('ok');
+    banner.textContent = '✅ Location Verified — Ready to select pole type & submit';
+  }
+  updateSubmitButtonState();
+}
+
+$('#getLocBtn').onclick = () => {
+  if (!navigator.geolocation) return toast('GPS unavailable on this device');
+  const btn = $('#getLocBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Getting fast GPS…';
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const c = pos.coords;
+    const lat = Number(c.latitude.toFixed(6));
+    const lng = Number(c.longitude.toFixed(6));
+    const acc = Number(c.accuracy.toFixed(1));
+
+    currentLoc = {
+      lat, lng, accuracy: acc,
+      parts: {}, formatted: lat + ', ' + lng,
+      capturedAt: new Date().toISOString()
+    };
+    $('#accBadge').textContent = '±' + acc + 'm';
+    $('#detectedAddrText').textContent = 'GPS ready (' + lat + ', ' + lng + ') — resolving address…';
+    btn.disabled = false;
+    btn.textContent = lang === 'ta' ? '📍 இடம் எடு (Refresh Location)' : '📍 Refresh Current Location';
+    renderMapMarkers();
+    updateSubmitButtonState();
+
+    const [geo] = await Promise.all([
+      reverseGeocodeFast(lat, lng),
+      checkDuplicateNearby(lat, lng),
+      refreshMapMarkers()
+    ]);
+    if (currentLoc && currentLoc.lat === lat && currentLoc.lng === lng) {
+      currentLoc.parts = geo.parts;
+      currentLoc.formatted = geo.formatted || (lat + ', ' + lng);
+      $('#detectedAddrText').textContent = currentLoc.formatted;
+    }
+  }, () => {
+    btn.disabled = false;
+    btn.textContent = lang === 'ta' ? '📍 இடம் எடு (Retry GPS)' : '📍 Retry Current Location';
+    toast('Location unavailable. Turn ON GPS & allow permission.');
+  }, { enableHighAccuracy: true, timeout: 7000, maximumAge: 15000 });
+};
+
+$('#openLocDetailsBtn').onclick = () => {
+  const html = currentLoc
+    ? '<div class="list-item"><strong>Latitude:</strong> ' + currentLoc.lat +
+      '<br><strong>Longitude:</strong> ' + currentLoc.lng +
+      '<br><strong>GPS Accuracy:</strong> ±' + currentLoc.accuracy + ' m' +
+      '<br><strong>Step Counter:</strong> ' + stepCounter + ' steps (Delta: ' + (stepCounter - lastSubmittedSteps) + ')' +
+      '<br><strong>Address:</strong> ' + (currentLoc.formatted || '-') + '</div>'
+    : '<p>Tap "Get Current Location" first to inspect GPS Accuracy, Lat/Lon, and Step Sensors.</p>';
+  openSheet('📍 Location & Step Sensors', html);
+};
+
+/* ==================== SUBMIT SURVEY (OFFLINE-FIRST) ==================== */
+
+async function refreshNextPole() {
+  try {
+    const res = await apiGet('/next-pole');
+    if (res.ok && res.nextPoleId) {
+      nextPoleSerial = res.nextPoleId;
+      $('#poleSerialPill').textContent = 'Serial: ' + nextPoleSerial;
+    }
+  } catch {}
+}
+
+$('#submitPoleBtn').onclick = async () => {
+  if (!currentLoc || !selectedPoleType || isDuplicateBlocked) return;
+  const btn = $('#submitPoleBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Saving…';
+
+  const surveyId = 'EP-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
+  const stepDelta = Math.max(0, stepCounter - lastSubmittedSteps);
+  const payload = {
+    surveyType: 'electric_pole',
+    id: surveyId,
+    surveyorId: session.surveyorId || '',
+    surveyor: session.name,
+    createdAt: new Date().toISOString(),
+    answers: {
+      surveyorId: session.surveyorId || '',
+      surveyor: session.name,
+      lat: currentLoc.lat,
+      lng: currentLoc.lng,
+      accuracy: String(currentLoc.accuracy),
+      poleType: selectedPoleType,
+      street: currentLoc.parts.street || '',
+      area: currentLoc.parts.area || '',
+      village: currentLoc.parts.village || '',
+      pincode: currentLoc.parts.pincode || '',
+      district: currentLoc.parts.district || '',
+      stepCount: String(stepCounter),
+      stepDelta: String(stepDelta),
+      isMockLocation: false
+    }
+  };
+
+  try {
+    const res = await apiPost('/survey', payload);
+    if (!res.ok) {
+      if (res.duplicate) {
+        isDuplicateBlocked = true;
+        updateSubmitButtonState();
+        toast('🚫 ' + (res.error || 'Duplicate pole nearby'));
+        return;
+      }
+      throw new Error(res.error || 'Network error');
+    }
+    lastSubmittedSteps = stepCounter;
+    if (res.nextPoleId) {
+      nextPoleSerial = res.nextPoleId;
+      $('#poleSerialPill').textContent = 'Serial: ' + nextPoleSerial;
+    }
+    toast('✓ ' + (res.poleId || 'Pole') + ' Saved! + ₹' + Number(res.giftAwarded || 0).toFixed(2) + ' Gift');
+    resetAfterSubmit();
+    await Promise.all([loadSurveyorDashboard(true), refreshMapMarkers()]);
+  } catch {
+    // Save cleanly in offline queue for background sync
+    const queue = readJson(KEYS.OFFLINE_QUEUE, []);
+    queue.push({
+      ...payload,
+      lat: currentLoc.lat,
+      lng: currentLoc.lng,
+      poleType: selectedPoleType,
+      localPoleId: nextPoleSerial + ' (Pending)',
+      address: currentLoc.formatted
+    });
+    writeJson(KEYS.OFFLINE_QUEUE, queue);
+    lastSubmittedSteps = stepCounter;
+    renderOfflinePill();
+    renderMapMarkers();
+    resetAfterSubmit();
+    toast('Saved Offline — Will auto-sync when online!');
+  } finally {
+    btn.textContent = lang === 'ta' ? '✓ சேமி (Submit Survey)' : '✓ Submit Survey';
+    updateSubmitButtonState();
   }
 };
 
-$('#placeOrderBtn').onclick = async () => {
-  const surveyor = getActiveSurveyor();
-  const platform = $('#orderPlatform').value;
-  const amount = Number($('#orderAmount').value || 100);
-  const orderLink = $('#orderLink').value.trim();
-  const notes = $('#orderNotes').value.trim();
-  if (!/^https?:\/\/.+/i.test(orderLink)) {
-    toast('Valid Amazon/Flipkart URL (https://...) required');
+function resetAfterSubmit() {
+  selectedPoleType = '';
+  currentLoc = null;
+  isDuplicateBlocked = false;
+  $('#detectedAddrText').textContent = 'Tap "Get Current Location" for next pole';
+  $('#accBadge').textContent = '';
+  $('#dupStatusBanner').classList.add('hide');
+  renderPoleGrid();
+  updateSubmitButtonState();
+}
+
+function renderOfflinePill() {
+  const queue = readJson(KEYS.OFFLINE_QUEUE, []);
+  const pill = $('#offlineSyncPill');
+  if (queue.length > 0) {
+    pill.textContent = '⏳ ' + queue.length + ' Pending — Tap Sync';
+    pill.classList.remove('hide');
+  } else {
+    pill.classList.add('hide');
+  }
+}
+
+async function syncOfflineQueue(silent = false) {
+  const queue = readJson(KEYS.OFFLINE_QUEUE, []);
+  if (!queue.length) return;
+  const remaining = [];
+  let synced = 0;
+  for (const item of queue) {
+    try {
+      const res = await apiPost('/survey', item);
+      if (res.ok || res.duplicate) {
+        if (res.ok) synced++;
+      } else {
+        remaining.push(item);
+      }
+    } catch {
+      remaining.push(item);
+    }
+  }
+  writeJson(KEYS.OFFLINE_QUEUE, remaining);
+  renderOfflinePill();
+  renderMapMarkers();
+  if (!silent && synced > 0) toast('Synced ' + synced + ' offline survey(s)!');
+  if (synced > 0) {
+    loadSurveyorDashboard(true);
+    refreshMapMarkers();
+  }
+}
+$('#offlineSyncPill').onclick = () => syncOfflineQueue(false);
+window.addEventListener('online', () => syncOfflineQueue(false));
+
+/* ==================== DASHBOARD, SALARY, GIFT ORDERS & HISTORY ==================== */
+
+async function loadSurveyorDashboard(silent = false) {
+  if (!session || session.role !== 'SURVEYOR') return;
+  try {
+    const res = await apiGet('/dashboard', { surveyorId: session.surveyorId || '', surveyor: session.name });
+    if (res.ok) {
+      dashboardData = res;
+      if (res.surveyor?.surveyorId && !session.surveyorId) {
+        session.surveyorId = res.surveyor.surveyorId;
+        writeJson(KEYS.SESSION, session);
+      }
+      writeJson(KEYS.DASH_CACHE, res);
+    }
+  } catch (e) {
+    if (!silent) toast('Offline — showing cached dashboard');
+  }
+  renderSurveyorDashboard();
+}
+
+function renderSurveyorDashboard() {
+  const d = dashboardData;
+  if (!d) return;
+  $('#dashSurveyorTitle').textContent = session.name + (session.surveyorId ? ' (' + session.surveyorId + ')' : '');
+  $('#todayStatsPill').textContent = 'Today: ' + (d.stats?.todayPoles || 0) + ' | Gift: ₹' + Number(d.stats?.todayGift || 0).toFixed(2);
+
+  $('#salMonthly').textContent = '₹' + Number(d.salary?.monthlySalary || 0).toFixed(0);
+  $('#salPaid').textContent = '₹' + Number(d.salary?.paidSalary || 0).toFixed(0);
+  $('#salPending').textContent = '₹' + Number(d.salary?.pendingSalary || 0).toFixed(0);
+  $('#dashPoleCounts').textContent = (d.stats?.totalPoles || 0) + ' / ' + (d.stats?.todayPoles || 0);
+
+  const w = d.giftSummary || {};
+  $('#giftAvail').textContent = '₹' + Number(w.availableBalance || 0).toFixed(2);
+  $('#giftResSpent').textContent = '₹' + Number(w.reservedAmount || 0).toFixed(2) + ' / ₹' + Number(w.spentAmount || 0).toFixed(2);
+
+  $('#myOrdersCount').textContent = (d.orders || []).length;
+  const unread = d.unreadNotifications || 0;
+  $('#notifBadge').textContent = unread;
+  $('#notifInlineCount').textContent = unread;
+}
+
+$('#refreshDashBtn').onclick = () => loadSurveyorDashboard(false);
+
+$('#openSalarySheetBtn').onclick = () => {
+  const s = dashboardData?.salary || {};
+  openSheet('💰 Salary Details',
+    '<div class="list-item"><strong>Monthly Salary:</strong> ₹' + Number(s.monthlySalary || 0).toFixed(2) +
+    '<br><strong>Paid Amount:</strong> ₹' + Number(s.paidSalary || 0).toFixed(2) +
+    '<br><strong>Pending Amount:</strong> ₹' + Number(s.pendingSalary || 0).toFixed(2) +
+    '<br><strong>Last Paid:</strong> ' + (s.lastPaidAt ? new Date(s.lastPaidAt).toLocaleDateString() : '—') +
+    '<br><strong>Admin Note:</strong> ' + (s.salaryNote || '—') + '</div>'
+  );
+};
+
+$('#openHistorySheetBtn').onclick = () => {
+  const offline = readJson(KEYS.OFFLINE_QUEUE, []).map(q => ({
+    poleId: q.localPoleId || 'Pending',
+    poleType: q.poleType,
+    address: q.address,
+    giftInr: 0,
+    pending: true,
+    createdAt: q.createdAt
+  }));
+  const remote = dashboardData?.history || [];
+  const all = [...offline, ...remote];
+  const html = all.length
+    ? all.map(h =>
+      '<div class="list-item"><div class="row" style="justify-content:space-between"><strong>' + (h.poleId || '-') + ' · ' + (h.poleType || '-') + '</strong>' +
+      '<span class="chip-pill ' + (h.pending ? 'warn' : '') + '">' + (h.pending ? 'Pending Sync' : '+₹' + Number(h.giftInr || 0).toFixed(2)) + '</span></div>' +
+      '<div style="font-size:12px;color:var(--muted);margin-top:4px">' + (h.address || '-') + '<br>' + (h.createdAt ? new Date(h.createdAt).toLocaleString() : '') + '</div></div>'
+    ).join('')
+    : '<p>No surveys yet.</p>';
+  openSheet('📜 Survey History', html);
+};
+
+$('#openNotifSheetBtn').onclick = openNotificationsSheet;
+$('#notifTopBtn').onclick = openNotificationsSheet;
+async function openNotificationsSheet() {
+  const list = dashboardData?.notifications || [];
+  const html = list.length
+    ? list.map(n =>
+      '<div class="list-item"><strong>' + n.title + '</strong><div style="font-size:13px;margin-top:4px">' + n.message + '</div>' +
+      '<small style="color:var(--muted)">' + (n.createdAt ? new Date(n.createdAt).toLocaleString() : '') + '</small></div>'
+    ).join('')
+    : '<p>No notifications yet.</p>';
+  openSheet('🔔 Notifications', html);
+  try {
+    await apiPost('/notifications/read', { role: 'SURVEYOR', user: session.name });
+    if (dashboardData) dashboardData.unreadNotifications = 0;
+    renderSurveyorDashboard();
+  } catch {}
+}
+
+$('#openGiftReqBtn').onclick = () => {
+  const avail = Number(dashboardData?.giftSummary?.availableBalance || 0);
+  const savedAddr = readJson(KEYS.DELIVERY_ADDR, {});
+  const body =
+    '<div class="chip-pill" style="margin-bottom:12px">Available Gift Balance: ₹' + avail.toFixed(2) + '</div>' +
+    '<div class="field"><label>Platform</label><select id="reqPlatform"><option>Amazon</option><option>Flipkart</option><option>Meesho</option></select></div>' +
+    '<div class="field"><label>Product Link (Amazon / Flipkart / Meesho)</label><input class="input" id="reqUrl" placeholder="https://www.amazon.in/..."></div>' +
+    '<div class="field"><label>Product Name</label><input class="input" id="reqName" placeholder="Wireless Earphones"></div>' +
+    '<div class="field"><label>Product Price (₹)</label><input class="input" id="reqPrice" type="number" step="0.01" placeholder="99"></div>' +
+    '<div class="field"><label>Receiver Name</label><input class="input" id="reqRecName" value="' + (savedAddr.receiverName || session.name) + '"></div>' +
+    '<div class="field"><label>10-Digit Mobile</label><input class="input" id="reqMobile" inputmode="numeric" maxlength="10" value="' + (savedAddr.receiverMobile || session.phone || '') + '"></div>' +
+    '<div class="field"><label>Delivery Address (Home / Not Pole Location)</label><textarea class="input" id="reqAddr" rows="2">' + (savedAddr.deliveryAddress || '') + '</textarea></div>' +
+    '<div class="field"><label>6-Digit Pincode</label><input class="input" id="reqPin" inputmode="numeric" maxlength="6" value="' + (savedAddr.deliveryPincode || '') + '"></div>' +
+    '<button class="big-btn" id="submitGiftReqBtn" type="button">Submit Order Request →</button>';
+  openSheet('🎁 Request Gift Order', body);
+
+  $('#submitGiftReqBtn').onclick = async () => {
+    const payload = {
+      surveyorId: session.surveyorId || '',
+      surveyor: session.name,
+      platform: $('#reqPlatform').value,
+      productUrl: $('#reqUrl').value.trim(),
+      productName: $('#reqName').value.trim(),
+      requestedPrice: Number($('#reqPrice').value || 0),
+      deliveryFee: 0,
+      receiverName: $('#reqRecName').value.trim(),
+      receiverMobile: $('#reqMobile').value.trim(),
+      deliveryAddress: $('#reqAddr').value.trim(),
+      deliveryPincode: $('#reqPin').value.trim()
+    };
+    writeJson(KEYS.DELIVERY_ADDR, {
+      receiverName: payload.receiverName,
+      receiverMobile: payload.receiverMobile,
+      deliveryAddress: payload.deliveryAddress,
+      deliveryPincode: payload.deliveryPincode
+    });
+    $('#submitGiftReqBtn').disabled = true;
+    try {
+      const res = await apiPost('/gift/order', payload);
+      if (!res.ok) throw new Error(res.error || 'Failed');
+      closeSheet();
+      toast('✓ Gift Order Request sent to Admin!');
+      loadSurveyorDashboard(true);
+    } catch (e) {
+      toast(e.message);
+      $('#submitGiftReqBtn').disabled = false;
+    }
+  };
+};
+
+$('#openMyOrdersBtn').onclick = () => {
+  const orders = dashboardData?.orders || [];
+  const html = orders.length
+    ? orders.map(o => {
+      const stageIdx = ORDER_STAGES.indexOf(o.orderStatus);
+      const stepper = ORDER_STAGES.map((st, idx) =>
+        '<span class="step-tag ' + (idx < stageIdx ? 'done' : (idx === stageIdx ? 'active' : '')) + '">' + st.replace(/_/g, ' ') + '</span>'
+      ).join('');
+      const otpHtml = o.deliveryOtpAvailable
+        ? '<div class="otp-box">🔐 Delivery OTP: ' + o.deliveryOtp + '<br><small>Share only with delivery agent</small></div>'
+        : '';
+      const canCancel = o.orderStatus === 'REQUEST_RECEIVED' || o.orderStatus === 'APPROVED';
+      return '<div class="list-item">' +
+        '<div class="row" style="justify-content:space-between"><strong>' + o.platform + ' · ' + o.productName + '</strong><strong>₹' + Number(o.reservedAmount || 0).toFixed(2) + '</strong></div>' +
+        '<div class="stepper">' + stepper + '</div>' +
+        '<div style="font-size:12px;color:var(--muted)">Status: <b>' + o.orderStatus + '</b> · Source: ' + (o.statusSource || 'ADMIN') +
+        (o.externalOrderId ? '<br>Order ID: ' + o.externalOrderId : '') +
+        (o.expectedDelivery ? '<br>Expected: ' + o.expectedDelivery : '') +
+        '<br>Delivery: ' + o.receiverName + ', ' + o.deliveryAddress + ' - ' + o.deliveryPincode + '</div>' +
+        otpHtml +
+        (o.trackingUrl ? '<div style="margin-top:8px"><a class="btn-sm" href="' + o.trackingUrl + '" target="_blank" rel="noopener noreferrer">↗ Track Shipment</a></div>' : '') +
+        (canCancel ? '<div style="margin-top:8px"><button class="btn-sm" data-cancel-req="' + o.giftRequestId + '">Cancel Request</button></div>' : '') +
+        '</div>';
+    }).join('')
+    : '<p>No gift orders yet.</p>';
+
+  openSheet('📦 My Gift Orders', html);
+  document.querySelectorAll('[data-cancel-req]').forEach(b => {
+    b.onclick = async () => {
+      try {
+        const res = await apiPost('/gift/cancel', {
+          giftRequestId: b.dataset.cancelReq,
+          surveyorId: session.surveyorId || '',
+          surveyor: session.name
+        });
+        if (!res.ok) throw new Error(res.error || 'Cancel failed');
+        toast('Order cancelled & balance released');
+        closeSheet();
+        loadSurveyorDashboard(true);
+      } catch (e) { toast(e.message); }
+    };
+  });
+};
+
+/* ==================== ADMIN PORTAL ==================== */
+
+async function loadAdminOverview() {
+  if (!session || session.role !== 'ADMIN') return;
+  try {
+    const res = await apiGet('/admin/overview', { adminPin: session.adminPin });
+    if (res.ok) {
+      adminData = res;
+      renderAdminOverview();
+    }
+  } catch (e) { toast(e.message); }
+}
+
+function renderAdminOverview() {
+  if (!adminData) return;
+  const t = adminData.totals || {};
+  $('#admPolesStat').textContent = (t.totalPoles || 0) + ' / ' + (t.todayPoles || 0);
+  $('#admSurveyorsStat').textContent = t.totalSurveyors || 0;
+  $('#admSalaryStat').textContent = '₹' + Number(t.pendingSalaryTotal || 0).toFixed(0);
+  $('#admOrdersStat').textContent = t.pendingGiftOrders || 0;
+
+  if (adminLayer) {
+    adminLayer.clearLayers();
+    (adminData.recentPoles || []).forEach(p => {
+      if (!Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lng))) return;
+      L.marker([Number(p.lat), Number(p.lng)], { icon: makePoleIcon('') })
+        .bindPopup((p.poleId || '') + ' (' + p.surveyor + ')')
+        .addTo(adminLayer);
+    });
+  }
+
+  const list = $('#adminSurveyorList');
+  list.replaceChildren();
+  (adminData.surveyors || []).forEach(s => {
+    const row = document.createElement('div');
+    row.className = 'list-item';
+    row.innerHTML = '<div class="row" style="justify-content:space-between"><strong>' + s.name + ' (' + s.poleCount + ' poles)</strong><span>Gift: ₹' + Number(s.giftBalance || 0).toFixed(2) + '</span></div>' +
+      '<div style="font-size:12px;color:var(--muted)">Monthly: ₹' + s.monthlySalary + ' | Paid: ₹' + s.paidSalary + ' | Pending: ₹' + s.pendingSalary + '</div>';
+    const editBtn = document.createElement('button');
+    editBtn.className = 'btn-sm soft';
+    editBtn.style.marginTop = '8px';
+    editBtn.textContent = '💰 Update Salary';
+    editBtn.onclick = () => openAdminSalaryModal(s);
+    row.append(editBtn);
+    list.append(row);
+  });
+}
+
+function openAdminSalaryModal(s) {
+  openSheet('Update Salary — ' + s.name,
+    '<div class="field"><label>Monthly Salary (₹)</label><input class="input" id="admSalMonthly" type="number" value="' + s.monthlySalary + '"></div>' +
+    '<div class="field"><label>Paid Salary (₹)</label><input class="input" id="admSalPaid" type="number" value="' + s.paidSalary + '"></div>' +
+    '<div class="field"><label>Note</label><input class="input" id="admSalNote" value="' + (s.salaryNote || '') + '"></div>' +
+    '<button class="big-btn" id="admSalSaveBtn" type="button">Save & Notify Surveyor</button>'
+  );
+  $('#admSalSaveBtn').onclick = async () => {
+    try {
+      const res = await apiPost('/admin/salary', {
+        adminPin: session.adminPin,
+        surveyorId: s.surveyorId,
+        surveyorName: s.name,
+        monthlySalary: Number($('#admSalMonthly').value || 0),
+        paidSalary: Number($('#admSalPaid').value || 0),
+        salaryNote: $('#admSalNote').value.trim()
+      });
+      if (!res.ok) throw new Error(res.error || 'Failed');
+      adminData = res;
+      renderAdminOverview();
+      closeSheet();
+      toast('Salary updated & Surveyor notified!');
+    } catch (e) { toast(e.message); }
+  };
+}
+
+function renderAdminOrders() {
+  const list = $('#adminOrdersList');
+  const orders = adminData?.orders || [];
+  list.replaceChildren();
+  if (!orders.length) {
+    list.innerHTML = '<p>No gift order requests yet.</p>';
     return;
   }
-  $('#placeOrderBtn').disabled = true;
-  $('#placeOrderBtn').textContent = 'Saving…';
+  orders.forEach(o => {
+    const item = document.createElement('div');
+    item.className = 'list-item';
+    item.innerHTML = '<div class="row" style="justify-content:space-between"><strong>' + o.surveyorName + ' · ' + o.platform + '</strong><span class="chip-pill">' + o.orderStatus + '</span></div>' +
+      '<div style="font-size:13px;margin-top:4px"><b>' + o.productName + '</b> (Reserved: ₹' + o.reservedAmount + ')</div>' +
+      '<div style="font-size:12px;color:var(--muted)">Deliver: ' + o.receiverName + ', ' + o.receiverMobile + ', ' + o.deliveryAddress + ' - ' + o.deliveryPincode + '</div>';
+    const actions = document.createElement('div');
+    actions.className = 'row';
+    actions.style.marginTop = '8px';
+    const openLink = document.createElement('a');
+    openLink.className = 'btn-sm';
+    openLink.href = o.productUrl;
+    openLink.target = '_blank';
+    openLink.rel = 'noopener noreferrer';
+    openLink.textContent = '↗ Open Link';
+    const manageBtn = document.createElement('button');
+    manageBtn.className = 'btn-sm primary';
+    manageBtn.textContent = 'Manage Order';
+    manageBtn.onclick = () => openAdminOrderManageModal(o);
+    actions.append(openLink, manageBtn);
+    item.append(actions);
+    list.append(item);
+  });
+}
+
+function openAdminOrderManageModal(o) {
+  openSheet('Manage ' + o.giftRequestId,
+    '<div class="field"><label>Order Status</label><select id="admOrdStatus">' +
+    ['APPROVED', 'ORDER_PLACED', 'SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'REJECTED'].map(s => '<option ' + (o.orderStatus === s ? 'selected' : '') + '>' + s + '</option>').join('') +
+    '</select></div>' +
+    '<div class="field"><label>External Order ID</label><input class="input" id="admExtId" value="' + (o.externalOrderId || '') + '"></div>' +
+    '<div class="field"><label>Actual Paid Amount (₹)</label><input class="input" id="admPaidAmt" type="number" value="' + (o.actualPaidAmount || o.reservedAmount) + '"></div>' +
+    '<div class="field"><label>Expected Delivery</label><input class="input" id="admEta" value="' + (o.expectedDelivery || '') + '" placeholder="28 Dec 2026"></div>' +
+    '<div class="field"><label>Tracking URL</label><input class="input" id="admTrackUrl" value="' + (o.trackingUrl || '') + '"></div>' +
+    '<div class="field"><label>Delivery OTP (Optional)</label><input class="input" id="admOtp" value="' + (o.deliveryOtp || '') + '"></div>' +
+    '<div class="field"><label>Remarks</label><input class="input" id="admRemarks" value="' + (o.adminRemarks || '') + '"></div>' +
+    '<button class="big-btn" id="admOrdSaveBtn" type="button">Save & Notify Surveyor</button>'
+  );
+  $('#admOrdSaveBtn').onclick = async () => {
+    try {
+      const res = await apiPost('/admin/order', {
+        adminPin: session.adminPin,
+        giftRequestId: o.giftRequestId,
+        orderStatus: $('#admOrdStatus').value,
+        externalOrderId: $('#admExtId').value.trim(),
+        actualPaidAmount: $('#admPaidAmt').value,
+        expectedDelivery: $('#admEta').value.trim(),
+        trackingUrl: $('#admTrackUrl').value.trim(),
+        deliveryOtp: $('#admOtp').value.trim(),
+        adminRemarks: $('#admRemarks').value.trim()
+      });
+      if (!res.ok) throw new Error(res.error || 'Failed');
+      adminData.orders = res.orders;
+      renderAdminOrders();
+      closeSheet();
+      toast('Order updated & Surveyor notified!');
+    } catch (e) { toast(e.message); }
+  };
+}
+
+$('#adminRefreshBtn').onclick = loadAdminOverview;
+$('#admPollGmailBtn').onclick = async () => {
   try {
-    let res;
-    if (isAppsScriptEnv()) {
-      res = await new Promise((resolve, reject) => {
-        google.script.run
-          .withSuccessHandler(r => r && r.ok ? resolve(r) : reject(new Error(r?.error || 'Failed')))
-          .withFailureHandler(err => reject(new Error(err?.message || String(err))))
-          .placeGiftOrder({ surveyor, platform, amount, orderLink, notes });
+    const res = await apiPost('/admin/poll-emails', { adminPin: session.adminPin });
+    toast('Gmail scanned: ' + (res.ordersUpdated || 0) + ' order(s) updated');
+    loadAdminOverview();
+  } catch (e) { toast(e.message); }
+};
+$('#admSendNotifBtn').onclick = () => {
+  openSheet('📣 Send Notification',
+    '<div class="field"><label>Target (ALL or Surveyor Name)</label><input class="input" id="ntfTarget" value="ALL"></div>' +
+    '<div class="field"><label>Title</label><input class="input" id="ntfTitle" value="NelTech Update"></div>' +
+    '<div class="field"><label>Message</label><textarea class="input" id="ntfMsg" rows="3"></textarea></div>' +
+    '<button class="big-btn" id="ntfSendBtn" type="button">Send Notification</button>'
+  );
+  $('#ntfSendBtn').onclick = async () => {
+    try {
+      const res = await apiPost('/admin/notify', {
+        adminPin: session.adminPin,
+        targetUser: $('#ntfTarget').value.trim(),
+        title: $('#ntfTitle').value.trim(),
+        message: $('#ntfMsg').value.trim()
       });
-    } else {
-      const base = getEndpointUrl();
-      const orderUrl = base.includes('/api/survey') ? base.replace('/api/survey', '/api/gift/order') : base;
-      const r = await fetch(orderUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'placeGiftOrder', surveyor, platform, amount, orderLink, notes })
-      });
-      res = await r.json();
-      if (!r.ok || !res.ok) throw new Error(res.error || 'Failed to save order');
-    }
-    updateLocalGiftCache(surveyor, res);
-    renderGiftDialog(res);
-    $('#orderLink').value = '';
-    $('#orderNotes').value = '';
-    toast(platform + ' order link saved in Google Sheet!');
-  } catch (err) {
-    toast('Order save error: ' + err.message);
-  } finally {
-    $('#placeOrderBtn').textContent = 'Save Order Link to Sheet';
-    renderGiftDialog(getLocalGiftSummary(surveyor));
-  }
+      if (!res.ok) throw new Error(res.error || 'Failed');
+      closeSheet();
+      toast('Notification sent!');
+    } catch (e) { toast(e.message); }
+  };
 };
 
-if (!state.surveyor && localStorage.getItem(STORAGE_SURVEYOR)) {
-  state.surveyor = localStorage.getItem(STORAGE_SURVEYOR);
+/* ==================== BOTTOM SHEET HELPERS ==================== */
+
+function openSheet(title, bodyHtml) {
+  $('#sheetTitle').textContent = title;
+  $('#sheetBody').innerHTML = bodyHtml;
+  $('#sheetBackdrop').classList.add('open');
 }
-if (!state.poleId && !state.noPoleId) {
-  state.poleId = 'ecpo-' + (getLocalMaxEcpo() + 1);
-  state.poleNumberPresent = 'yes';
-}
-updateNextPolePreview(state.poleId);
-renderGiftWalletButton();
-showStep(0, false);
-fetchNextPoleId().then(next => {
-  if (!record && (!state.poleId || /^ecpo-\d+$/i.test(state.poleId))) {
-    state.poleId = next.poleId;
-    updateNextPolePreview(next.poleId);
-    renderState();
-  }
-}).catch(() => {});
+function closeSheet() { $('#sheetBackdrop').classList.remove('open'); }
+$('#sheetCloseBtn').onclick = closeSheet;
+$('#sheetBackdrop').onclick = e => { if (e.target === $('#sheetBackdrop')) closeSheet(); };
+
+applyLanguage();
+bootSession();
 
 </script>
-</body></html>
+</body>
+</html>

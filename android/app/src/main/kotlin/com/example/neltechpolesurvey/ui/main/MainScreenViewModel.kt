@@ -1,597 +1,521 @@
 package com.example.neltechpolesurvey.ui.main
 
-import android.net.Uri
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.neltechpolesurvey.data.GiftSummary
-import com.example.neltechpolesurvey.data.NearbyCheckResult
-import com.example.neltechpolesurvey.data.PhotoItem
-import com.example.neltechpolesurvey.data.PoleSurveyState
-import com.example.neltechpolesurvey.data.SavedSurveyRecord
-import com.example.neltechpolesurvey.data.SurveyCatalog
+import com.example.neltechpolesurvey.data.AdminOverviewData
+import com.example.neltechpolesurvey.data.DeliveryAddressBook
+import com.example.neltechpolesurvey.data.FastLocationFix
+import com.example.neltechpolesurvey.data.GiftOrderItem
+import com.example.neltechpolesurvey.data.MapPoleMarker
+import com.example.neltechpolesurvey.data.NearbyPoleMatch
+import com.example.neltechpolesurvey.data.OfflinePendingSurvey
+import com.example.neltechpolesurvey.data.PoleType
+import com.example.neltechpolesurvey.data.StepSensorSnapshot
 import com.example.neltechpolesurvey.data.SurveyRepository
+import com.example.neltechpolesurvey.data.SurveyorDashboardData
+import com.example.neltechpolesurvey.data.UserSession
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-data class SuccessBannerState(
-  val recordId: String,
-  val poleId: String = "",
-  val synced: Boolean,
-  val rowNumber: Int? = null,
-  val folderUrl: String = "",
-  val sheetRowUrl: String = "",
-  val qrData: String = "",
-  val giftAwarded: Double = 0.0,
-  val giftBalance: Double = 0.0,
-  val canOrder: Boolean = false,
-  val errorNote: String = ""
-)
+class MainScreenViewModel(
+  private val appContext: Context,
+  val repo: SurveyRepository
+) : ViewModel() {
 
-class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
-  var survey by mutableStateOf(
-    PoleSurveyState(
-      surveyor = repo.getSavedSurveyor(),
-      poleId = repo.getNextLocalPoleCode(),
-      poleNumberPresent = "yes"
-    )
-  )
+  var session by mutableStateOf(repo.getSession())
     private set
 
-  var currentStep by mutableStateOf(0)
+  var lang by mutableStateOf(repo.getLanguage())
     private set
 
-  var editingRecordId by mutableStateOf<String?>(null)
+  var surveyorPage by mutableStateOf(0) // 0 = Survey, 1 = Dashboard
     private set
 
-  var endpointUrl by mutableStateOf(repo.getEndpointUrl())
+  var adminPage by mutableStateOf(0) // 0 = Overview, 1 = Gift Orders
     private set
 
-  var savedRecords by mutableStateOf(repo.readRecords())
+  var isLoggingIn by mutableStateOf(false)
     private set
 
-  var giftSummary by mutableStateOf(repo.getCachedGiftSummary(repo.getSavedSurveyor()))
+  var nextPoleSerial by mutableStateOf("ecpo-1")
+    private set
+
+  var currentFix by mutableStateOf<FastLocationFix?>(null)
+    private set
+
+  var detectedAddress by mutableStateOf("")
+    private set
+
+  var addressParts by mutableStateOf(SurveyRepository.ReverseAddr())
+    private set
+
+  var isLocating by mutableStateOf(false)
+    private set
+
+  var stepSnapshot by mutableStateOf(StepSensorSnapshot())
+    private set
+
+  private var lastSubmittedSteps = 0
+
+  var selectedPoleType by mutableStateOf<PoleType?>(null)
+    private set
+
+  var duplicateMatch by mutableStateOf<NearbyPoleMatch?>(null)
     private set
 
   var isSubmitting by mutableStateOf(false)
     private set
 
-  var isQuickLocating by mutableStateOf(false)
-    private set
-
-  var isCheckingNearby by mutableStateOf(false)
-    private set
-
-  var nearbyCheckResult by mutableStateOf<NearbyCheckResult?>(null)
-    private set
-
-  var quickSurveyBannerMsg by mutableStateOf("")
-    private set
-
   var isSyncing by mutableStateOf(false)
     private set
 
-  var isRefreshingGift by mutableStateOf(false)
+  var offlineQueue by mutableStateOf(repo.getOfflineQueue())
     private set
 
-  var isPlacingOrder by mutableStateOf(false)
+  var mapMarkers by mutableStateOf(repo.getCachedMarkers())
     private set
 
-  var connectionStatus by mutableStateOf("")
+  var dashboardData by mutableStateOf(session?.name?.let { repo.getCachedDashboard(it) })
+    private set
+
+  var adminData by mutableStateOf<AdminOverviewData?>(null)
+    private set
+
+  var deliveryBook by mutableStateOf(repo.getDeliveryAddress())
     private set
 
   var toastMessage by mutableStateOf<String?>(null)
     private set
 
-  var successState by mutableStateOf<SuccessBannerState?>(null)
-    private set
-
-  var showSavedDialog by mutableStateOf(false)
-  var showSettingsDialog by mutableStateOf(false)
-  var showGiftDialog by mutableStateOf(false)
+  var pendingSharedLink by mutableStateOf<String?>(null)
 
   init {
-    refreshGift(silent = true)
-    refreshNextPoleIdSilently()
+    refreshAfterSession()
+    startNotificationPolling()
   }
 
-  private fun refreshNextPoleIdSilently() {
-    viewModelScope.launch {
-      val next = repo.fetchNextPoleCode()
-      if (editingRecordId == null && (survey.poleId.isBlank() || survey.poleId.startsWith("ecpo-", ignoreCase = true))) {
-        survey = survey.copy(poleId = next, poleNumberPresent = "yes")
-      }
-    }
+  fun toggleLang() {
+    lang = if (lang == "ta") "en" else "ta"
+    repo.setLanguage(lang)
   }
 
-  fun setStep(step: Int) {
-    currentStep = step.coerceIn(0, SurveyCatalog.stepTitles.lastIndex)
+  fun setSurveyorTab(tab: Int) {
+    surveyorPage = tab.coerceIn(0, 1)
+    if (tab == 1) refreshSurveyorDashboard(silent = true)
   }
 
-  fun nextStep() {
-    if (currentStep == 0 && !validateStepZero(requireDistrict = false)) return
-    if (currentStep < SurveyCatalog.stepTitles.lastIndex) {
-      currentStep += 1
-    }
+  fun setAdminTab(tab: Int) {
+    adminPage = tab.coerceIn(0, 1)
   }
 
-  fun prevStep() {
-    if (currentStep > 0) currentStep -= 1
+  fun selectPoleType(pt: PoleType) {
+    selectedPoleType = pt
   }
 
-  private fun validateStepZero(requireDistrict: Boolean = false): Boolean {
-    if (survey.surveyor.isBlank()) {
-      toastMessage = "Please enter Surveyor Name"
-      return false
-    }
-    if (requireDistrict && survey.district.isBlank()) {
-      toastMessage = "Please select District"
-      return false
-    }
-    return true
+  fun updateStepSnapshot(snap: StepSensorSnapshot) {
+    stepSnapshot = snap
   }
 
-  fun updateSurvey(transform: (PoleSurveyState) -> PoleSurveyState) {
-    val updated = transform(survey)
-    if (updated.surveyor != survey.surveyor) {
-      repo.setSavedSurveyor(updated.surveyor)
-    }
-    survey = updated
-  }
+  fun dismissToast() { toastMessage = null }
+  fun showToast(msg: String) { toastMessage = msg }
 
-  fun togglePurpose(purposeKey: String) {
-    val current = survey.purposes.toMutableList()
-    if (current.contains(purposeKey)) current.remove(purposeKey) else current.add(purposeKey)
-    survey = survey.copy(purposes = current)
-  }
-
-  fun setChecklistAnswer(key: String, value: String) {
-    val next = survey.checklist.toMutableMap()
-    next[key] = value
-    survey = survey.copy(checklist = next)
-  }
-
-  fun startQuickLocate() {
-    isQuickLocating = true
-    quickSurveyBannerMsg = "Capturing GPS & fetching address (Street, Area, Village, Pincode, District)..."
-  }
-
-  fun onQuickLocateFailed(msg: String) {
-    isQuickLocating = false
-    quickSurveyBannerMsg = msg
-    toastMessage = msg
-  }
-
-  fun setGpsLocation(lat: String, lng: String, accuracy: String, source: String = "GPS", isQuick: Boolean = false) {
-    survey = survey.copy(
-      lat = lat,
-      lng = lng,
-      accuracy = accuracy,
-      locationSource = source
-    )
-    viewModelScope.launch {
-      if (isQuick && (!survey.noPoleId && (survey.poleId.isBlank() || survey.poleId.startsWith("ecpo-", ignoreCase = true)))) {
-        val nextPole = repo.fetchNextPoleCode()
-        survey = survey.copy(poleId = nextPole, poleNumberPresent = "yes")
-      }
-      val latD = lat.toDoubleOrNull()
-      val lngD = lng.toDoubleOrNull()
-      if (latD != null && lngD != null) {
-        val addr = repo.reverseGeocode(latD, lngD)
-        survey = survey.copy(
-          street = addr.street.ifBlank { survey.street },
-          area = addr.area.ifBlank { survey.area },
-          village = addr.village.ifBlank { survey.village },
-          pincode = addr.pincode.ifBlank { survey.pincode },
-          district = addr.district.ifBlank { survey.district }
-        )
-        val parts = listOf(addr.street, addr.area, addr.village, addr.pincode, addr.district).filter { it.isNotBlank() }
-        quickSurveyBannerMsg = if (parts.isNotEmpty()) {
-          "Auto-filled (${survey.poleId}): ${parts.joinToString(", ")} (Editable)"
-        } else {
-          "GPS saved (${survey.poleId}). Address unavailable; edit fields manually."
-        }
-        toastMessage = "GPS & Address auto-filled (${survey.poleId})"
-      } else {
-        quickSurveyBannerMsg = "GPS captured"
-        toastMessage = "GPS coordinates captured"
-      }
-      isQuickLocating = false
-      if (latD != null && lngD != null) {
-        checkNearbyPoles(silent = true)
-      }
-    }
-  }
-
-  fun checkNearbyPoles(silent: Boolean = false) {
-    val latD = survey.lat.toDoubleOrNull()
-    val lngD = survey.lng.toDoubleOrNull()
-    if (latD == null || lngD == null || kotlin.math.abs(latD) > 90 || kotlin.math.abs(lngD) > 180) {
-      if (!silent) toastMessage = "Capture GPS or enter valid Latitude / Longitude first"
+  fun loginSurveyor(name: String, phone: String, pin: String) {
+    if (name.isBlank()) {
+      toastMessage = "Enter Surveyor Name"
       return
     }
     viewModelScope.launch {
-      isCheckingNearby = true
+      isLoggingIn = true
       try {
-        val res = repo.checkNearbyPoles(
-          lat = latD,
-          lng = lngD,
-          radiusMeters = 10.0,
-          excludeId = editingRecordId.orEmpty()
-        )
-        nearbyCheckResult = res
-        if (res.alreadySurveyedNearby) {
-          val first = res.matches.first()
-          toastMessage = "⚠ Pole already surveyed ${first.distanceMeters}m away (${first.poleId.ifBlank { first.surveyId }})"
-        } else if (!silent) {
-          toastMessage = "✅ Clear: no survey within 10m (Total: ${res.totalSurveys})"
-        }
-      } finally {
-        isCheckingNearby = false
-      }
-    }
-  }
-
-  fun showMessage(msg: String) {
-    toastMessage = msg
-  }
-
-  fun dismissToast() {
-    toastMessage = null
-  }
-
-  fun attachPhoto(slot: String, uri: Uri) {
-    viewModelScope.launch {
-      try {
-        val dataUrl = withContext(Dispatchers.IO) { repo.encodeImageToDataUrl(uri) }
-        if (dataUrl.isBlank()) {
-          toastMessage = "Could not read selected photo"
-          return@launch
-        }
-        val nextPhotos = survey.photos.toMutableMap()
-        nextPhotos[slot] = PhotoItem(
-          dataUrl = dataUrl,
-          capturedAt = nowIso(),
-          lat = survey.lat,
-          lng = survey.lng,
-          uploaded = false
-        )
-        survey = survey.copy(photos = nextPhotos)
-        toastMessage = "Photo attached to $slot"
+        val s = runCatching { repo.loginSurveyor(name.trim(), phone.trim(), pin.trim()) }
+          .getOrElse { err ->
+            if (err.message?.contains("PIN", ignoreCase = true) == true || err.message?.contains("deactivated", ignoreCase = true) == true) {
+              throw err
+            }
+            UserSession(role = "SURVEYOR", name = name.trim(), phone = phone.trim())
+          }
+        repo.saveSession(s)
+        session = s
+        refreshAfterSession()
       } catch (t: Throwable) {
-        toastMessage = "Photo error: ${t.message}"
+        toastMessage = t.message ?: "Login failed"
+      } finally {
+        isLoggingIn = false
       }
     }
   }
 
-  fun removePhoto(slot: String) {
-    val nextPhotos = survey.photos.toMutableMap()
-    nextPhotos.remove(slot)
-    survey = survey.copy(photos = nextPhotos)
+  fun loginAdmin(adminPin: String) {
+    if (adminPin.isBlank()) {
+      toastMessage = "Enter Admin PIN"
+      return
+    }
+    viewModelScope.launch {
+      isLoggingIn = true
+      try {
+        val s = repo.loginAdmin(adminPin.trim())
+        repo.saveSession(s)
+        session = s
+        refreshAfterSession()
+      } catch (t: Throwable) {
+        toastMessage = t.message ?: "Invalid Admin PIN"
+      } finally {
+        isLoggingIn = false
+      }
+    }
   }
 
-  fun saveDraft() {
-    val now = nowIso()
-    val id = editingRecordId ?: generateSurveyId()
-    val existing = savedRecords.firstOrNull { it.id == id }
-    val record = SavedSurveyRecord(
-      id = id,
-      createdAt = existing?.createdAt ?: now,
-      updatedAt = now,
-      status = "draft",
-      synced = false,
-      rowNumber = existing?.rowNumber,
-      folderUrl = existing?.folderUrl.orEmpty(),
-      sheetRowUrl = existing?.sheetRowUrl.orEmpty(),
-      qrData = existing?.qrData.orEmpty(),
-      state = survey
-    )
-    repo.saveLocalRecord(record)
-    editingRecordId = id
-    savedRecords = repo.readRecords()
-    toastMessage = "Saved draft ($id)"
+  fun logout() {
+    repo.saveSession(null)
+    session = null
+    dashboardData = null
+    adminData = null
+    currentFix = null
+    detectedAddress = ""
+    duplicateMatch = null
+    selectedPoleType = null
   }
 
-  fun submitSurvey() {
-    if (!validateStepZero(requireDistrict = false)) {
-      currentStep = 0
+  private fun refreshAfterSession() {
+    val s = session ?: return
+    if (s.role == "ADMIN") {
+      refreshAdminOverview()
+    } else {
+      syncOfflineQueue(silent = true)
+      refreshNextPole()
+      refreshMapMarkers()
+      refreshSurveyorDashboard(silent = true)
+    }
+  }
+
+  private fun startNotificationPolling() {
+    viewModelScope.launch {
+      while (true) {
+        delay(45_000L)
+        val s = session
+        if (s != null && s.role == "SURVEYOR") {
+          refreshSurveyorDashboard(silent = true)
+        }
+      }
+    }
+  }
+
+  fun onLocationFix(fix: FastLocationFix, isFinal: Boolean) {
+    currentFix = fix
+    if (isFinal) isLocating = false
+    if (detectedAddress.isBlank()) {
+      detectedAddress = "GPS ready (${"%.5f".format(fix.lat)}, ${"%.5f".format(fix.lng)})..."
+    }
+    if (!isFinal) return
+
+    val s = session ?: return
+    viewModelScope.launch {
+      val addr = repo.reverseGeocode(fix.lat, fix.lng)
+      addressParts = addr
+      detectedAddress = addr.formatted
+      duplicateMatch = repo.checkNearbyDuplicate(fix.lat, fix.lng, s)
+      refreshMapMarkers()
+      if (duplicateMatch != null) {
+        toastMessage = "🚫 Already Surveyed (${duplicateMatch?.poleId} · ${duplicateMatch?.distanceMeters}m)"
+      }
+    }
+  }
+
+  fun startLocating() {
+    isLocating = true
+    duplicateMatch = null
+  }
+
+  fun onLocationError(err: String) {
+    isLocating = false
+    toastMessage = err
+  }
+
+  fun submitCurrentSurvey() {
+    val s = session ?: return
+    val fix = currentFix ?: return
+    val pole = selectedPoleType ?: return
+    if (duplicateMatch != null) {
+      toastMessage = "🚫 Already registered nearby — re-survey blocked"
       return
     }
     if (isSubmitting) return
 
     viewModelScope.launch {
       isSubmitting = true
+      val stepDelta = (stepSnapshot.totalSteps - lastSubmittedSteps).coerceAtLeast(0)
+      val item = OfflinePendingSurvey(
+        surveyId = "EP-${System.currentTimeMillis().toString(36).uppercase()}-${(100..999).random()}",
+        surveyorId = s.surveyorId,
+        surveyorName = s.name,
+        localPoleId = nextPoleSerial,
+        poleType = pole.key,
+        lat = fix.lat,
+        lng = fix.lng,
+        accuracy = "${"%.1f".format(fix.accuracyMeters)}",
+        street = addressParts.street,
+        area = addressParts.area,
+        village = addressParts.village,
+        pincode = addressParts.pincode,
+        district = addressParts.district,
+        formattedAddress = detectedAddress,
+        stepCount = stepSnapshot.totalSteps,
+        stepDelta = stepDelta,
+        isMockLocation = fix.isMock,
+        createdAt = nowIso()
+      )
+
       try {
-        if (!survey.noPoleId && survey.poleId.isBlank()) {
-          val nextPole = repo.fetchNextPoleCode()
-          survey = survey.copy(poleId = nextPole, poleNumberPresent = "yes")
-        }
-        if (survey.poleId.isNotBlank()) {
-          repo.bumpEcpoCounter(survey.poleId)
-        }
-
-        val now = nowIso()
-        val id = editingRecordId ?: generateSurveyId()
-        val existing = savedRecords.firstOrNull { it.id == id }
-        val baseRecord = SavedSurveyRecord(
-          id = id,
-          createdAt = existing?.createdAt ?: now,
-          updatedAt = now,
-          status = "submitted",
-          synced = false,
-          rowNumber = existing?.rowNumber,
-          folderUrl = existing?.folderUrl.orEmpty(),
-          sheetRowUrl = existing?.sheetRowUrl.orEmpty(),
-          qrData = existing?.qrData.orEmpty(),
-          state = survey
-        )
-        repo.saveLocalRecord(baseRecord)
-        editingRecordId = id
-
-        val res = withContext(Dispatchers.IO) { repo.submitSurveyToBackend(baseRecord) }
-        if (res.ok) {
-          val finalState = if (res.poleId.isNotBlank() && !baseRecord.state.noPoleId) {
-            baseRecord.state.copy(poleId = res.poleId)
-          } else baseRecord.state
-          val updatedPhotos = finalState.photos.mapValues { (slot, item) ->
-            val driveUrl = res.photoUrls[slot].orEmpty()
-            val fileId = res.photoFileIds[slot].orEmpty()
-            if (driveUrl.isNotBlank()) item.copy(driveUrl = driveUrl, driveFileId = fileId, uploaded = true) else item
+        val out = repo.submitSurvey(item)
+        if (!out.ok) {
+          if (out.duplicate) {
+            duplicateMatch = NearbyPoleMatch(out.poleId.ifBlank { "Registered" }, pole.key, 0.0, false)
+            toastMessage = "🚫 ${out.error.ifBlank { "Already surveyed nearby" }}"
+            return@launch
           }
-          val qrText = res.qrData.ifBlank {
-            buildFallbackQrData(id, finalState, res.rowNumber, res.sheetRowUrl)
-          }
-          val syncedRecord = baseRecord.copy(
-            synced = true,
-            rowNumber = res.rowNumber ?: baseRecord.rowNumber,
-            folderUrl = res.folderUrl.ifBlank { baseRecord.folderUrl },
-            sheetRowUrl = res.sheetRowUrl.ifBlank { baseRecord.sheetRowUrl },
-            qrData = qrText,
-            state = finalState.copy(photos = updatedPhotos)
-          )
-          repo.saveLocalRecord(syncedRecord)
-          savedRecords = repo.readRecords()
-          giftSummary = giftSummary.copy(
-            surveyor = survey.surveyor.ifBlank { "Surveyor" },
-            balance = res.giftBalance,
-            totalEarned = res.totalEarned,
-            totalRedeemed = res.totalRedeemed,
-            canOrder = res.canOrder
-          )
-          successState = SuccessBannerState(
-            recordId = id,
-            poleId = finalState.poleId,
-            synced = true,
-            rowNumber = res.rowNumber,
-            folderUrl = syncedRecord.folderUrl,
-            sheetRowUrl = syncedRecord.sheetRowUrl,
-            qrData = qrText,
-            giftAwarded = res.giftAwarded,
-            giftBalance = res.giftBalance,
-            canOrder = res.canOrder
-          )
-          refreshGift(silent = true)
-        } else {
-          savedRecords = repo.readRecords()
-          successState = SuccessBannerState(
-            recordId = id,
-            poleId = survey.poleId,
-            synced = false,
-            qrData = buildFallbackQrData(id, survey, null, ""),
-            errorNote = res.error.ifBlank { "Saved locally. Sync when online for Sheet Row QR." }
-          )
+          throw IllegalStateException(out.error.ifBlank { "Network error" })
         }
-      } catch (t: Throwable) {
-        savedRecords = repo.readRecords()
-        val id = editingRecordId ?: "LOCAL"
-        successState = SuccessBannerState(
-          recordId = id,
-          poleId = survey.poleId,
-          synced = false,
-          qrData = buildFallbackQrData(id, survey, null, ""),
-          errorNote = t.message ?: "Saved offline"
-        )
+        lastSubmittedSteps = stepSnapshot.totalSteps
+        if (out.nextPoleId.isNotBlank()) nextPoleSerial = out.nextPoleId
+        toastMessage = "✓ ${out.poleId} Saved! + ₹${"%.2f".format(out.giftAwarded)} Gift"
+        resetFormAfterSubmit()
+        refreshSurveyorDashboard(silent = true)
+        refreshMapMarkers()
+      } catch (_: Throwable) {
+        val updated = offlineQueue + item
+        repo.saveOfflineQueue(updated)
+        offlineQueue = updated
+        lastSubmittedSteps = stepSnapshot.totalSteps
+        toastMessage = "Saved Offline — Will auto-sync when online"
+        resetFormAfterSubmit()
       } finally {
         isSubmitting = false
       }
     }
   }
 
-  fun syncPending() {
-    if (isSyncing) return
-    val pending = savedRecords.filter { it.status == "submitted" && !it.synced }
-    if (pending.isEmpty()) {
-      toastMessage = "All submitted surveys are already synced"
-      return
-    }
+  private fun resetFormAfterSubmit() {
+    currentFix = null
+    selectedPoleType = null
+    duplicateMatch = null
+    detectedAddress = ""
+    addressParts = SurveyRepository.ReverseAddr()
+  }
+
+  fun syncOfflineQueue(silent: Boolean = false) {
+    val queue = repo.getOfflineQueue()
+    if (queue.isEmpty() || isSyncing) return
     viewModelScope.launch {
       isSyncing = true
-      var syncedCount = 0
-      var lastError = ""
-      try {
-        for (rec in pending) {
-          val res = withContext(Dispatchers.IO) { repo.submitSurveyToBackend(rec) }
-          if (res.ok) {
-            val updatedPhotos = rec.state.photos.mapValues { (slot, item) ->
-              val driveUrl = res.photoUrls[slot].orEmpty()
-              val fileId = res.photoFileIds[slot].orEmpty()
-              if (driveUrl.isNotBlank()) item.copy(driveUrl = driveUrl, driveFileId = fileId, uploaded = true) else item
-            }
-            val finalState = if (res.poleId.isNotBlank() && !rec.state.noPoleId) rec.state.copy(poleId = res.poleId) else rec.state
-            val qrText = res.qrData.ifBlank { buildFallbackQrData(rec.id, finalState, res.rowNumber, res.sheetRowUrl) }
-            repo.saveLocalRecord(
-              rec.copy(
-                synced = true,
-                rowNumber = res.rowNumber ?: rec.rowNumber,
-                folderUrl = res.folderUrl.ifBlank { rec.folderUrl },
-                sheetRowUrl = res.sheetRowUrl.ifBlank { rec.sheetRowUrl },
-                qrData = qrText,
-                state = finalState.copy(photos = updatedPhotos)
-              )
-            )
-            syncedCount += 1
-          } else {
-            lastError = res.error
+      val remaining = mutableListOf<OfflinePendingSurvey>()
+      var synced = 0
+      for (item in queue) {
+        try {
+          val out = repo.submitSurvey(item)
+          if (out.ok) {
+            synced++
+          } else if (!out.duplicate) {
+            remaining.add(item)
           }
+        } catch (_: Throwable) {
+          remaining.add(item)
         }
-        savedRecords = repo.readRecords()
-        refreshGift(silent = true)
-        toastMessage = if (syncedCount > 0) {
-          "Synced $syncedCount of ${pending.size} surveys"
-        } else {
-          lastError.ifBlank { "Sync failed" }
-        }
-      } finally {
-        isSyncing = false
+      }
+      repo.saveOfflineQueue(remaining)
+      offlineQueue = remaining
+      isSyncing = false
+      if (synced > 0) {
+        refreshNextPole()
+        refreshMapMarkers()
+        refreshSurveyorDashboard(silent = true)
+        if (!silent) toastMessage = "Synced $synced offline pole(s)!"
+      } else if (!silent && remaining.isNotEmpty()) {
+        toastMessage = "Still offline — ${remaining.size} pending"
       }
     }
   }
 
-  fun viewRecordQr(record: SavedSurveyRecord) {
-    val qr = record.qrData.ifBlank {
-      buildFallbackQrData(record.id, record.state, record.rowNumber, record.sheetRowUrl)
-    }
-    successState = SuccessBannerState(
-      recordId = record.id,
-      poleId = record.state.poleId,
-      synced = record.synced,
-      rowNumber = record.rowNumber,
-      folderUrl = record.folderUrl,
-      sheetRowUrl = record.sheetRowUrl,
-      qrData = qr
-    )
-    showSavedDialog = false
-  }
-
-  fun loadRecord(record: SavedSurveyRecord) {
-    survey = record.state
-    editingRecordId = record.id
-    successState = null
-    currentStep = 0
-    showSavedDialog = false
-    toastMessage = "Loaded ${record.id}"
-  }
-
-  fun newSurvey() {
-    val keepSurveyor = survey.surveyor
-    val nextLocal = repo.getNextLocalPoleCode()
-    survey = PoleSurveyState(
-      surveyor = keepSurveyor,
-      poleId = nextLocal,
-      poleNumberPresent = "yes"
-    )
-    editingRecordId = null
-    successState = null
-    nearbyCheckResult = null
-    quickSurveyBannerMsg = ""
-    currentStep = 0
-    refreshNextPoleIdSilently()
-  }
-
-  fun updateEndpoint(url: String) {
-    val trimmed = url.trim().ifBlank { SurveyCatalog.DEFAULT_ENDPOINT }
-    repo.setEndpointUrl(trimmed)
-    endpointUrl = trimmed
-    connectionStatus = "Endpoint saved"
-    refreshGift(silent = true)
-    refreshNextPoleIdSilently()
-  }
-
-  fun resetEndpoint() {
-    updateEndpoint(SurveyCatalog.DEFAULT_ENDPOINT)
-  }
-
-  fun testConnection() {
+  fun refreshNextPole() {
     viewModelScope.launch {
-      connectionStatus = "Testing..."
-      connectionStatus = withContext(Dispatchers.IO) { repo.pingBackend() }
+      runCatching { repo.fetchNextPoleCode() }.onSuccess { nextPoleSerial = it }
     }
   }
 
-  fun refreshGift(silent: Boolean = false) {
+  fun refreshMapMarkers() {
+    val s = session ?: return
     viewModelScope.launch {
-      if (!silent) isRefreshingGift = true
+      runCatching {
+        repo.fetchMapMarkers(s, currentFix?.lat, currentFix?.lng)
+      }.onSuccess { mapMarkers = it }
+    }
+  }
+
+  fun refreshSurveyorDashboard(silent: Boolean = false) {
+    val s = session ?: return
+    if (s.role != "SURVEYOR") return
+    viewModelScope.launch {
       try {
-        val summary = withContext(Dispatchers.IO) {
-          repo.fetchGiftSummary(survey.surveyor.ifBlank { "Surveyor" })
+        val data = repo.fetchSurveyorDashboard(s)
+        dashboardData = data
+        val seen = repo.getSeenNotifIds()
+        val unseen = data.notifications.filter { !it.isRead && !seen.contains(it.id) }
+        if (unseen.isNotEmpty()) {
+          unseen.firstOrNull()?.let { postSystemNotification(it.title, it.message) }
+          repo.markNotifIdsSeen(unseen.map { it.id })
         }
-        giftSummary = summary
-        if (!silent) toastMessage = "Gift wallet updated"
       } catch (t: Throwable) {
-        if (!silent) toastMessage = t.message ?: "Could not refresh Gift wallet"
-      } finally {
-        isRefreshingGift = false
+        if (!silent) toastMessage = "Offline — showing cached dashboard"
       }
     }
   }
 
-  fun placeGiftOrder(platform: String, amountText: String, orderLink: String, notes: String) {
-    val amount = amountText.toDoubleOrNull() ?: giftSummary.balance
-    if (orderLink.isBlank() || (!orderLink.startsWith("http://") && !orderLink.startsWith("https://"))) {
-      toastMessage = "Paste a valid Amazon / Flipkart order URL (https://...)"
+  fun markNotificationsRead() {
+    val s = session ?: return
+    viewModelScope.launch {
+      repo.markNotificationsRead(s.role, s.name)
+      dashboardData = dashboardData?.copy(unreadNotifications = 0)
+    }
+  }
+
+  fun submitGiftOrder(
+    platform: String,
+    productUrl: String,
+    productName: String,
+    priceText: String,
+    addr: DeliveryAddressBook,
+    onSuccess: () -> Unit
+  ) {
+    val s = session ?: return
+    val price = priceText.toDoubleOrNull() ?: 0.0
+    if (!productUrl.startsWith("http://") && !productUrl.startsWith("https://")) {
+      toastMessage = "Valid product URL (https://...) required"
       return
     }
-    if (amount < 100.0 || amount > giftSummary.balance) {
-      toastMessage = "Amount must be between ₹100.00 and ₹${"%.2f".format(giftSummary.balance)}"
+    if (price <= 0) {
+      toastMessage = "Enter valid price (> ₹0)"
+      return
+    }
+    if (addr.receiverMobile.length < 10 || addr.deliveryAddress.isBlank() || addr.deliveryPincode.length < 6) {
+      toastMessage = "Enter valid 10-digit mobile, address & 6-digit pincode"
       return
     }
     viewModelScope.launch {
-      isPlacingOrder = true
       try {
-        val updated = withContext(Dispatchers.IO) {
-          repo.placeGiftOrder(
-            surveyor = survey.surveyor.ifBlank { "Surveyor" },
-            platform = platform,
-            amount = amount,
-            orderLink = orderLink.trim(),
-            notes = notes.trim()
-          )
-        }
-        giftSummary = updated
-        toastMessage = "Order link saved to Google Sheet!"
+        repo.requestGiftOrder(s, platform, productUrl.trim(), productName.trim().ifBlank { "Gift Item" }, price, addr)
+        deliveryBook = addr
+        toastMessage = "✓ Gift Order Request sent to Admin!"
+        refreshSurveyorDashboard(silent = true)
+        onSuccess()
       } catch (t: Throwable) {
-        toastMessage = "Order save failed: ${t.message}"
-      } finally {
-        isPlacingOrder = false
+        toastMessage = t.message ?: "Order request failed"
       }
     }
   }
 
-  private fun buildFallbackQrData(id: String, s: PoleSurveyState, rowNum: Int?, rowUrl: String): String {
-    return listOf(
-      "NELTECH ELECTRIC POLE",
-      "Pole: ${s.poleId.ifBlank { id }}",
-      "Survey ID: $id",
-      "Sheet Row: #${rowNum ?: "Pending"}",
-      "Type: ${s.poleType.ifBlank { "-" }}",
-      "Condition: ${s.condition.ifBlank { "-" }}",
-      "Street: ${s.street.ifBlank { "-" }}",
-      "Area: ${s.area.ifBlank { "-" }}",
-      "Village: ${s.village.ifBlank { "-" }}",
-      "Pincode: ${s.pincode.ifBlank { "-" }}",
-      "District: ${s.district.ifBlank { "-" }}",
-      "GPS: ${if (s.lat.isNotBlank() && s.lng.isNotBlank()) "${s.lat},${s.lng}" else "-"}",
-      "Surveyor: ${s.surveyor.ifBlank { "Surveyor" }}",
-      "Sheet: ${rowUrl.ifBlank { SurveyCatalog.SPREADSHEET_URL }}"
-    ).joinToString("\n")
+  fun cancelGiftOrder(order: GiftOrderItem) {
+    val s = session ?: return
+    viewModelScope.launch {
+      try {
+        repo.cancelGiftOrder(s, order.giftRequestId)
+        toastMessage = "Order cancelled & balance released"
+        refreshSurveyorDashboard(silent = true)
+      } catch (t: Throwable) {
+        toastMessage = t.message ?: "Cancel failed"
+      }
+    }
+  }
+
+  fun refreshAdminOverview() {
+    val s = session ?: return
+    if (s.role != "ADMIN") return
+    viewModelScope.launch {
+      try {
+        adminData = repo.fetchAdminOverview(s.adminPin)
+      } catch (t: Throwable) {
+        toastMessage = t.message ?: "Admin refresh failed"
+      }
+    }
+  }
+
+  fun adminSaveSalary(surveyorId: String, name: String, monthly: String, paid: String, note: String, onDone: () -> Unit) {
+    val pin = session?.adminPin ?: return
+    viewModelScope.launch {
+      try {
+        repo.adminUpdateSalary(pin, surveyorId, name, monthly.toDoubleOrNull() ?: 0.0, paid.toDoubleOrNull() ?: 0.0, note)
+        toastMessage = "Salary updated & Surveyor notified!"
+        refreshAdminOverview()
+        onDone()
+      } catch (t: Throwable) { toastMessage = t.message ?: "Error" }
+    }
+  }
+
+  fun adminSaveOrder(
+    reqId: String, status: String, extId: String, paid: String, eta: String, trackUrl: String, otp: String, remarks: String, onDone: () -> Unit
+  ) {
+    val pin = session?.adminPin ?: return
+    viewModelScope.launch {
+      try {
+        repo.adminUpdateGiftOrder(pin, reqId, status, extId, paid, eta, trackUrl, otp, remarks)
+        toastMessage = "Order updated & Surveyor notified!"
+        refreshAdminOverview()
+        onDone()
+      } catch (t: Throwable) { toastMessage = t.message ?: "Error" }
+    }
+  }
+
+  fun adminSendNotice(target: String, title: String, msg: String, onDone: () -> Unit) {
+    val pin = session?.adminPin ?: return
+    viewModelScope.launch {
+      try {
+        repo.adminSendNotification(pin, target.ifBlank { "ALL" }, title.ifBlank { "NelTech Update" }, msg)
+        toastMessage = "Notification sent!"
+        onDone()
+      } catch (t: Throwable) { toastMessage = t.message ?: "Error" }
+    }
+  }
+
+  fun adminPollGmail() {
+    val pin = session?.adminPin ?: return
+    viewModelScope.launch {
+      try {
+        val count = repo.pollGmailTracking(pin)
+        toastMessage = "Gmail tracking scanned: $count order(s) updated"
+        refreshAdminOverview()
+      } catch (t: Throwable) { toastMessage = t.message ?: "Gmail scan failed" }
+    }
+  }
+
+  private fun postSystemNotification(title: String, message: String) {
+    val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    val channelId = "neltech_alerts"
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val ch = NotificationChannel(channelId, "NelTech Updates", NotificationManager.IMPORTANCE_HIGH)
+      nm.createNotificationChannel(ch)
+    }
+    val notif = NotificationCompat.Builder(appContext, channelId)
+      .setSmallIcon(android.R.drawable.ic_dialog_info)
+      .setContentTitle(title)
+      .setContentText(message)
+      .setAutoCancel(true)
+      .build()
+    runCatching { nm.notify((System.currentTimeMillis() % 100000).toInt(), notif) }
   }
 
   private fun nowIso(): String {
     val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
     fmt.timeZone = TimeZone.getTimeZone("UTC")
     return fmt.format(Date())
-  }
-
-  private fun generateSurveyId(): String {
-    val fmt = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
-    val rand = (1000..9999).random()
-    return "POLE-${fmt.format(Date())}-$rand"
   }
 }

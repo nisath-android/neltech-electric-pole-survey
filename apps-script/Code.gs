@@ -1,569 +1,1201 @@
 /**
- * NelTech • Electric Pole Survey — Google Apps Script Backend
+ * NelTech Electric Pole Survey — Unified Google Apps Script Backend
  *
- * Saves Electric Pole survey records to Google Sheets,
- * uploads captured photos to Google Drive ("Neltech Survey / Electric Pole"),
- * credits a random Gift (₹0.20 – ₹1.00) per survey submission,
- * and saves Amazon / Flipkart order links once ₹100+ is reached.
+ * Implements:
+ * - Fast Survey registration (`ecpo-N` serial, strict 10m cross-surveyor duplicate block, step sensors)
+ * - OpenStreetMap pole marker feed (privacy-safe for surveyors)
+ * - Surveyor Salary & Account management (`Surveyors` tab)
+ * - Gift Ledger (`Gift` tab) + Product Gift Order Requests (`Gift_Orders` tab) with Available/Reserved/Spent tracking
+ * - Bidirectional Admin <-> Surveyor Notifications (`Notifications` tab)
+ * - NelTech Smart Gift Tracking Engine (Gmail parser + Admin Android NotificationListenerService webhook)
+ *
+ * Privacy: Never expose Spreadsheet IDs, Drive links, or server URLs in surveyor-facing responses.
  */
 
 const CONFIG = {
   SPREADSHEET_ID: '189tQcG8aax78dRjsFhjVzHftUkYSn0N5wgCc4UVKMsU',
-  SHEET_NAME: 'Electric Pole Surveys',
-  GIFT_SHEET_NAME: 'Gift',
-  ROOT_SURVEY_FOLDER_ID: '1kvyeYnT4z9Up2Kn2lD1tsz9N7JKA651v',
-  ELECTRIC_POLE_FOLDER_ID: '1AWfOhrKwyJMZCYc37oWKRxPuX6o5PriK',
+  SURVEY_SHEET: 'Electric Pole Surveys',
+  SURVEYOR_SHEET: 'Surveyors',
+  GIFT_SHEET: 'Gift',
+  GIFT_ORDERS_SHEET: 'Gift_Orders',
+  NOTIF_SHEET: 'Notifications',
   SURVEY_TYPE: 'electric_pole',
+  DUPLICATE_RADIUS_METERS: 10,
   GIFT_MIN_PAISA: 20,
   GIFT_MAX_PAISA: 100,
-  ORDER_THRESHOLD_INR: 100
+  DEFAULT_ADMIN_PIN: '2026'
 };
 
-const HEADERS = [
-  'Survey ID',
-  'Status',
-  'Surveyor',
-  'Gift (INR)',
-  'Created At',
-  'Updated At',
-  'District',
-  'Local Body',
-  'Taluk',
-  'Ward',
-  'Street',
-  'Area',
-  'Village',
-  'Pincode',
-  'Landmark',
-  'Pole ID',
-  'No Pole ID Marked',
-  'Pole Number Present',
-  'Latitude',
-  'Longitude',
-  'GPS Accuracy (m)',
-  'Location Source',
-  'Map Link',
-  'Pole Type',
-  'Purpose',
-  'Estimated Height (m)',
-  'Installation Date',
-  'Current Condition',
-  'Street Light Present',
-  'Street Light Working',
-  'Visible Cracks',
-  'Visible Rust',
-  'Pole Leaning',
-  'Tree Branch Obstruction',
-  'Base Damage',
-  'Replacement Assessment',
-  'Last Inspection Date',
-  'Maintenance Status',
-  'Notes',
-  'Drive Photo Folder',
-  'Photo: Full Pole',
-  'Photo: Pole Number',
-  'Photo: Base Condition',
-  'Photo: Damage',
-  'QR Data',
-  'QR Code'
+// Keep core columns compatible with existing rows while adding sensor/surveyor telemetry cleanly
+const SURVEY_HEADERS = [
+  'Survey ID', 'Status', 'Surveyor', 'Gift (INR)', 'Created At', 'Updated At',
+  'District', 'Local Body', 'Taluk', 'Ward', 'Street', 'Area', 'Village', 'Pincode', 'Landmark',
+  'Pole ID', 'No Pole ID Marked', 'Pole Number Present',
+  'Latitude', 'Longitude', 'GPS Accuracy (m)', 'Location Source', 'Map Link',
+  'Pole Type', 'Purpose', 'Estimated Height (m)', 'Installation Date', 'Current Condition',
+  'Street Light Present', 'Street Light Working', 'Visible Cracks', 'Visible Rust',
+  'Pole Leaning', 'Tree Branch Obstruction', 'Base Damage', 'Replacement Assessment',
+  'Last Inspection Date', 'Maintenance Status', 'Notes',
+  'Drive Photo Folder', 'Photo: Full Pole', 'Photo: Pole Number', 'Photo: Base Condition', 'Photo: Damage',
+  'QR Data', 'QR Code',
+  'Surveyor ID', 'Step Count', 'Step Delta', 'Is Mock Location'
+];
+
+const SURVEYOR_HEADERS = [
+  'Surveyor ID', 'Name', 'Phone', 'PIN', 'Active',
+  'Monthly Salary (INR)', 'Paid Salary (INR)', 'Pending Salary (INR)',
+  'Salary Note', 'Last Paid At', 'Updated At'
 ];
 
 const GIFT_HEADERS = [
-  'Transaction ID',
-  'Timestamp',
-  'Surveyor',
-  'Reward Name',
-  'Entry Type',
-  'Survey ID',
-  'Platform',
-  'Amount (INR)',
-  'Balance (INR)',
-  'Order Link',
-  'Notes'
+  'Transaction ID', 'Timestamp', 'Surveyor ID', 'Surveyor',
+  'Entry Type', 'Survey ID', 'Gift Request ID', 'Amount (INR)', 'Notes'
 ];
 
-const PHOTO_KEYS = ['full', 'number', 'base', 'damage'];
+const GIFT_ORDER_HEADERS = [
+  'Gift Request ID', 'Surveyor ID', 'Surveyor Name', 'Platform',
+  'Product URL', 'Product Name', 'Requested Price (INR)', 'Delivery Fee (INR)',
+  'Reserved Amount (INR)', 'Actual Paid Amount (INR)',
+  'Receiver Name', 'Receiver Mobile', 'Delivery Address', 'Delivery Pincode',
+  'Order Status', 'External Order ID', 'Tracking URL', 'Expected Delivery',
+  'Delivery OTP', 'Status Source', 'Admin Remarks', 'Created At', 'Updated At'
+];
 
-const VALUE_LABELS = {
-  poleType: {
-    concrete: 'Concrete Pole (கான்கிரீட் கம்பம்)',
-    steel: 'Steel Pole (எஃகு கம்பம்)',
-    lattice: 'Lattice Pole (குறுக்கு கட்டமைப்புக் கம்பம்)',
-    wood: 'Wooden Pole (மரக்கம்பம்)',
-    other: 'Other (வேறு வகை)',
-    unknown: 'Unknown (தெரியவில்லை)'
-  },
-  purpose: {
-    distribution: 'Power Distribution (மின்விநியோகம்)',
-    street: 'Street Light (தெருவிளக்கு)',
-    transformer: 'Transformer Support',
-    telecom: 'Telecom / Internet',
-    unused: 'Unused (பயன்பாட்டில் இல்லை)',
-    unknown: 'Unknown (தெரியவில்லை)'
-  },
-  condition: {
-    good: 'Good Condition (நல்ல நிலை)',
-    crack: 'Cracked / Damaged (விரிசல் / சேதம்)',
-    tilted: 'Tilted Pole (சாய்ந்த கம்பம்)',
-    critical: 'Critical Condition (அவசர ஆய்வு தேவை)',
-    unknown: 'Unknown (தெரியவில்லை)',
-    na: 'N/A (பொருந்தாது)'
-  },
-  choice: {
-    yes: 'Yes (ஆம்)',
-    no: 'No (இல்லை)',
-    expert: 'Expert Review',
-    unknown: 'Unknown (தெரியவில்லை)',
-    na: 'N/A (பொருந்தாது)'
-  }
+const NOTIF_HEADERS = [
+  'Notification ID', 'Target Role', 'Target User', 'Title',
+  'Message', 'Event Type', 'Ref ID', 'Is Read', 'Created At'
+];
+
+const POLE_TYPE_MAP = {
+  concrete: 'Concrete Pole',
+  transformer: 'Transformer Pole',
+  wooden: 'Wooden Pole',
+  wood: 'Wooden Pole',
+  streetlight: 'Street Light Pole'
 };
 
 function doGet(e) {
-  const action = e && e.parameter && e.parameter.action;
-  if (action === 'ping') {
-    return jsonResponse_({ ok: true, surveyType: CONFIG.SURVEY_TYPE, sheetName: CONFIG.SHEET_NAME, giftSheet: CONFIG.GIFT_SHEET_NAME });
-  }
-  if (action === 'giftSummary') {
-    const surveyor = sanitizeText_(e.parameter.surveyor) || 'Surveyor';
-    return jsonResponse_(getGiftSummary(surveyor));
-  }
-  if (action === 'nextPoleNumber') {
-    const sheet = getOrCreateSurveySheet_();
-    const nextCode = peekNextPoleCode_(sheet);
-    return jsonResponse_({ ok: true, nextPoleId: nextCode.poleId, nextNumber: nextCode.number });
-  }
-  if (action === 'getSurveyDetails') {
-    const id = sanitizeText_(e.parameter.id);
-    const sheet = getOrCreateSurveySheet_();
-    const rowNum = findRowBySurveyId_(sheet, id);
-    if (rowNum <= 1) return jsonResponse_({ ok: false, error: 'Survey ID not found in sheet.' });
-    return jsonResponse_(buildQrDetailsFromSheetRow_(sheet, rowNum));
-  }
-  if (action === 'nearbyPoles') {
-    const lat = Number(e.parameter.lat);
-    const lng = Number(e.parameter.lng);
-    const radius = Math.max(1, Math.min(500, Number(e.parameter.radius || 10)));
-    const excludeId = sanitizeText_(e.parameter.excludeId);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-      return jsonResponse_({ ok: false, error: 'Valid lat & lng required for 10m nearby check.' });
-    }
-    const sheet = getOrCreateSurveySheet_();
-    return jsonResponse_(findNearbyPolesInSheet_(sheet, lat, lng, radius, excludeId));
-  }
+  try {
+    const p = (e && e.parameter) || {};
+    const action = sanitizeText_(p.action);
 
-  return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('NelTech • Electric Pole Survey')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    if (action === 'ping') {
+      return jsonResponse_({ ok: true, service: 'neltech-pole-survey', version: '2.0' });
+    }
+    if (action === 'nextPoleNumber') {
+      const sheet = getSurveySheet_();
+      const next = peekNextPoleCode_(sheet);
+      return jsonResponse_({ ok: true, nextPoleId: next.poleId, nextNumber: next.number });
+    }
+    if (action === 'nearbyPoles') {
+      const lat = Number(p.lat), lng = Number(p.lng);
+      const radius = Math.max(1, Math.min(500, Number(p.radius || CONFIG.DUPLICATE_RADIUS_METERS)));
+      if (!isValidCoord_(lat, lng)) return jsonResponse_({ ok: false, error: 'Valid lat & lng required.' });
+      const sheet = getSurveySheet_();
+      return jsonResponse_(findNearbyPolesPublic_(sheet, lat, lng, radius, sanitizeText_(p.surveyorId), sanitizeText_(p.surveyor)));
+    }
+    if (action === 'mapPoles') {
+      const sheet = getSurveySheet_();
+      return jsonResponse_(getMapMarkers_(sheet, sanitizeText_(p.surveyorId), sanitizeText_(p.surveyor), Number(p.lat), Number(p.lng)));
+    }
+    if (action === 'surveyorDashboard') {
+      return jsonResponse_(getSurveyorDashboard(sanitizeText_(p.surveyorId), sanitizeText_(p.surveyor)));
+    }
+    if (action === 'giftSummary') {
+      const dash = getSurveyorDashboard(sanitizeText_(p.surveyorId), sanitizeText_(p.surveyor));
+      return jsonResponse_(dash.giftSummary);
+    }
+    if (action === 'notifications') {
+      return jsonResponse_(getNotifications_(sanitizeText_(p.role) || 'SURVEYOR', sanitizeText_(p.user)));
+    }
+    if (action === 'adminOverview') {
+      assertAdminPin_(p.adminPin);
+      return jsonResponse_(getAdminOverview_());
+    }
+    if (action === 'adminGiftOrders') {
+      assertAdminPin_(p.adminPin);
+      return jsonResponse_(getAdminGiftOrders_());
+    }
+
+    return HtmlService.createHtmlOutputFromFile('Index')
+      .setTitle('NelTech Electric Pole Survey')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  } catch (err) {
+    return jsonResponse_({ ok: false, error: err && err.message ? err.message : String(err) });
+  }
 }
 
 function doPost(e) {
   try {
     const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     const payload = JSON.parse(raw);
-    if (payload.action === 'placeGiftOrder') {
-      return jsonResponse_(placeGiftOrder(payload));
+    const action = sanitizeText_(payload.action);
+
+    if (action === 'loginSurveyor') return jsonResponse_(loginSurveyor_(payload));
+    if (action === 'loginAdmin') return jsonResponse_(loginAdmin_(payload));
+    if (action === 'placeGiftOrder' || action === 'requestGiftOrder') return jsonResponse_(submitGiftOrderRequest_(payload));
+    if (action === 'cancelGiftOrder') return jsonResponse_(cancelGiftOrderRequest_(payload));
+    if (action === 'markNotificationsRead') return jsonResponse_(markNotificationsRead_(payload));
+    if (action === 'adminUpdateSalary') return jsonResponse_(adminUpdateSalary_(payload));
+    if (action === 'adminUpdateGiftOrder') return jsonResponse_(adminUpdateGiftOrder_(payload));
+    if (action === 'adminSendNotification') return jsonResponse_(adminSendNotification_(payload));
+    if (action === 'notificationEvent') return jsonResponse_(ingestNotificationEvent_(payload));
+    if (action === 'adminPollEmails') {
+      assertAdminPin_(payload.adminPin);
+      return jsonResponse_(pollGiftOrderEmails());
     }
-    if (payload.action === 'giftSummary') {
-      return jsonResponse_(getGiftSummary(payload.surveyor || 'Surveyor'));
-    }
+
     return jsonResponse_(saveSurvey(payload));
   } catch (err) {
-    return jsonResponse_({
-      ok: false,
-      error: err && err.message ? err.message : String(err)
-    });
+    return jsonResponse_({ ok: false, error: err && err.message ? err.message : String(err) });
   }
 }
 
-function setupSheet() {
-  const sheet = getOrCreateSurveySheet_();
-  const giftSheet = getOrCreateGiftSheet_();
-  getElectricPoleFolder_();
-  return { ok: true, sheetName: sheet.getName(), giftSheetName: giftSheet.getName(), spreadsheetId: CONFIG.SPREADSHEET_ID };
+/* ==================== SURVEYORS & LOGIN ==================== */
+
+function loginSurveyor_(payload) {
+  const name = sanitizeText_(payload.name);
+  const phone = sanitizeText_(payload.phone).replace(/\D+/g, '').slice(-10);
+  const pin = sanitizeText_(payload.pin);
+  if (!name) throw new Error('Surveyor name required');
+
+  const sheet = getSurveyorSheet_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const rows = readAllSurveyors_(sheet);
+    let match = rows.find(function(r) {
+      return (phone && r.phone === phone) || r.name.toLowerCase() === name.toLowerCase();
+    });
+    const nowIso = new Date().toISOString();
+    if (match) {
+      if (match.pin && pin && match.pin !== pin) {
+        throw new Error('Incorrect PIN for ' + match.name);
+      }
+      if (!match.active) throw new Error('Surveyor account is deactivated by Admin.');
+      if (phone && !match.phone) {
+        sheet.getRange(match.rowNum, 3).setValue(phone);
+        match.phone = phone;
+      }
+      sheet.getRange(match.rowNum, 11).setValue(nowIso);
+    } else {
+      const sid = 'SRV-' + (rows.length + 1).toString().padStart(3, '0');
+      const newRow = [sid, name, phone, pin || '1234', 'TRUE', 0, 0, 0, 'Not set yet', '', nowIso];
+      sheet.getRange(sheet.getLastRow() + 1, 1, 1, SURVEYOR_HEADERS.length).setValues([newRow]);
+      match = {
+        surveyorId: sid, name: name, phone: phone, active: true,
+        monthlySalary: 0, paidSalary: 0, pendingSalary: 0, salaryNote: 'Not set yet', lastPaidAt: ''
+      };
+    }
+    return {
+      ok: true,
+      role: 'SURVEYOR',
+      surveyorId: match.surveyorId,
+      name: match.name,
+      phone: match.phone
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
+
+function loginAdmin_(payload) {
+  assertAdminPin_(payload.adminPin);
+  return { ok: true, role: 'ADMIN', name: 'NelTech Admin' };
+}
+
+function getAdminPin_() {
+  return PropertiesService.getScriptProperties().getProperty('ADMIN_PIN') || CONFIG.DEFAULT_ADMIN_PIN;
+}
+
+function assertAdminPin_(pin) {
+  if (sanitizeText_(pin) !== getAdminPin_()) {
+    throw new Error('Invalid Admin PIN.');
+  }
+}
+
+/* ==================== SURVEY SUBMISSION & STRICT 10M DEDUP ==================== */
 
 function saveSurvey(payload) {
-  if (!payload || typeof payload !== 'object') {
-    throw new Error('Invalid survey payload.');
-  }
+  if (!payload || typeof payload !== 'object') throw new Error('Invalid payload');
   if (payload.surveyType && payload.surveyType !== CONFIG.SURVEY_TYPE) {
-    throw new Error('This endpoint only accepts Electric Pole Survey records.');
+    throw new Error('Only electric_pole surveys allowed');
   }
+
+  const answers = (payload.answers && typeof payload.answers === 'object') ? payload.answers : payload;
+  const lat = Number(answers.lat);
+  const lng = Number(answers.lng);
+  if (!isValidCoord_(lat, lng)) {
+    throw new Error('Valid GPS Latitude & Longitude required');
+  }
+
+  const rawPoleType = sanitizeText_(answers.poleType || payload.poleType).toLowerCase();
+  const normalizedType = POLE_TYPE_MAP[rawPoleType] ? rawPoleType : 'concrete';
+  const poleTypeLabel = POLE_TYPE_MAP[normalizedType];
 
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
-
   try {
-    const nowIso = new Date().toISOString();
+    const sheet = getSurveySheet_();
+    const surveyorName = sanitizeText_(payload.surveyor || answers.surveyor) || 'Surveyor';
+    const surveyorId = sanitizeText_(payload.surveyorId || answers.surveyorId) || ensureSurveyorRecord_(surveyorName);
     const id = sanitizeText_(payload.id) || ('EP-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyyMMdd-HHmmss') + '-' + Math.random().toString(36).slice(2, 5).toUpperCase());
-    const status = sanitizeText_(payload.status) || 'submitted';
-    const createdAt = sanitizeText_(payload.createdAt) || nowIso;
-    const updatedAt = sanitizeText_(payload.updatedAt) || nowIso;
-    const answers = payload.answers && typeof payload.answers === 'object' ? payload.answers : {};
-    const surveyor = sanitizeText_(payload.surveyor || answers.surveyor) || 'Surveyor';
 
-    const sheet = getOrCreateSurveySheet_();
+    // Idempotent check if same offline record already synced
     const existingRow = findRowBySurveyId_(sheet, id);
-
-    // Ensure automatic ecpo-1, ecpo-2, ecpo-3... pole naming if not explicitly skipped
-    if (!answers.noPoleId) {
-      const providedPole = sanitizeText_(answers.poleId);
-      if (!providedPole) {
-        answers.poleId = allocateNextPoleCode_(sheet).poleId;
-      } else {
-        recordHighestPoleNumber_(providedPole);
-      }
+    if (existingRow > 1) {
+      const existingPole = sanitizeText_(sheet.getRange(existingRow, 16).getValue());
+      const existingGift = Number(sheet.getRange(existingRow, 4).getValue() || 0);
+      const wallet = computeGiftWallet_(surveyorId, surveyorName);
+      return {
+        ok: true,
+        alreadySynced: true,
+        id: id,
+        poleId: existingPole,
+        poleType: poleTypeLabel,
+        giftAwarded: existingGift,
+        giftBalance: wallet.availableBalance,
+        wallet: wallet
+      };
     }
 
-    const driveResult = uploadSurveyPhotos_(id, answers);
+    // STRICT 10m duplicate check across ALL surveyors
+    const nearby = findNearbyPolesPublic_(sheet, lat, lng, CONFIG.DUPLICATE_RADIUS_METERS, surveyorId, surveyorName);
+    if (nearby.alreadySurveyedNearby) {
+      const first = nearby.matches[0];
+      return {
+        ok: false,
+        duplicate: true,
+        existingPoleId: first.poleId || 'Registered Pole',
+        distanceMeters: first.distanceMeters,
+        isOwn: first.isOwn,
+        error: 'Pole already registered ' + first.distanceMeters + 'm away (' + (first.poleId || 'Registered') + '). Re-survey blocked.'
+      };
+    }
 
-    // Credit random Gift (₹0.20 to ₹1.00) once per submitted survey ID
-    const giftResult = awardSurveyGiftIfEligible_(surveyor, id, status);
-    const existingGiftVal = existingRow > 1 ? Number(sheet.getRange(existingRow, 4).getValue() || 0) : 0;
-    const rowGiftAmount = giftResult.giftAwarded > 0 ? giftResult.giftAwarded : existingGiftVal;
+    const allocated = allocateNextPoleCode_(sheet);
+    const nowIso = new Date().toISOString();
+    const createdAt = sanitizeText_(payload.createdAt) || nowIso;
+    const accuracy = sanitizeText_(answers.accuracy);
+    const stepCount = sanitizeText_(answers.stepCount || payload.stepCount);
+    const stepDelta = sanitizeText_(answers.stepDelta || payload.stepDelta);
+    const isMock = (answers.isMockLocation === true || payload.isMockLocation === true) ? 'Yes' : 'No';
 
-    const rowNumber = existingRow > 1 ? existingRow : (sheet.getLastRow() + 1);
-    const sheetRowUrl = 'https://docs.google.com/spreadsheets/d/' + CONFIG.SPREADSHEET_ID + '/edit#gid=' + sheet.getSheetId() + '&range=A' + rowNumber;
-    const qrColLetter = columnToLetter_(HEADERS.length - 1);
+    const giftAwarded = creditSurveyGift_(surveyorId, surveyorName, id);
+    const row = new Array(SURVEY_HEADERS.length).fill('');
+    row[0] = id;
+    row[1] = 'submitted';
+    row[2] = surveyorName;
+    row[3] = giftAwarded;
+    row[4] = createdAt;
+    row[5] = nowIso;
+    row[6] = sanitizeText_(answers.district);
+    row[10] = sanitizeText_(answers.street);
+    row[11] = sanitizeText_(answers.area);
+    row[12] = sanitizeText_(answers.village);
+    row[13] = sanitizeText_(answers.pincode);
+    row[15] = allocated.poleId;
+    row[16] = 'No';
+    row[17] = 'Yes';
+    row[18] = lat.toFixed(6);
+    row[19] = lng.toFixed(6);
+    row[20] = accuracy;
+    row[21] = 'GPS';
+    row[22] = 'https://www.openstreetmap.org/?mlat=' + lat.toFixed(6) + '&mlon=' + lng.toFixed(6) + '#map=19/' + lat.toFixed(6) + '/' + lng.toFixed(6);
+    row[23] = poleTypeLabel;
+    row[46] = surveyorId;
+    row[47] = stepCount;
+    row[48] = stepDelta;
+    row[49] = isMock;
 
-    const row = buildSheetRow_({
-      id: id,
-      status: status,
-      surveyor: surveyor,
-      giftAmount: rowGiftAmount,
-      createdAt: createdAt,
-      updatedAt: updatedAt,
-      answers: answers,
-      folderUrl: driveResult.folderUrl,
-      photoUrls: driveResult.photoUrls,
-      sheetRowUrl: sheetRowUrl,
-      rowNumber: rowNumber,
-      qrFormula: '=IMAGE("https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" & ENCODEURL(' + qrColLetter + rowNumber + '))'
-    });
-
-    // Check whether another pole was already surveyed within 10m of these coordinates
-    const latNum = Number(answers.lat);
-    const lngNum = Number(answers.lng);
-    const nearbySummary = (answers.lat !== undefined && answers.lat !== '' && answers.lng !== undefined && answers.lng !== '' && Number.isFinite(latNum) && Number.isFinite(lngNum))
-      ? findNearbyPolesInSheet_(sheet, latNum, lngNum, 10, id)
-      : { totalSurveys: Math.max(0, sheet.getLastRow() - 1), nearbyCount: 0, alreadySurveyedNearby: false, matches: [] };
-
-    formatDataRow_(sheet, rowNumber);
-    sheet.getRange(rowNumber, 1, 1, HEADERS.length).setValues([row]);
+    const rowNum = sheet.getLastRow() + 1;
+    sheet.getRange(rowNum, 1).setNumberFormat('@');
+    sheet.getRange(rowNum, 4).setNumberFormat('0.00');
+    sheet.getRange(rowNum, 14).setNumberFormat('@');
+    sheet.getRange(rowNum, 16).setNumberFormat('@');
+    sheet.getRange(rowNum, 19, 1, 2).setNumberFormat('0.000000');
+    sheet.getRange(rowNum, 1, 1, SURVEY_HEADERS.length).setValues([row]);
     SpreadsheetApp.flush();
 
-    // Generate final QR payload directly from the saved Google Spreadsheet row
-    const qrBundle = buildQrDetailsFromSheetRow_(sheet, rowNumber);
+    const wallet = computeGiftWallet_(surveyorId, surveyorName);
+    const nextAfter = peekNextPoleCode_(sheet);
 
     return {
       ok: true,
       id: id,
-      poleId: sanitizeText_(answers.poleId),
-      status: status,
-      surveyor: surveyor,
-      rowNumber: rowNumber,
-      sheetRowUrl: sheetRowUrl,
-      qrData: qrBundle.qrData,
-      sheetDetails: qrBundle.sheetDetails,
-      totalSurveys: nearbySummary.totalSurveys + (existingRow > 1 ? 0 : 1),
-      nearbyCount: nearbySummary.nearbyCount,
-      alreadySurveyedNearby: nearbySummary.alreadySurveyedNearby,
-      nearbyMatches: nearbySummary.matches,
-      updatedAt: updatedAt,
-      folderUrl: driveResult.folderUrl,
-      photoUrls: driveResult.photoUrls,
-      photoFileIds: driveResult.photoFileIds,
-      giftName: 'Gift',
-      giftAwarded: giftResult.giftAwarded,
-      giftBalance: giftResult.balance,
-      totalEarned: giftResult.totalEarned,
-      totalRedeemed: giftResult.totalRedeemed,
-      canOrder: giftResult.balance >= CONFIG.ORDER_THRESHOLD_INR,
-      orderThreshold: CONFIG.ORDER_THRESHOLD_INR
+      poleId: allocated.poleId,
+      nextPoleId: nextAfter.poleId,
+      poleType: normalizedType,
+      poleTypeLabel: poleTypeLabel,
+      lat: lat.toFixed(6),
+      lng: lng.toFixed(6),
+      accuracy: accuracy,
+      address: [row[10], row[11], row[12], row[13], row[6]].filter(Boolean).join(', '),
+      giftAwarded: giftAwarded,
+      giftBalance: wallet.availableBalance,
+      wallet: wallet,
+      updatedAt: nowIso
     };
   } finally {
     lock.releaseLock();
   }
 }
 
-function getGiftSummary(surveyorName) {
-  const surveyor = sanitizeText_(surveyorName) || 'Surveyor';
-  const giftSheet = getOrCreateGiftSheet_();
-  const stats = computeSurveyorGiftStats_(giftSheet, surveyor);
+/* ==================== NEARBY POLES & MAP MARKERS ==================== */
+
+function findNearbyPolesPublic_(sheet, lat, lng, radiusMeters, callerSurveyorId, callerName) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return {
+      ok: true, lat: lat, lng: lng, radiusMeters: radiusMeters,
+      totalSurveys: 0, alreadySurveyedNearby: false, nearbyCount: 0, matches: []
+    };
+  }
+  const cols = Math.max(sheet.getLastColumn(), SURVEY_HEADERS.length);
+  const vals = sheet.getRange(2, 1, lastRow - 1, cols).getValues();
+  const matches = [];
+  let totalSurveys = 0;
+
+  for (let i = 0; i < vals.length; i++) {
+    const r = vals[i];
+    const rowId = sanitizeText_(r[0]);
+    if (!rowId) continue;
+    totalSurveys++;
+    const rLat = Number(r[18]), rLng = Number(r[19]);
+    if (!isValidCoord_(rLat, rLng)) continue;
+    const dist = haversineMeters_(lat, lng, rLat, rLng);
+    if (dist <= radiusMeters) {
+      const ownerName = sanitizeText_(r[2]);
+      const ownerId = sanitizeText_(r[46]);
+      const isOwn = (callerSurveyorId && ownerId && callerSurveyorId === ownerId) ||
+        (callerName && ownerName && callerName.toLowerCase() === ownerName.toLowerCase());
+      matches.push({
+        poleId: sanitizeText_(r[15]) || rowId,
+        poleType: normalizePoleTypeKey_(r[23]),
+        poleTypeLabel: sanitizeText_(r[23]),
+        distanceMeters: Math.round(dist * 10) / 10,
+        isOwn: isOwn,
+        lat: rLat.toFixed(6),
+        lng: rLng.toFixed(6),
+        address: [sanitizeText_(r[10]), sanitizeText_(r[11]), sanitizeText_(r[12]), sanitizeText_(r[13]), sanitizeText_(r[6])].filter(Boolean).join(', '),
+        updatedAt: sanitizeText_(r[5])
+      });
+    }
+  }
+  matches.sort(function(a, b) { return a.distanceMeters - b.distanceMeters; });
   return {
     ok: true,
-    surveyor: surveyor,
-    giftName: 'Gift',
-    totalEarned: stats.totalEarned,
-    totalRedeemed: stats.totalRedeemed,
-    balance: stats.balance,
-    canOrder: stats.balance >= CONFIG.ORDER_THRESHOLD_INR,
-    orderThreshold: CONFIG.ORDER_THRESHOLD_INR,
-    recent: stats.recent
+    lat: lat,
+    lng: lng,
+    radiusMeters: radiusMeters,
+    totalSurveys: totalSurveys,
+    alreadySurveyedNearby: matches.length > 0,
+    nearbyCount: matches.length,
+    matches: matches.slice(0, 15)
   };
 }
 
-function placeGiftOrder(payload) {
-  if (!payload || typeof payload !== 'object') {
-    throw new Error('Invalid order payload.');
+function getMapMarkers_(sheet, callerSurveyorId, callerName, centerLat, centerLng) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { ok: true, markers: [], totalSurveys: 0 };
+  const cols = Math.max(sheet.getLastColumn(), SURVEY_HEADERS.length);
+  const vals = sheet.getRange(2, 1, lastRow - 1, cols).getValues();
+  const list = [];
+  const hasCenter = isValidCoord_(centerLat, centerLng);
+
+  for (let i = 0; i < vals.length; i++) {
+    const r = vals[i];
+    const rowId = sanitizeText_(r[0]);
+    if (!rowId) continue;
+    const rLat = Number(r[18]), rLng = Number(r[19]);
+    if (!isValidCoord_(rLat, rLng)) continue;
+    const dist = hasCenter ? haversineMeters_(centerLat, centerLng, rLat, rLng) : 0;
+    const ownerName = sanitizeText_(r[2]);
+    const ownerId = sanitizeText_(r[46]);
+    const isOwn = (callerSurveyorId && ownerId && callerSurveyorId === ownerId) ||
+      (callerName && ownerName && callerName.toLowerCase() === ownerName.toLowerCase());
+    list.push({
+      poleId: sanitizeText_(r[15]) || rowId,
+      poleType: normalizePoleTypeKey_(r[23]),
+      lat: rLat,
+      lng: rLng,
+      isOwn: isOwn,
+      dist: dist
+    });
   }
-  const surveyor = sanitizeText_(payload.surveyor) || 'Surveyor';
-  const platform = sanitizeText_(payload.platform);
-  const orderLink = sanitizeText_(payload.orderLink);
-  const notes = sanitizeText_(payload.notes);
-
-  if (platform !== 'Amazon' && platform !== 'Flipkart') {
-    throw new Error('Platform must be Amazon or Flipkart.');
+  if (hasCenter) {
+    list.sort(function(a, b) { return a.dist - b.dist; });
+  } else {
+    list.reverse();
   }
-  if (!/^https?:\/\/.+/i.test(orderLink)) {
-    throw new Error('Please provide a valid Amazon/Flipkart order or product URL (https://...).');
-  }
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-
-  try {
-    const giftSheet = getOrCreateGiftSheet_();
-    const stats = computeSurveyorGiftStats_(giftSheet, surveyor);
-    const requestedAmount = Number(payload.amount || CONFIG.ORDER_THRESHOLD_INR);
-    const redeemAmount = roundInr_(Number.isFinite(requestedAmount) && requestedAmount >= CONFIG.ORDER_THRESHOLD_INR ? requestedAmount : CONFIG.ORDER_THRESHOLD_INR);
-
-    if (stats.balance < CONFIG.ORDER_THRESHOLD_INR) {
-      throw new Error('Minimum ₹' + CONFIG.ORDER_THRESHOLD_INR + ' Gift balance required. Current balance: ₹' + stats.balance.toFixed(2));
-    }
-    if (redeemAmount > stats.balance) {
-      throw new Error('Order amount ₹' + redeemAmount.toFixed(2) + ' exceeds Gift balance ₹' + stats.balance.toFixed(2));
-    }
-
-    const newBalance = roundInr_(stats.balance - redeemAmount);
-    const txId = 'GFT-ORD-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyyMMdd-HHmmss') + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
-    const nowIso = new Date().toISOString();
-
-    const rowNumber = giftSheet.getLastRow() + 1;
-    giftSheet.getRange(rowNumber, 8, 1, 2).setNumberFormat('0.00');
-    giftSheet.getRange(rowNumber, 1, 1, GIFT_HEADERS.length).setValues([[
-      txId,
-      nowIso,
-      surveyor,
-      'Gift',
-      'Order Redeemed',
-      '',
-      platform,
-      -redeemAmount,
-      newBalance,
-      orderLink,
-      notes || (platform + ' Gift order placed')
-    ]]);
-
-    const updatedStats = computeSurveyorGiftStats_(giftSheet, surveyor);
-    return {
-      ok: true,
-      transactionId: txId,
-      surveyor: surveyor,
-      platform: platform,
-      orderLink: orderLink,
-      redeemedAmount: redeemAmount,
-      balance: updatedStats.balance,
-      totalEarned: updatedStats.totalEarned,
-      totalRedeemed: updatedStats.totalRedeemed,
-      canOrder: updatedStats.balance >= CONFIG.ORDER_THRESHOLD_INR,
-      orderThreshold: CONFIG.ORDER_THRESHOLD_INR,
-      rowNumber: rowNumber,
-      recent: updatedStats.recent
-    };
-  } finally {
-    lock.releaseLock();
-  }
+  const markers = list.slice(0, 180).map(function(m) {
+    return { poleId: m.poleId, poleType: m.poleType, lat: m.lat, lng: m.lng, isOwn: m.isOwn };
+  });
+  return { ok: true, totalSurveys: vals.length, markers: markers };
 }
 
-function awardSurveyGiftIfEligible_(surveyor, surveyId, status) {
-  const giftSheet = getOrCreateGiftSheet_();
-  const stats = computeSurveyorGiftStats_(giftSheet, surveyor);
+/* ==================== SURVEYOR DASHBOARD, SALARY & HISTORY ==================== */
 
-  if (status !== 'submitted' || hasGiftForSurvey_(giftSheet, surveyId)) {
-    return {
-      giftAwarded: 0,
-      balance: stats.balance,
-      totalEarned: stats.totalEarned,
-      totalRedeemed: stats.totalRedeemed
-    };
+function getSurveyorDashboard(surveyorId, surveyorName) {
+  const cleanName = sanitizeText_(surveyorName) || 'Surveyor';
+  const srvSheet = getSurveyorSheet_();
+  const surveyors = readAllSurveyors_(srvSheet);
+  const srv = surveyors.find(function(s) {
+    return (surveyorId && s.surveyorId === surveyorId) || s.name.toLowerCase() === cleanName.toLowerCase();
+  }) || {
+    surveyorId: surveyorId || '',
+    name: cleanName,
+    phone: '',
+    monthlySalary: 0,
+    paidSalary: 0,
+    pendingSalary: 0,
+    salaryNote: 'Contact Admin for salary schedule',
+    lastPaidAt: ''
+  };
+
+  const surveySheet = getSurveySheet_();
+  const lastRow = surveySheet.getLastRow();
+  const todayStr = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd');
+  let totalPoles = 0;
+  let todayPoles = 0;
+  let todayGift = 0;
+  const history = [];
+
+  if (lastRow >= 2) {
+    const cols = Math.max(surveySheet.getLastColumn(), SURVEY_HEADERS.length);
+    const vals = surveySheet.getRange(2, 1, lastRow - 1, cols).getValues();
+    for (let i = vals.length - 1; i >= 0; i--) {
+      const r = vals[i];
+      const rName = sanitizeText_(r[2]);
+      const rId = sanitizeText_(r[46]);
+      const match = (srv.surveyorId && rId && srv.surveyorId === rId) || (rName.toLowerCase() === srv.name.toLowerCase());
+      if (!match) continue;
+      totalPoles++;
+      const createdAt = sanitizeText_(r[4]) || sanitizeText_(r[5]);
+      const istDate = createdAt ? Utilities.formatDate(new Date(createdAt), 'Asia/Kolkata', 'yyyy-MM-dd') : '';
+      const giftAmt = roundInr_(Number(r[3] || 0));
+      if (istDate === todayStr) {
+        todayPoles++;
+        todayGift = roundInr_(todayGift + giftAmt);
+      }
+      if (history.length < 60) {
+        history.push({
+          surveyId: sanitizeText_(r[0]),
+          poleId: sanitizeText_(r[15]),
+          poleType: normalizePoleTypeKey_(r[23]),
+          poleTypeLabel: sanitizeText_(r[23]),
+          address: [sanitizeText_(r[10]), sanitizeText_(r[11]), sanitizeText_(r[12]), sanitizeText_(r[13]), sanitizeText_(r[6])].filter(Boolean).join(', '),
+          lat: sanitizeText_(r[18]),
+          lng: sanitizeText_(r[19]),
+          accuracy: sanitizeText_(r[20]),
+          stepCount: sanitizeText_(r[47]),
+          giftInr: giftAmt,
+          createdAt: createdAt
+        });
+      }
+    }
   }
 
-  // Random 20 paisa to 100 paisa (₹0.20 to ₹1.00)
-  const paisa = Math.floor(Math.random() * (CONFIG.GIFT_MAX_PAISA - CONFIG.GIFT_MIN_PAISA + 1)) + CONFIG.GIFT_MIN_PAISA;
-  const giftAmount = roundInr_(paisa / 100);
-  const newBalance = roundInr_(stats.balance + giftAmount);
-  const txId = 'GFT-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyyMMdd-HHmmss') + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
-
-  const rowNumber = giftSheet.getLastRow() + 1;
-  giftSheet.getRange(rowNumber, 8, 1, 2).setNumberFormat('0.00');
-  giftSheet.getRange(rowNumber, 1, 1, GIFT_HEADERS.length).setValues([[
-    txId,
-    new Date().toISOString(),
-    surveyor,
-    'Gift',
-    'Survey Reward',
-    surveyId,
-    '',
-    giftAmount,
-    newBalance,
-    '',
-    'Random reward (₹0.20 - ₹1.00) for Electric Pole Survey'
-  ]]);
+  const wallet = computeGiftWallet_(srv.surveyorId, srv.name);
+  const orders = getSurveyorGiftOrders_(srv.surveyorId, srv.name);
+  const notifs = getNotifications_('SURVEYOR', srv.name);
 
   return {
-    giftAwarded: giftAmount,
-    balance: newBalance,
-    totalEarned: roundInr_(stats.totalEarned + giftAmount),
-    totalRedeemed: stats.totalRedeemed
+    ok: true,
+    surveyor: {
+      surveyorId: srv.surveyorId,
+      name: srv.name,
+      phone: srv.phone
+    },
+    stats: {
+      totalPoles: totalPoles,
+      todayPoles: todayPoles,
+      todayGift: todayGift
+    },
+    salary: {
+      monthlySalary: srv.monthlySalary,
+      paidSalary: srv.paidSalary,
+      pendingSalary: srv.pendingSalary,
+      salaryNote: srv.salaryNote,
+      lastPaidAt: srv.lastPaidAt
+    },
+    giftSummary: wallet,
+    orders: orders,
+    notifications: notifs.notifications,
+    unreadNotifications: notifs.unreadCount,
+    history: history
   };
 }
 
-function hasGiftForSurvey_(giftSheet, surveyId) {
+/* ==================== GIFT WALLET & ORDER ENGINE ==================== */
+
+function creditSurveyGift_(surveyorId, surveyorName, surveyId) {
+  const giftSheet = getGiftSheet_();
   const lastRow = giftSheet.getLastRow();
-  if (lastRow < 2) return false;
-  const rows = giftSheet.getRange(2, 5, lastRow - 1, 2).getValues();
-  for (let i = 0; i < rows.length; i++) {
-    if (String(rows[i][0]).trim() === 'Survey Reward' && String(rows[i][1]).trim() === surveyId) {
-      return true;
+  if (lastRow >= 2) {
+    const existing = giftSheet.getRange(2, 5, lastRow - 1, 2).getValues();
+    for (let i = 0; i < existing.length; i++) {
+      if (String(existing[i][0]).trim() === 'Reward' && String(existing[i][1]).trim() === surveyId) {
+        return 0;
+      }
     }
   }
-  return false;
+  const paisa = Math.floor(Math.random() * (CONFIG.GIFT_MAX_PAISA - CONFIG.GIFT_MIN_PAISA + 1)) + CONFIG.GIFT_MIN_PAISA;
+  const giftInr = roundInr_(paisa / 100);
+  const txId = 'GFT-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyyMMdd-HHmmss') + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
+  const rowNum = lastRow + 1;
+  giftSheet.getRange(rowNum, 8).setNumberFormat('0.00');
+  giftSheet.getRange(rowNum, 1, 1, GIFT_HEADERS.length).setValues([[
+    txId, new Date().toISOString(), surveyorId, surveyorName, 'Reward', surveyId, '', giftInr, 'Electric Pole Survey Reward'
+  ]]);
+  return giftInr;
 }
 
-function computeSurveyorGiftStats_(giftSheet, surveyor) {
+function computeGiftWallet_(surveyorId, surveyorName) {
+  const giftSheet = getGiftSheet_();
   const lastRow = giftSheet.getLastRow();
-  let totalEarned = 0;
-  let totalRedeemed = 0;
-  const entries = [];
-  const target = surveyor.toLowerCase();
+  let lifetimeEarned = 0, reservedAmount = 0, spentAmount = 0;
+  const targetName = sanitizeText_(surveyorName).toLowerCase();
+  const recent = [];
 
   if (lastRow >= 2) {
     const vals = giftSheet.getRange(2, 1, lastRow - 1, GIFT_HEADERS.length).getValues();
     for (let i = 0; i < vals.length; i++) {
       const r = vals[i];
-      const rowSurveyor = String(r[2] || 'Surveyor').trim().toLowerCase();
-      if (rowSurveyor !== target) continue;
+      const rSid = sanitizeText_(r[2]);
+      const rName = sanitizeText_(r[3]).toLowerCase();
+      const match = (surveyorId && rSid && surveyorId === rSid) || (targetName && rName === targetName);
+      if (!match) continue;
+      const type = sanitizeText_(r[4]);
       const amt = Number(r[7] || 0);
-      if (amt >= 0) totalEarned += amt;
-      else totalRedeemed += Math.abs(amt);
-      entries.push({
-        transactionId: String(r[0] || ''),
-        timestamp: String(r[1] || ''),
-        entryType: String(r[4] || ''),
-        surveyId: String(r[5] || ''),
-        platform: String(r[6] || ''),
+      if (type === 'Reward' || type === 'Survey Reward') lifetimeEarned += amt;
+      else if (type === 'Order Reserved') reservedAmount += Math.abs(amt);
+      else if (type === 'Order Released') reservedAmount -= Math.abs(amt);
+      else if (type === 'Order Spent' || type === 'Order Redeemed') spentAmount += Math.abs(amt);
+
+      recent.push({
+        txId: sanitizeText_(r[0]),
+        timestamp: sanitizeText_(r[1]),
+        entryType: type,
+        surveyId: sanitizeText_(r[5]),
+        giftRequestId: sanitizeText_(r[6]),
         amount: roundInr_(amt),
-        orderLink: String(r[9] || '')
+        notes: sanitizeText_(r[8])
       });
     }
   }
+  const earned = roundInr_(lifetimeEarned);
+  const reserved = roundInr_(Math.max(0, reservedAmount));
+  const spent = roundInr_(spentAmount);
+  const available = roundInr_(Math.max(0, earned - reserved - spent));
 
-  const earned = roundInr_(totalEarned);
-  const redeemed = roundInr_(totalRedeemed);
   return {
-    totalEarned: earned,
-    totalRedeemed: redeemed,
-    balance: roundInr_(Math.max(0, earned - redeemed)),
-    recent: entries.slice(-10).reverse()
+    ok: true,
+    surveyor: surveyorName,
+    lifetimeEarned: earned,
+    reservedAmount: reserved,
+    spentAmount: spent,
+    availableBalance: available,
+    balance: available,
+    recent: recent.slice(-12).reverse()
   };
 }
 
-function roundInr_(num) {
-  return Math.round(Number(num || 0) * 100) / 100;
-}
+function submitGiftOrderRequest_(payload) {
+  const surveyorName = sanitizeText_(payload.surveyor || payload.surveyorName) || 'Surveyor';
+  const surveyorId = sanitizeText_(payload.surveyorId) || ensureSurveyorRecord_(surveyorName);
+  const productUrl = sanitizeText_(payload.productUrl || payload.orderLink);
+  const productName = sanitizeText_(payload.productName) || 'Gift Product';
+  const platform = detectPlatform_(sanitizeText_(payload.platform), productUrl);
+  const price = roundInr_(Number(payload.requestedPrice || payload.amount || 0));
+  const deliveryFee = roundInr_(Number(payload.deliveryFee || 0));
+  const totalReserve = roundInr_(price + deliveryFee);
+  const receiverName = sanitizeText_(payload.receiverName) || surveyorName;
+  const receiverMobile = sanitizeText_(payload.receiverMobile).replace(/\D+/g, '').slice(-10);
+  const deliveryAddress = sanitizeText_(payload.deliveryAddress);
+  const deliveryPincode = sanitizeText_(payload.deliveryPincode).replace(/\D+/g, '').slice(0, 6);
 
-function getOrCreateSurveySheet_() {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
-  let sheet = ss.getSheetByName(CONFIG.SHEET_NAME);
+  if (!/^https?:\/\/.+/i.test(productUrl)) throw new Error('Valid Amazon / Flipkart / Meesho product link (https://...) required.');
+  if (totalReserve <= 0) throw new Error('Valid product price (> ₹0) required.');
+  if (receiverMobile.length < 10) throw new Error('10-digit Receiver Mobile Number required.');
+  if (!deliveryAddress || deliveryPincode.length < 6) throw new Error('Full Delivery Address & 6-digit Pincode required.');
 
-  if (!sheet) {
-    const sheets = ss.getSheets();
-    if (sheets.length === 1 && sheets[0].getLastRow() === 0 && sheets[0].getLastColumn() === 0) {
-      sheet = sheets[0];
-      sheet.setName(CONFIG.SHEET_NAME);
-    } else {
-      sheet = ss.insertSheet(CONFIG.SHEET_NAME);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const wallet = computeGiftWallet_(surveyorId, surveyorName);
+    if (totalReserve > wallet.availableBalance) {
+      throw new Error('Insufficient Gift Balance. Available: ₹' + wallet.availableBalance.toFixed(2));
     }
-  }
 
-  ensureHeaders_(sheet, HEADERS);
-  return sheet;
+    const reqId = 'REQ-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyMMdd-HHmm') + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
+    const nowIso = new Date().toISOString();
+
+    const giftSheet = getGiftSheet_();
+    const gRow = giftSheet.getLastRow() + 1;
+    giftSheet.getRange(gRow, 8).setNumberFormat('0.00');
+    giftSheet.getRange(gRow, 1, 1, GIFT_HEADERS.length).setValues([[
+      'TX-' + reqId, nowIso, surveyorId, surveyorName, 'Order Reserved', '', reqId, -totalReserve, platform + ' • ' + productName
+    ]]);
+
+    const orderSheet = getGiftOrdersSheet_();
+    const oRow = orderSheet.getLastRow() + 1;
+    orderSheet.getRange(oRow, 7, 1, 4).setNumberFormat('0.00');
+    orderSheet.getRange(oRow, 14).setNumberFormat('@');
+    orderSheet.getRange(oRow, 12).setNumberFormat('@');
+    orderSheet.getRange(oRow, 1, 1, GIFT_ORDER_HEADERS.length).setValues([[
+      reqId, surveyorId, surveyorName, platform, productUrl, productName,
+      price, deliveryFee, totalReserve, 0,
+      receiverName, receiverMobile, deliveryAddress, deliveryPincode,
+      'REQUEST_RECEIVED', '', '', '', '', 'SURVEYOR', '', nowIso, nowIso
+    ]]);
+
+    createNotification_('ADMIN', 'ADMIN', 'New Gift Order Request',
+      surveyorName + ' requested ' + platform + ' gift (' + productName + ', ₹' + totalReserve.toFixed(2) + ')',
+      'GIFT_REQUEST', reqId);
+
+    const updatedWallet = computeGiftWallet_(surveyorId, surveyorName);
+    return {
+      ok: true,
+      giftRequestId: reqId,
+      wallet: updatedWallet,
+      orders: getSurveyorGiftOrders_(surveyorId, surveyorName)
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
-function getOrCreateGiftSheet_() {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
-  let sheet = ss.getSheetByName(CONFIG.GIFT_SHEET_NAME);
-  if (!sheet) {
-    sheet = ss.insertSheet(CONFIG.GIFT_SHEET_NAME);
+function cancelGiftOrderRequest_(payload) {
+  const reqId = sanitizeText_(payload.giftRequestId);
+  const surveyorName = sanitizeText_(payload.surveyor || payload.surveyorName);
+  const surveyorId = sanitizeText_(payload.surveyorId);
+  if (!reqId) throw new Error('Gift Request ID required');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const orderSheet = getGiftOrdersSheet_();
+    const rowNum = findGiftOrderRow_(orderSheet, reqId);
+    if (rowNum < 2) throw new Error('Gift order not found');
+    const row = orderSheet.getRange(rowNum, 1, 1, GIFT_ORDER_HEADERS.length).getValues()[0];
+    const status = sanitizeText_(row[14]);
+    if (status !== 'REQUEST_RECEIVED' && status !== 'APPROVED') {
+      throw new Error('Cannot cancel after Admin placed external order (' + status + ')');
+    }
+    const reserved = Number(row[8] || 0);
+    const nowIso = new Date().toISOString();
+    orderSheet.getRange(rowNum, 15).setValue('CANCELLED');
+    orderSheet.getRange(rowNum, 20).setValue('SURVEYOR');
+    orderSheet.getRange(rowNum, 23).setValue(nowIso);
+
+    if (reserved > 0) {
+      const giftSheet = getGiftSheet_();
+      const gRow = giftSheet.getLastRow() + 1;
+      giftSheet.getRange(gRow, 8).setNumberFormat('0.00');
+      giftSheet.getRange(gRow, 1, 1, GIFT_HEADERS.length).setValues([[
+        'REL-' + reqId, nowIso, sanitizeText_(row[1]), sanitizeText_(row[2]),
+        'Order Released', '', reqId, reserved, 'Cancelled by surveyor'
+      ]]);
+    }
+    return {
+      ok: true,
+      wallet: computeGiftWallet_(surveyorId || sanitizeText_(row[1]), surveyorName || sanitizeText_(row[2])),
+      orders: getSurveyorGiftOrders_(surveyorId || sanitizeText_(row[1]), surveyorName || sanitizeText_(row[2]))
+    };
+  } finally {
+    lock.releaseLock();
   }
-  ensureHeaders_(sheet, GIFT_HEADERS);
-  return sheet;
 }
 
-function ensureHeaders_(sheet, headerList) {
+function getSurveyorGiftOrders_(surveyorId, surveyorName) {
+  const sheet = getGiftOrdersSheet_();
   const lastRow = sheet.getLastRow();
-  if (lastRow === 0) {
-    const headerRange = sheet.getRange(1, 1, 1, headerList.length);
-    headerRange.setValues([headerList]);
-    headerRange
-      .setBackground('#155d47')
-      .setFontColor('#ffffff')
-      .setFontWeight('bold')
-      .setVerticalAlignment('middle')
-      .setWrap(true);
-    sheet.setFrozenRows(1);
-    sheet.setRowHeight(1, 34);
-    for (let c = 1; c <= headerList.length; c++) {
-      sheet.setColumnWidth(c, 160);
+  if (lastRow < 2) return [];
+  const vals = sheet.getRange(2, 1, lastRow - 1, GIFT_ORDER_HEADERS.length).getValues();
+  const target = sanitizeText_(surveyorName).toLowerCase();
+  const out = [];
+  for (let i = vals.length - 1; i >= 0; i--) {
+    const r = vals[i];
+    const match = (surveyorId && sanitizeText_(r[1]) === surveyorId) || (target && sanitizeText_(r[2]).toLowerCase() === target);
+    if (!match) continue;
+    out.push(mapGiftOrderRow_(r, false));
+  }
+  return out;
+}
+
+function mapGiftOrderRow_(r, isAdmin) {
+  const status = sanitizeText_(r[14]);
+  const otpRaw = sanitizeText_(r[18]);
+  const otpAllowed = status !== 'DELIVERED' && status !== 'CANCELLED' && status !== 'REJECTED' && otpRaw !== '';
+  return {
+    giftRequestId: sanitizeText_(r[0]),
+    surveyorId: sanitizeText_(r[1]),
+    surveyorName: sanitizeText_(r[2]),
+    platform: sanitizeText_(r[3]),
+    productUrl: sanitizeText_(r[4]),
+    productName: sanitizeText_(r[5]),
+    requestedPrice: roundInr_(Number(r[6] || 0)),
+    deliveryFee: roundInr_(Number(r[7] || 0)),
+    reservedAmount: roundInr_(Number(r[8] || 0)),
+    actualPaidAmount: roundInr_(Number(r[9] || 0)),
+    receiverName: sanitizeText_(r[10]),
+    receiverMobile: sanitizeText_(r[11]),
+    deliveryAddress: sanitizeText_(r[12]),
+    deliveryPincode: sanitizeText_(r[13]),
+    orderStatus: status,
+    externalOrderId: sanitizeText_(r[15]),
+    trackingUrl: sanitizeText_(r[16]),
+    expectedDelivery: sanitizeText_(r[17]),
+    deliveryOtpAvailable: otpAllowed,
+    deliveryOtp: (isAdmin || otpAllowed) ? otpRaw : '',
+    statusSource: sanitizeText_(r[19]),
+    adminRemarks: sanitizeText_(r[20]),
+    createdAt: sanitizeText_(r[21]),
+    updatedAt: sanitizeText_(r[22])
+  };
+}
+
+/* ==================== ADMIN OPERATIONS & NOTIFICATIONS ==================== */
+
+function getAdminOverview_() {
+  const srvSheet = getSurveyorSheet_();
+  const surveyors = readAllSurveyors_(srvSheet);
+  const surveySheet = getSurveySheet_();
+  const lastRow = surveySheet.getLastRow();
+  const todayStr = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd');
+  let totalPoles = 0, todayPoles = 0;
+  const countsBySrv = {};
+  const recentPoles = [];
+
+  if (lastRow >= 2) {
+    const cols = Math.max(surveySheet.getLastColumn(), SURVEY_HEADERS.length);
+    const vals = surveySheet.getRange(2, 1, lastRow - 1, cols).getValues();
+    for (let i = vals.length - 1; i >= 0; i--) {
+      const r = vals[i];
+      const id = sanitizeText_(r[0]);
+      if (!id) continue;
+      totalPoles++;
+      const sName = sanitizeText_(r[2]) || 'Surveyor';
+      countsBySrv[sName.toLowerCase()] = (countsBySrv[sName.toLowerCase()] || 0) + 1;
+      const dt = sanitizeText_(r[4]) || sanitizeText_(r[5]);
+      if (dt && Utilities.formatDate(new Date(dt), 'Asia/Kolkata', 'yyyy-MM-dd') === todayStr) todayPoles++;
+      if (recentPoles.length < 40) {
+        recentPoles.push({
+          surveyId: id,
+          poleId: sanitizeText_(r[15]),
+          surveyor: sName,
+          poleType: normalizePoleTypeKey_(r[23]),
+          address: [sanitizeText_(r[10]), sanitizeText_(r[11]), sanitizeText_(r[12]), sanitizeText_(r[6])].filter(Boolean).join(', '),
+          lat: sanitizeText_(r[18]),
+          lng: sanitizeText_(r[19]),
+          accuracy: sanitizeText_(r[20]),
+          stepCount: sanitizeText_(r[47]),
+          createdAt: dt
+        });
+      }
     }
   }
+
+  let totalPendingSalary = 0;
+  const surveyorList = surveyors.map(function(s) {
+    totalPendingSalary += s.pendingSalary;
+    const wallet = computeGiftWallet_(s.surveyorId, s.name);
+    return {
+      surveyorId: s.surveyorId,
+      name: s.name,
+      phone: s.phone,
+      active: s.active,
+      monthlySalary: s.monthlySalary,
+      paidSalary: s.paidSalary,
+      pendingSalary: s.pendingSalary,
+      salaryNote: s.salaryNote,
+      lastPaidAt: s.lastPaidAt,
+      poleCount: countsBySrv[s.name.toLowerCase()] || 0,
+      giftBalance: wallet.availableBalance
+    };
+  });
+
+  const orders = getAdminGiftOrders_().orders;
+  const notifs = getNotifications_('ADMIN', 'ADMIN');
+
+  return {
+    ok: true,
+    totals: {
+      totalPoles: totalPoles,
+      todayPoles: todayPoles,
+      totalSurveyors: surveyorList.length,
+      pendingSalaryTotal: roundInr_(totalPendingSalary),
+      pendingGiftOrders: orders.filter(function(o) { return o.orderStatus === 'REQUEST_RECEIVED' || o.orderStatus === 'APPROVED'; }).length
+    },
+    surveyors: surveyorList,
+    recentPoles: recentPoles,
+    orders: orders,
+    notifications: notifs.notifications
+  };
 }
 
-function formatDataRow_(sheet, rowNumber) {
-  const range = sheet.getRange(rowNumber, 1, 1, HEADERS.length);
-  range.setVerticalAlignment('top');
-  sheet.getRange(rowNumber, 1).setNumberFormat('@');
-  sheet.getRange(rowNumber, 4).setNumberFormat('0.00');
-  sheet.getRange(rowNumber, 10).setNumberFormat('@');
-  sheet.getRange(rowNumber, 14).setNumberFormat('@');
-  sheet.getRange(rowNumber, 16).setNumberFormat('@');
-  sheet.getRange(rowNumber, 19, 1, 2).setNumberFormat('0.000000');
-}
-
-function getNextPoleNumber() {
-  const sheet = getOrCreateSurveySheet_();
-  return peekNextPoleCode_(sheet);
-}
-
-function getNearbyPoles(lat, lng, radius, excludeId) {
-  const latNum = Number(lat);
-  const lngNum = Number(lng);
-  const radNum = Math.max(1, Math.min(500, Number(radius || 10)));
-  if (!Number.isFinite(latNum) || !Number.isFinite(lngNum) || Math.abs(latNum) > 90 || Math.abs(lngNum) > 180) {
-    return { ok: false, error: 'Valid lat & lng required for 10m nearby check.' };
+function getAdminGiftOrders_() {
+  const sheet = getGiftOrdersSheet_();
+  const lastRow = sheet.getLastRow();
+  const orders = [];
+  if (lastRow >= 2) {
+    const vals = sheet.getRange(2, 1, lastRow - 1, GIFT_ORDER_HEADERS.length).getValues();
+    for (let i = vals.length - 1; i >= 0; i--) {
+      orders.push(mapGiftOrderRow_(vals[i], true));
+    }
   }
-  const sheet = getOrCreateSurveySheet_();
-  return findNearbyPolesInSheet_(sheet, latNum, lngNum, radNum, sanitizeText_(excludeId));
+  return { ok: true, orders: orders };
+}
+
+function adminUpdateSalary_(payload) {
+  assertAdminPin_(payload.adminPin);
+  const surveyorId = sanitizeText_(payload.surveyorId);
+  const surveyorName = sanitizeText_(payload.surveyorName);
+  const monthly = roundInr_(Number(payload.monthlySalary || 0));
+  const paid = roundInr_(Number(payload.paidSalary || 0));
+  const pending = payload.pendingSalary !== undefined && payload.pendingSalary !== ''
+    ? roundInr_(Number(payload.pendingSalary))
+    : roundInr_(Math.max(0, monthly - paid));
+  const note = sanitizeText_(payload.salaryNote);
+
+  const sheet = getSurveyorSheet_();
+  const rows = readAllSurveyors_(sheet);
+  const match = rows.find(function(r) {
+    return (surveyorId && r.surveyorId === surveyorId) || (surveyorName && r.name.toLowerCase() === surveyorName.toLowerCase());
+  });
+  if (!match) throw new Error('Surveyor not found');
+
+  const nowIso = new Date().toISOString();
+  sheet.getRange(match.rowNum, 6, 1, 6).setValues([[
+    monthly, paid, pending, note || match.salaryNote, paid > match.paidSalary ? nowIso : match.lastPaidAt, nowIso
+  ]]);
+
+  createNotification_('SURVEYOR', match.name, 'Salary Updated',
+    'Monthly: ₹' + monthly.toFixed(0) + ' | Paid: ₹' + paid.toFixed(0) + ' | Pending: ₹' + pending.toFixed(0) + (note ? ' (' + note + ')' : ''),
+    'SALARY_UPDATE', match.surveyorId);
+
+  return getAdminOverview_();
+}
+
+function adminUpdateGiftOrder_(payload) {
+  assertAdminPin_(payload.adminPin);
+  const reqId = sanitizeText_(payload.giftRequestId);
+  const newStatus = sanitizeText_(payload.orderStatus).toUpperCase();
+  const validStatuses = ['APPROVED', 'REJECTED', 'ORDER_PLACED', 'SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'];
+  if (validStatuses.indexOf(newStatus) === -1) throw new Error('Invalid status: ' + newStatus);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const orderSheet = getGiftOrdersSheet_();
+    const rowNum = findGiftOrderRow_(orderSheet, reqId);
+    if (rowNum < 2) throw new Error('Gift order not found');
+
+    const row = orderSheet.getRange(rowNum, 1, 1, GIFT_ORDER_HEADERS.length).getValues()[0];
+    const prevStatus = sanitizeText_(row[14]);
+    const srvId = sanitizeText_(row[1]);
+    const srvName = sanitizeText_(row[2]);
+    const productName = sanitizeText_(row[5]);
+    const reserved = Number(row[8] || 0);
+    const actualPaid = payload.actualPaidAmount !== undefined && payload.actualPaidAmount !== ''
+      ? roundInr_(Number(payload.actualPaidAmount))
+      : roundInr_(Number(row[9] || reserved));
+    const extOrderId = sanitizeText_(payload.externalOrderId) || sanitizeText_(row[15]);
+    const trackingUrl = sanitizeText_(payload.trackingUrl) || sanitizeText_(row[16]);
+    const expectedDelivery = sanitizeText_(payload.expectedDelivery) || sanitizeText_(row[17]);
+    const deliveryOtp = newStatus === 'DELIVERED' ? '' : (sanitizeText_(payload.deliveryOtp) || sanitizeText_(row[18]));
+    const remarks = sanitizeText_(payload.adminRemarks) || sanitizeText_(row[20]);
+    const nowIso = new Date().toISOString();
+
+    const giftSheet = getGiftSheet_();
+    // Handle Reserved -> Released or Reserved -> Spent transitions once
+    if ((newStatus === 'REJECTED' || newStatus === 'CANCELLED') && (prevStatus === 'REQUEST_RECEIVED' || prevStatus === 'APPROVED')) {
+      const gRow = giftSheet.getLastRow() + 1;
+      giftSheet.getRange(gRow, 8).setNumberFormat('0.00');
+      giftSheet.getRange(gRow, 1, 1, GIFT_HEADERS.length).setValues([[
+        'REL-' + reqId, nowIso, srvId, srvName, 'Order Released', '', reqId, reserved, 'Admin ' + newStatus + ': ' + remarks
+      ]]);
+    } else if ((newStatus === 'ORDER_PLACED' || newStatus === 'SHIPPED' || newStatus === 'OUT_FOR_DELIVERY' || newStatus === 'DELIVERED')
+      && (prevStatus === 'REQUEST_RECEIVED' || prevStatus === 'APPROVED')) {
+      const gRow1 = giftSheet.getLastRow() + 1;
+      giftSheet.getRange(gRow1, 8, 2, 1).setNumberFormat('0.00');
+      giftSheet.getRange(gRow1, 1, 2, GIFT_HEADERS.length).setValues([
+        ['REL-' + reqId, nowIso, srvId, srvName, 'Order Released', '', reqId, reserved, 'Converted to final order'],
+        ['SPN-' + reqId, nowIso, srvId, srvName, 'Order Spent', '', reqId, -actualPaid, 'Order ' + extOrderId]
+      ]);
+    }
+
+    orderSheet.getRange(rowNum, 10).setValue(actualPaid);
+    orderSheet.getRange(rowNum, 15, 1, 9).setValues([[
+      newStatus, extOrderId, trackingUrl, expectedDelivery, deliveryOtp,
+      sanitizeText_(payload.statusSource) || 'ADMIN', remarks, row[21] || nowIso, nowIso
+    ]]);
+
+    createNotification_('SURVEYOR', srvName, 'Gift Update: ' + newStatus.replace(/_/g, ' '),
+      productName + (extOrderId ? ' (Order #' + extOrderId + ')' : '') + (expectedDelivery ? ' · Expected: ' + expectedDelivery : '') + (deliveryOtp ? ' · Delivery OTP ready in app' : ''),
+      'GIFT_STATUS', reqId);
+
+    return getAdminGiftOrders_();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function adminSendNotification_(payload) {
+  assertAdminPin_(payload.adminPin);
+  const targetUser = sanitizeText_(payload.targetUser) || 'ALL';
+  const title = sanitizeText_(payload.title) || 'NelTech Admin Notice';
+  const message = sanitizeText_(payload.message);
+  if (!message) throw new Error('Notification message required');
+  createNotification_('SURVEYOR', targetUser, title, message, 'ADMIN_NOTICE', '');
+  return { ok: true };
+}
+
+function createNotification_(targetRole, targetUser, title, message, eventType, refId) {
+  const sheet = getNotifSheet_();
+  const id = 'NTF-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyMMdd-HHmmss') + '-' + Math.random().toString(36).slice(2, 4).toUpperCase();
+  sheet.getRange(sheet.getLastRow() + 1, 1, 1, NOTIF_HEADERS.length).setValues([[
+    id, targetRole, targetUser, title, message, eventType || 'INFO', refId || '', 'FALSE', new Date().toISOString()
+  ]]);
+}
+
+function getNotifications_(role, user) {
+  const sheet = getNotifSheet_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { ok: true, unreadCount: 0, notifications: [] };
+  const vals = sheet.getRange(2, 1, lastRow - 1, NOTIF_HEADERS.length).getValues();
+  const uLow = sanitizeText_(user).toLowerCase();
+  const out = [];
+  let unread = 0;
+
+  for (let i = vals.length - 1; i >= 0; i--) {
+    const r = vals[i];
+    if (sanitizeText_(r[1]) !== role) continue;
+    const tUser = sanitizeText_(r[2]).toLowerCase();
+    if (role === 'SURVEYOR' && tUser !== 'all' && uLow && tUser !== uLow) continue;
+    const isRead = String(r[7]).toUpperCase() === 'TRUE';
+    if (!isRead) unread++;
+    if (out.length < 30) {
+      out.push({
+        id: sanitizeText_(r[0]),
+        title: sanitizeText_(r[3]),
+        message: sanitizeText_(r[4]),
+        eventType: sanitizeText_(r[5]),
+        refId: sanitizeText_(r[6]),
+        isRead: isRead,
+        createdAt: sanitizeText_(r[8])
+      });
+    }
+  }
+  return { ok: true, unreadCount: unread, notifications: out };
+}
+
+function markNotificationsRead_(payload) {
+  const role = sanitizeText_(payload.role) || 'SURVEYOR';
+  const user = sanitizeText_(payload.user).toLowerCase();
+  const sheet = getNotifSheet_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { ok: true };
+  const vals = sheet.getRange(2, 1, lastRow - 1, NOTIF_HEADERS.length).getValues();
+  for (let i = 0; i < vals.length; i++) {
+    if (sanitizeText_(vals[i][1]) !== role) continue;
+    const tUser = sanitizeText_(vals[i][2]).toLowerCase();
+    if (role === 'SURVEYOR' && tUser !== 'all' && user && tUser !== user) continue;
+    if (String(vals[i][7]).toUpperCase() !== 'TRUE') {
+      sheet.getRange(i + 2, 8).setValue('TRUE');
+    }
+  }
+  return { ok: true };
+}
+
+/* ==================== SMART GIFT TRACKING ENGINE ==================== */
+
+function ingestNotificationEvent_(payload) {
+  assertAdminPin_(payload.adminPin);
+  const pkg = sanitizeText_(payload.packageName).toLowerCase();
+  const title = sanitizeText_(payload.title);
+  const text = sanitizeText_(payload.text);
+  const combined = (title + ' ' + text).trim();
+  if (!combined) return { ok: true, matched: false };
+
+  let platform = '';
+  if (pkg.indexOf('amazon') !== -1 || /amazon/i.test(combined)) platform = 'Amazon';
+  else if (pkg.indexOf('flipkart') !== -1 || /flipkart/i.test(combined)) platform = 'Flipkart';
+  else if (pkg.indexOf('meesho') !== -1 || /meesho/i.test(combined)) platform = 'Meesho';
+  if (!platform) return { ok: true, matched: false, reason: 'Non-shopping notification ignored' };
+
+  const parsed = parseTrackingText_(combined);
+  if (!parsed.status && !parsed.orderId) return { ok: true, matched: false, reason: 'No tracking status detected' };
+
+  const matched = applyTrackingUpdateToOrders_(platform, parsed, 'ANDROID_NOTIFICATION');
+  return { ok: true, matched: matched.updated, giftRequestId: matched.giftRequestId, parsed: parsed };
+}
+
+function pollGiftOrderEmails() {
+  if (typeof GmailApp === 'undefined') return { ok: false, error: 'GmailApp unavailable' };
+  const threads = GmailApp.search('newer_than:14d (from:amazon OR from:flipkart OR from:meesho)', 0, 20);
+  let updatedCount = 0;
+
+  for (let i = 0; i < threads.length; i++) {
+    const msgs = threads[i].getMessages();
+    const msg = msgs[msgs.length - 1];
+    const from = msg.getFrom().toLowerCase();
+    const body = (msg.getSubject() + '\n' + msg.getPlainBody()).slice(0, 4000);
+    let platform = '';
+    if (from.indexOf('amazon') !== -1) platform = 'Amazon';
+    else if (from.indexOf('flipkart') !== -1) platform = 'Flipkart';
+    else if (from.indexOf('meesho') !== -1) platform = 'Meesho';
+    if (!platform) continue;
+
+    const parsed = parseTrackingText_(body);
+    if (!parsed.orderId || !parsed.status) continue;
+    const res = applyTrackingUpdateToOrders_(platform, parsed, 'GMAIL');
+    if (res.updated) updatedCount++;
+  }
+  return { ok: true, threadsScanned: threads.length, ordersUpdated: updatedCount };
+}
+
+function parseTrackingText_(text) {
+  const orderMatch = text.match(/(?:Order\s*(?:ID|#|:)?\s*|OD)[A-Z0-9-]{6,22}/i);
+  const orderId = orderMatch ? orderMatch[0].replace(/^Order\s*(?:ID|#|:)?\s*/i, '').trim() : '';
+  const etaMatch = text.match(/(?:Arriving|Expected(?:\s+Delivery)?|Delivery\s+by)\s*[:\-]?\s*([A-Za-z0-9,\s]{4,24})/i);
+  const expectedDelivery = etaMatch ? etaMatch[1].trim() : '';
+
+  let status = '';
+  if (/delivered/i.test(text)) status = 'DELIVERED';
+  else if (/out\s+for\s+delivery/i.test(text)) status = 'OUT_FOR_DELIVERY';
+  else if (/shipped|dispatched/i.test(text)) status = 'SHIPPED';
+  else if (/order\s+(?:placed|confirmed)/i.test(text)) status = 'ORDER_PLACED';
+
+  return { orderId: orderId, status: status, expectedDelivery: expectedDelivery };
+}
+
+function applyTrackingUpdateToOrders_(platform, parsed, source) {
+  const sheet = getGiftOrdersSheet_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { updated: false };
+  const vals = sheet.getRange(2, 1, lastRow - 1, GIFT_ORDER_HEADERS.length).getValues();
+  for (let i = vals.length - 1; i >= 0; i--) {
+    const r = vals[i];
+    const rStatus = sanitizeText_(r[14]);
+    if (rStatus === 'DELIVERED' || rStatus === 'REJECTED' || rStatus === 'CANCELLED') continue;
+    if (sanitizeText_(r[3]) !== platform) continue;
+    const extId = sanitizeText_(r[15]);
+    if (parsed.orderId && extId && extId.toLowerCase() !== parsed.orderId.toLowerCase()) continue;
+    if (!extId && !parsed.orderId) continue;
+
+    const reqId = sanitizeText_(r[0]);
+    const srvName = sanitizeText_(r[2]);
+    const nextStatus = parsed.status || rStatus;
+    if (nextStatus === rStatus && !parsed.expectedDelivery) return { updated: false };
+
+    const nowIso = new Date().toISOString();
+    sheet.getRange(i + 2, 15).setValue(nextStatus);
+    if (parsed.expectedDelivery) sheet.getRange(i + 2, 18).setValue(parsed.expectedDelivery);
+    if (nextStatus === 'DELIVERED') sheet.getRange(i + 2, 19).setValue('');
+    sheet.getRange(i + 2, 20).setValue(source);
+    sheet.getRange(i + 2, 23).setValue(nowIso);
+
+    createNotification_('SURVEYOR', srvName, 'Gift ' + nextStatus.replace(/_/g, ' '),
+      sanitizeText_(r[5]) + ' (' + platform + ')' + (parsed.expectedDelivery ? ' · Expected: ' + parsed.expectedDelivery : ''),
+      'GIFT_TRACKING', reqId);
+    return { updated: true, giftRequestId: reqId };
+  }
+  return { updated: false };
+}
+
+/* ==================== SHEET & SEQUENCE HELPERS ==================== */
+
+function getSurveySheet_() { return getOrCreateNamedSheet_(CONFIG.SURVEY_SHEET, SURVEY_HEADERS); }
+function getSurveyorSheet_() { return getOrCreateNamedSheet_(CONFIG.SURVEYOR_SHEET, SURVEYOR_HEADERS); }
+function getGiftSheet_() { return getOrCreateNamedSheet_(CONFIG.GIFT_SHEET, GIFT_HEADERS); }
+function getGiftOrdersSheet_() { return getOrCreateNamedSheet_(CONFIG.GIFT_ORDERS_SHEET, GIFT_ORDER_HEADERS); }
+function getNotifSheet_() { return getOrCreateNamedSheet_(CONFIG.NOTIF_SHEET, NOTIF_HEADERS); }
+
+function getOrCreateNamedSheet_(name, headers) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) sheet = ss.insertSheet(name);
+  if (sheet.getLastRow() === 0) {
+    const r = sheet.getRange(1, 1, 1, headers.length);
+    r.setValues([headers]).setBackground('#26734D').setFontColor('#ffffff').setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  } else if (sheet.getLastColumn() < headers.length) {
+    const startCol = sheet.getLastColumn() + 1;
+    const extra = headers.slice(startCol - 1);
+    sheet.getRange(1, startCol, 1, extra.length)
+      .setValues([extra]).setBackground('#26734D').setFontColor('#ffffff').setFontWeight('bold');
+  }
+  return sheet;
+}
+
+function readAllSurveyors_(sheet) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  const vals = sheet.getRange(2, 1, lastRow - 1, SURVEYOR_HEADERS.length).getValues();
+  return vals.map(function(r, idx) {
+    return {
+      rowNum: idx + 2,
+      surveyorId: sanitizeText_(r[0]),
+      name: sanitizeText_(r[1]),
+      phone: sanitizeText_(r[2]),
+      pin: sanitizeText_(r[3]),
+      active: String(r[4]).toUpperCase() !== 'FALSE',
+      monthlySalary: roundInr_(Number(r[5] || 0)),
+      paidSalary: roundInr_(Number(r[6] || 0)),
+      pendingSalary: roundInr_(Number(r[7] || 0)),
+      salaryNote: sanitizeText_(r[8]),
+      lastPaidAt: sanitizeText_(r[9])
+    };
+  }).filter(function(s) { return s.name; });
+}
+
+function ensureSurveyorRecord_(name) {
+  const clean = sanitizeText_(name) || 'Surveyor';
+  const sheet = getSurveyorSheet_();
+  const rows = readAllSurveyors_(sheet);
+  const found = rows.find(function(r) { return r.name.toLowerCase() === clean.toLowerCase(); });
+  if (found) return found.surveyorId;
+  const sid = 'SRV-' + (rows.length + 1).toString().padStart(3, '0');
+  sheet.getRange(sheet.getLastRow() + 1, 1, 1, SURVEYOR_HEADERS.length)
+    .setValues([[sid, clean, '', '1234', 'TRUE', 0, 0, 0, 'Not set yet', '', new Date().toISOString()]]);
+  return sid;
+}
+
+function findRowBySurveyId_(sheet, id) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2 || !id) return -1;
+  const vals = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  for (let i = 0; i < vals.length; i++) {
+    if (sanitizeText_(vals[i][0]) === id) return i + 2;
+  }
+  return -1;
+}
+
+function findGiftOrderRow_(sheet, reqId) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return -1;
+  const vals = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  for (let i = 0; i < vals.length; i++) {
+    if (sanitizeText_(vals[i][0]) === reqId) return i + 2;
+  }
+  return -1;
 }
 
 function peekNextPoleCode_(sheet) {
   let maxNum = Number(PropertiesService.getScriptProperties().getProperty('LAST_ECPO_NUM') || 0);
-  const poleColIdx = HEADERS.indexOf('Pole ID') + 1;
   const lastRow = sheet.getLastRow();
-  if (lastRow >= 2 && poleColIdx > 0) {
-    const vals = sheet.getRange(2, poleColIdx, lastRow - 1, 1).getValues();
+  if (lastRow >= 2) {
+    const vals = sheet.getRange(2, 16, lastRow - 1, 1).getValues();
     for (let i = 0; i < vals.length; i++) {
-      const m = String(vals[i][0] || '').trim().match(/^ecpo-(\d+)$/i);
-      if (m) {
-        const n = Number(m[1]);
-        if (n > maxNum) maxNum = n;
-      }
+      const m = sanitizeText_(vals[i][0]).match(/^ecpo-(\d+)$/i);
+      if (m && Number(m[1]) > maxNum) maxNum = Number(m[1]);
     }
   }
-  const nextNum = maxNum + 1;
-  return { ok: true, number: nextNum, poleId: 'ecpo-' + nextNum };
+  const next = maxNum + 1;
+  return { number: next, poleId: 'ecpo-' + next };
 }
 
 function allocateNextPoleCode_(sheet) {
@@ -572,395 +1204,33 @@ function allocateNextPoleCode_(sheet) {
   return next;
 }
 
-function recordHighestPoleNumber_(poleId) {
-  const m = String(poleId || '').trim().match(/^ecpo-(\d+)$/i);
-  if (!m) return;
-  const n = Number(m[1]);
-  const prev = Number(PropertiesService.getScriptProperties().getProperty('LAST_ECPO_NUM') || 0);
-  if (n > prev) {
-    PropertiesService.getScriptProperties().setProperty('LAST_ECPO_NUM', String(n));
-  }
+function detectPlatform_(explicitPlatform, url) {
+  if (/amazon/i.test(explicitPlatform) || /amazon\.|amzn\./i.test(url)) return 'Amazon';
+  if (/flipkart/i.test(explicitPlatform) || /flipkart\.|fkrt\./i.test(url)) return 'Flipkart';
+  if (/meesho/i.test(explicitPlatform) || /meesho\./i.test(url)) return 'Meesho';
+  return explicitPlatform || 'Amazon';
 }
 
-function columnToLetter_(col) {
-  let temp = '';
-  let letter = '';
-  while (col > 0) {
-    temp = (col - 1) % 26;
-    letter = String.fromCharCode(temp + 65) + letter;
-    col = (col - temp - 1) / 26;
-  }
-  return letter;
+function normalizePoleTypeKey_(val) {
+  const s = sanitizeText_(val).toLowerCase();
+  if (s.indexOf('transformer') !== -1) return 'transformer';
+  if (s.indexOf('wood') !== -1) return 'wooden';
+  if (s.indexOf('street') !== -1 || s.indexOf('light') !== -1) return 'streetlight';
+  return 'concrete';
 }
 
-function buildQrDetailsFromSheetRow_(sheet, rowNumber) {
-  const vals = sheet.getRange(rowNumber, 1, 1, HEADERS.length).getValues()[0];
-  const map = {};
-  for (let i = 0; i < HEADERS.length - 1; i++) {
-    map[HEADERS[i]] = vals[i] === undefined || vals[i] === null ? '' : String(vals[i]);
-  }
-  const sheetRowUrl = 'https://docs.google.com/spreadsheets/d/' + CONFIG.SPREADSHEET_ID + '/edit#gid=' + sheet.getSheetId() + '&range=A' + rowNumber;
-  const details = {
-    surveyId: map['Survey ID'] || '',
-    poleId: map['Pole ID'] || '',
-    rowNumber: rowNumber,
-    surveyor: map['Surveyor'] || '',
-    district: map['District'] || '',
-    street: map['Street'] || '',
-    area: map['Area'] || '',
-    village: map['Village'] || '',
-    pincode: map['Pincode'] || '',
-    latitude: map['Latitude'] || '',
-    longitude: map['Longitude'] || '',
-    poleType: map['Pole Type'] || '',
-    condition: map['Current Condition'] || '',
-    giftInr: map['Gift (INR)'] || '',
-    updatedAt: map['Updated At'] || '',
-    sheetRowUrl: sheetRowUrl
-  };
-  const qrLines = [
-    'NELTECH ELECTRIC POLE',
-    'Pole: ' + (details.poleId || details.surveyId),
-    'Survey ID: ' + details.surveyId,
-    'Sheet Row: #' + rowNumber,
-    'Type: ' + (details.poleType || '-'),
-    'Condition: ' + (details.condition || '-'),
-    'Street: ' + (details.street || '-'),
-    'Area: ' + (details.area || '-'),
-    'Village: ' + (details.village || '-'),
-    'Pincode: ' + (details.pincode || '-'),
-    'District: ' + (details.district || '-'),
-    'GPS: ' + (details.latitude && details.longitude ? (details.latitude + ',' + details.longitude) : '-'),
-    'Surveyor: ' + (details.surveyor || 'Surveyor'),
-    'Sheet: ' + sheetRowUrl
-  ];
-  return {
-    ok: true,
-    qrData: qrLines.join('\n'),
-    sheetDetails: details
-  };
+function isValidCoord_(lat, lng) {
+  return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0);
 }
 
 function haversineMeters_(lat1, lng1, lat2, lng2) {
-  const R = 6371000;
-  const toRad = function(deg) { return (deg * Math.PI) / 180; };
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
+  const R = 6371000, rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
   const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
-    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function findNearbyPolesInSheet_(sheet, lat, lng, radiusMeters, excludeId) {
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) {
-    return {
-      ok: true,
-      lat: lat,
-      lng: lng,
-      radiusMeters: radiusMeters,
-      totalSurveys: 0,
-      totalWithGps: 0,
-      alreadySurveyedNearby: false,
-      nearbyCount: 0,
-      matches: []
-    };
-  }
-  const vals = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();
-  const idx = {
-    id: HEADERS.indexOf('Survey ID'),
-    status: HEADERS.indexOf('Status'),
-    surveyor: HEADERS.indexOf('Surveyor'),
-    updatedAt: HEADERS.indexOf('Updated At'),
-    district: HEADERS.indexOf('District'),
-    street: HEADERS.indexOf('Street'),
-    area: HEADERS.indexOf('Area'),
-    village: HEADERS.indexOf('Village'),
-    pincode: HEADERS.indexOf('Pincode'),
-    poleId: HEADERS.indexOf('Pole ID'),
-    lat: HEADERS.indexOf('Latitude'),
-    lng: HEADERS.indexOf('Longitude'),
-    poleType: HEADERS.indexOf('Pole Type'),
-    condition: HEADERS.indexOf('Current Condition')
-  };
-  let totalSurveys = 0;
-  let totalWithGps = 0;
-  const matches = [];
-  const sheetGid = sheet.getSheetId();
-
-  for (let i = 0; i < vals.length; i++) {
-    const r = vals[i];
-    const rowId = String(r[idx.id] || '').trim();
-    if (!rowId) continue;
-    totalSurveys++;
-    const rawLat = r[idx.lat];
-    const rawLng = r[idx.lng];
-    if (rawLat === '' || rawLat === null || rawLng === '' || rawLng === null) continue;
-    const rLat = Number(rawLat);
-    const rLng = Number(rawLng);
-    if (!Number.isFinite(rLat) || !Number.isFinite(rLng)) continue;
-    totalWithGps++;
-    if (excludeId && rowId === excludeId) continue;
-
-    const dist = haversineMeters_(lat, lng, rLat, rLng);
-    if (dist <= radiusMeters) {
-      const rowNum = i + 2;
-      matches.push({
-        surveyId: rowId,
-        poleId: String(r[idx.poleId] || '').trim(),
-        status: String(r[idx.status] || '').trim(),
-        surveyor: String(r[idx.surveyor] || 'Surveyor').trim(),
-        distanceMeters: Math.round(dist * 10) / 10,
-        poleType: String(r[idx.poleType] || '').trim(),
-        condition: String(r[idx.condition] || '').trim(),
-        street: String(r[idx.street] || '').trim(),
-        area: String(r[idx.area] || '').trim(),
-        village: String(r[idx.village] || '').trim(),
-        pincode: String(r[idx.pincode] || '').trim(),
-        district: String(r[idx.district] || '').trim(),
-        lat: String(rawLat),
-        lng: String(rawLng),
-        updatedAt: String(r[idx.updatedAt] || '').trim(),
-        rowNumber: rowNum,
-        sheetRowUrl: 'https://docs.google.com/spreadsheets/d/' + CONFIG.SPREADSHEET_ID + '/edit#gid=' + sheetGid + '&range=A' + rowNum
-      });
-    }
-  }
-
-  matches.sort(function(a, b) { return a.distanceMeters - b.distanceMeters; });
-  return {
-    ok: true,
-    lat: lat,
-    lng: lng,
-    radiusMeters: radiusMeters,
-    totalSurveys: totalSurveys,
-    totalWithGps: totalWithGps,
-    alreadySurveyedNearby: matches.length > 0,
-    nearbyCount: matches.length,
-    matches: matches.slice(0, 20)
-  };
-}
-
-function findRowBySurveyId_(sheet, id) {
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return -1;
-  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
-  for (let i = 0; i < ids.length; i++) {
-    if (String(ids[i][0]).trim() === id) {
-      return i + 2;
-    }
-  }
-  return -1;
-}
-
-function getElectricPoleFolder_() {
-  try {
-    return DriveApp.getFolderById(CONFIG.ELECTRIC_POLE_FOLDER_ID);
-  } catch (e) {
-    const root = DriveApp.getFolderById(CONFIG.ROOT_SURVEY_FOLDER_ID);
-    const matches = root.getFoldersByName('Electric Pole');
-    return matches.hasNext() ? matches.next() : root.createFolder('Electric Pole');
-  }
-}
-
-function uploadSurveyPhotos_(surveyId, answers) {
-  const parentFolder = getElectricPoleFolder_();
-  const hasAnyPhoto = PHOTO_KEYS.some(function(k) {
-    const p = answers['photo_' + k];
-    return p && (p.data || p.driveUrl);
-  });
-
-  const existingFolder = findExistingSubfolder_(parentFolder, surveyId);
-  if (!hasAnyPhoto && !existingFolder) {
-    return { folderUrl: '', photoUrls: {}, photoFileIds: {} };
-  }
-
-  const polePart = sanitizeFilename_(answers.poleId || 'NoPoleID');
-  const folderName = surveyId + '_' + polePart;
-  const surveyFolder = ensureSubfolder_(parentFolder, existingFolder, folderName);
-
-  const photoUrls = {};
-  const photoFileIds = {};
-
-  PHOTO_KEYS.forEach(function(key) {
-    const photoObj = answers['photo_' + key];
-
-    if (!photoObj) {
-      trashMatchingFiles_(surveyFolder, surveyId + '_' + key);
-      return;
-    }
-
-    if ((photoObj.driveUrl && photoObj.uploaded) || (photoObj.driveUrl && !photoObj.data)) {
-      photoUrls[key] = photoObj.driveUrl;
-      if (photoObj.driveFileId) photoFileIds[key] = photoObj.driveFileId;
-      return;
-    }
-
-    if (photoObj.data && typeof photoObj.data === 'string' && photoObj.data.indexOf('data:image/') === 0) {
-      const blob = dataUrlToBlob_(photoObj.data, surveyId + '_' + key + '.jpg');
-      trashMatchingFiles_(surveyFolder, surveyId + '_' + key);
-
-      const file = surveyFolder.createFile(blob);
-      const descParts = ['Survey ID: ' + surveyId];
-      if (answers.poleId) descParts.push('Pole ID: ' + answers.poleId);
-      if (photoObj.capturedAt) descParts.push('Captured: ' + photoObj.capturedAt);
-      if (photoObj.lat && photoObj.lng) descParts.push('GPS: ' + photoObj.lat + ', ' + photoObj.lng);
-      file.setDescription(descParts.join(' | '));
-
-      photoUrls[key] = file.getUrl();
-      photoFileIds[key] = file.getId();
-    }
-  });
-
-  return {
-    folderUrl: surveyFolder.getUrl(),
-    photoUrls: photoUrls,
-    photoFileIds: photoFileIds
-  };
-}
-
-function trashMatchingFiles_(folder, prefix) {
-  const files = folder.getFiles();
-  while (files.hasNext()) {
-    const f = files.next();
-    const name = f.getName();
-    if (name === prefix + '.jpg' || name === prefix + '.png' || name === prefix + '.jpeg') {
-      f.setTrashed(true);
-    }
-  }
-}
-
-function findExistingSubfolder_(parentFolder, surveyId) {
-  const all = parentFolder.getFolders();
-  while (all.hasNext()) {
-    const f = all.next();
-    if (f.getName().indexOf(surveyId + '_') === 0 || f.getName() === surveyId) {
-      return f;
-    }
-  }
-  return null;
-}
-
-function ensureSubfolder_(parentFolder, existingFolder, preferredName) {
-  if (existingFolder) {
-    if (existingFolder.getName() !== preferredName) {
-      existingFolder.setName(preferredName);
-    }
-    return existingFolder;
-  }
-  return parentFolder.createFolder(preferredName);
-}
-
-function dataUrlToBlob_(dataUrl, filename) {
-  const parts = dataUrl.split(',');
-  const meta = parts[0] || '';
-  const base64 = parts[1] || '';
-  const mimeMatch = meta.match(/data:(image\/[a-zA-Z0-9.+-]+);base64/);
-  const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-  const ext = mimeType === 'image/png' ? '.png' : '.jpg';
-  const finalName = filename.replace(/\.(jpg|jpeg|png)$/i, ext);
-  const bytes = Utilities.base64Decode(base64);
-  return Utilities.newBlob(bytes, mimeType, finalName);
-}
-
-function buildSheetRow_(rec) {
-  const a = rec.answers || {};
-  const lat = a.lat !== undefined && a.lat !== null && a.lat !== '' ? String(a.lat) : '';
-  const lng = a.lng !== undefined && a.lng !== null && a.lng !== '' ? String(a.lng) : '';
-  const mapLink = (lat && lng) ? ('https://www.google.com/maps?q=' + encodeURIComponent(lat + ',' + lng)) : '';
-
-  const purposeText = Array.isArray(a.purpose)
-    ? a.purpose.map(function(p) { return VALUE_LABELS.purpose[p] || p; }).join(', ')
-    : (a.purpose ? (VALUE_LABELS.purpose[a.purpose] || String(a.purpose)) : '');
-
-  const choiceText = function(val) {
-    if (val === undefined || val === null || val === '') return '';
-    return VALUE_LABELS.choice[val] || String(val);
-  };
-
-  const qrDataText = [
-    'NELTECH ELECTRIC POLE',
-    'Pole: ' + (sanitizeText_(a.poleId) || rec.id),
-    'Survey ID: ' + rec.id,
-    'Sheet Row: #' + (rec.rowNumber || ''),
-    'Type: ' + (a.poleType ? (VALUE_LABELS.poleType[a.poleType] || String(a.poleType)) : '-'),
-    'Condition: ' + (a.condition ? (VALUE_LABELS.condition[a.condition] || String(a.condition)) : '-'),
-    'Street: ' + (sanitizeText_(a.street) || '-'),
-    'Area: ' + (sanitizeText_(a.area) || '-'),
-    'Village: ' + (sanitizeText_(a.village) || '-'),
-    'Pincode: ' + (sanitizeText_(a.pincode) || '-'),
-    'District: ' + (sanitizeText_(a.district) || '-'),
-    'GPS: ' + ((lat && lng) ? (lat + ',' + lng) : '-'),
-    'Surveyor: ' + (rec.surveyor || 'Surveyor'),
-    'Sheet: ' + (rec.sheetRowUrl || '')
-  ].join('\n');
-
-  return [
-    rec.id,
-    rec.status,
-    rec.surveyor || 'Surveyor',
-    rec.giftAmount || 0,
-    rec.createdAt,
-    rec.updatedAt,
-    sanitizeText_(a.district),
-    sanitizeText_(a.localBody),
-    sanitizeText_(a.taluk),
-    sanitizeText_(a.ward),
-    sanitizeText_(a.street),
-    sanitizeText_(a.area),
-    sanitizeText_(a.village),
-    sanitizeText_(a.pincode),
-    sanitizeText_(a.landmark),
-    sanitizeText_(a.poleId),
-    a.noPoleId ? 'Yes' : 'No',
-    choiceText(a.poleNumberPresent),
-    lat,
-    lng,
-    sanitizeText_(a.accuracy),
-    sanitizeText_(a.locationSource),
-    mapLink,
-    a.poleType ? (VALUE_LABELS.poleType[a.poleType] || String(a.poleType)) : '',
-    purposeText,
-    sanitizeText_(a.height),
-    sanitizeText_(a.installation),
-    a.condition ? (VALUE_LABELS.condition[a.condition] || String(a.condition)) : '',
-    choiceText(a.streetLight),
-    choiceText(a.lightWorking),
-    choiceText(a.cracks),
-    choiceText(a.rust),
-    choiceText(a.tilt),
-    choiceText(a.branches),
-    choiceText(a.baseDamage),
-    choiceText(a.replace),
-    sanitizeText_(a.lastInspection),
-    sanitizeText_(a.maintenance),
-    sanitizeText_(a.notes),
-    rec.folderUrl || '',
-    rec.photoUrls.full || '',
-    rec.photoUrls.number || '',
-    rec.photoUrls.base || '',
-    rec.photoUrls.damage || '',
-    qrDataText,
-    rec.qrFormula || ''
-  ];
-}
-
-function sanitizeText_(val) {
-  if (val === undefined || val === null) return '';
-  return String(val).trim();
-}
-
-function sanitizeFilename_(val) {
-  return String(val || 'NoPoleID')
-    .trim()
-    .replace(/[\\/:*?"<>|#%]+/g, '-')
-    .replace(/\s+/g, '_')
-    .slice(0, 40) || 'NoPoleID';
-}
-
-function jsonResponse_(obj) {
-  return ContentService
-    .createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON);
-}
+function roundInr_(n) { return Math.round(Number(n || 0) * 100) / 100; }
+function sanitizeText_(v) { return (v === undefined || v === null) ? '' : String(v).trim(); }
+function jsonResponse_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }

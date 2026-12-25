@@ -82,6 +82,6 @@ dependencies {
   implementation(libs.androidx.navigation3.runtime)
   implementation(libs.androidx.lifecycle.viewmodel.navigation3)
 
-  // QR Code generation
-  implementation("com.google.zxing:core:3.5.3")
+  // OpenStreetMap native map + offline tile cache
+  implementation("org.osmdroid:osmdroid-android:6.1.20")
 }

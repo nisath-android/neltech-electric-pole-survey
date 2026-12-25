@@ -1,31 +1,25 @@
 package com.example.neltechpolesurvey.ui.main
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Color as AndroidColor
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
-import android.os.CancellationSignal
-import android.os.Looper
-import android.util.Base64
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,21 +36,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -66,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,30 +72,25 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation3.runtime.NavKey
-import com.example.neltechpolesurvey.data.GiftSummary
-import com.example.neltechpolesurvey.data.NearbyCheckResult
-import com.example.neltechpolesurvey.data.PhotoItem
-import com.example.neltechpolesurvey.data.PoleSurveyState
-import com.example.neltechpolesurvey.data.SavedSurveyRecord
-import com.example.neltechpolesurvey.data.SurveyCatalog
+import com.example.neltechpolesurvey.data.AdminSurveyorSummary
+import com.example.neltechpolesurvey.data.DeliveryAddressBook
+import com.example.neltechpolesurvey.data.FastLocationFetcher
+import com.example.neltechpolesurvey.data.GiftOrderItem
+import com.example.neltechpolesurvey.data.MapPoleMarker
+import com.example.neltechpolesurvey.data.PoleType
+import com.example.neltechpolesurvey.data.StepSensorTracker
 import com.example.neltechpolesurvey.data.SurveyRepository
 import com.example.neltechpolesurvey.ui.theme.NelBg
 import com.example.neltechpolesurvey.ui.theme.NelGoldBg
@@ -112,20 +101,39 @@ import com.example.neltechpolesurvey.ui.theme.NelLine
 import com.example.neltechpolesurvey.ui.theme.NelMint
 import com.example.neltechpolesurvey.ui.theme.NelMuted
 import com.example.neltechpolesurvey.ui.theme.NelRed
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
 import java.io.File
-import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
-  onItemClick: (NavKey) -> Unit = {},
-  modifier: Modifier = Modifier,
+  sharedProductText: String? = null,
+  onSharedLinkConsumed: () -> Unit = {},
+  modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
   val vm: MainScreenViewModel = viewModel {
-    MainScreenViewModel(SurveyRepository(context.applicationContext))
+    MainScreenViewModel(context.applicationContext, SurveyRepository(context.applicationContext))
+  }
+
+  // Configure osmdroid tile cache privately inside app cacheDir
+  LaunchedEffect(Unit) {
+    val cfg = Configuration.getInstance()
+    cfg.userAgentValue = context.packageName
+    val base = File(context.cacheDir, "osmdroid").apply { mkdirs() }
+    cfg.osmdroidBasePath = base
+    cfg.osmdroidTileCache = File(base, "tiles").apply { mkdirs() }
+  }
+
+  // Live Step Sensor + Accelerometer tracker
+  val stepTracker = remember { StepSensorTracker(context.applicationContext) }
+  DisposableEffect(Unit) {
+    stepTracker.start()
+    onDispose { stepTracker.stop() }
   }
 
   val snackbarHostState = remember { SnackbarHostState() }
@@ -137,1906 +145,1165 @@ fun MainScreen(
     }
   }
 
-  var pendingCameraSlot by remember { mutableStateOf<String?>(null) }
-  var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-  var pendingGallerySlot by remember { mutableStateOf<String?>(null) }
-  var pendingQuickMode by remember { mutableStateOf(false) }
+  var showLocDetailsSheet by remember { mutableStateOf(false) }
+  var showSalarySheet by remember { mutableStateOf(false) }
+  var showHistorySheet by remember { mutableStateOf(false) }
+  var showNotifSheet by remember { mutableStateOf(false) }
+  var showGiftRequestSheet by remember { mutableStateOf(false) }
+  var showMyOrdersSheet by remember { mutableStateOf(false) }
 
-  val takePictureLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.TakePicture()
-  ) { ok ->
-    val slot = pendingCameraSlot
-    val uri = pendingCameraUri
-    if (ok && slot != null && uri != null) {
-      vm.attachPhoto(slot, uri)
-    }
-    pendingCameraSlot = null
-    pendingCameraUri = null
-  }
+  var editSalaryTarget by remember { mutableStateOf<AdminSurveyorSummary?>(null) }
+  var editOrderTarget by remember { mutableStateOf<GiftOrderItem?>(null) }
+  var showAdminNotifySheet by remember { mutableStateOf(false) }
 
-  val cameraPermLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.RequestPermission()
-  ) { granted ->
-    val slot = pendingCameraSlot
-    if (granted && slot != null) {
-      val uri = createTempPhotoUri(context, slot)
-      pendingCameraUri = uri
-      takePictureLauncher.launch(uri)
-    } else if (slot != null) {
-      pendingCameraSlot = null
-      vm.showMessage("Camera permission denied")
+  LaunchedEffect(sharedProductText) {
+    if (!sharedProductText.isNullOrBlank() && vm.session?.role == "SURVEYOR") {
+      vm.pendingSharedLink = sharedProductText
+      vm.setSurveyorTab(1)
+      showGiftRequestSheet = true
+      onSharedLinkConsumed()
     }
   }
 
-  val galleryLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.GetContent()
-  ) { uri ->
-    val slot = pendingGallerySlot
-    if (uri != null && slot != null) {
-      vm.attachPhoto(slot, uri)
-    }
-    pendingGallerySlot = null
-  }
-
-  val triggerGpsCapture: (Boolean) -> Unit = { isQuick ->
-    if (isQuick) {
-      vm.setStep(0)
-      vm.startQuickLocate()
-    }
-    fetchSingleGps(
-      context,
-      onResult = { lat, lng, acc ->
-        vm.setGpsLocation(lat, lng, acc, "GPS", isQuick = isQuick)
-      },
-      onError = { err ->
-        if (isQuick) vm.onQuickLocateFailed(err) else vm.showMessage(err)
-      }
-    )
-  }
-
-  val locationPermLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.RequestMultiplePermissions()
+  val permLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.RequestMultiplePermissions()
   ) { perms ->
-    val ok = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+    val locOk = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
       perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-    val isQuick = pendingQuickMode
-    pendingQuickMode = false
-    if (ok) {
-      triggerGpsCapture(isQuick)
-    } else {
-      val msg = "Location permission denied"
-      if (isQuick) vm.onQuickLocateFailed(msg) else vm.showMessage(msg)
-    }
-  }
-
-  val requestLocationAndCapture: (Boolean) -> Unit = { isQuick ->
-    val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
-    val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
-    if (fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED) {
-      triggerGpsCapture(isQuick)
-    } else {
-      pendingQuickMode = isQuick
-      locationPermLauncher.launch(
-        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+    if (locOk) {
+      vm.updateStepSnapshot(stepTracker.snapshot())
+      vm.startLocating()
+      FastLocationFetcher.fetchFastLocation(
+        context,
+        onPreviewFix = { vm.onLocationFix(it, isFinal = false) },
+        onFinalFix = { vm.onLocationFix(it, isFinal = true) },
+        onError = { vm.onLocationError(it) }
       )
+    } else {
+      vm.onLocationError("Location permission denied")
     }
   }
 
-  val pendingCount = vm.savedRecords.count { it.status == "submitted" && !it.synced }
+  val requestLocationAndSensors: () -> Unit = {
+    vm.updateStepSnapshot(stepTracker.snapshot())
+    val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    if (fine || coarse) {
+      vm.startLocating()
+      FastLocationFetcher.fetchFastLocation(
+        context,
+        onPreviewFix = { vm.onLocationFix(it, isFinal = false) },
+        onFinalFix = { vm.onLocationFix(it, isFinal = true) },
+        onError = { vm.onLocationError(it) }
+      )
+    } else {
+      val ask = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ask.add(Manifest.permission.ACTIVITY_RECOGNITION)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ask.add(Manifest.permission.POST_NOTIFICATIONS)
+      permLauncher.launch(ask.toTypedArray())
+    }
+  }
 
+  val activeSession = vm.session
   Scaffold(
     modifier = modifier.fillMaxSize(),
     containerColor = NelBg,
     snackbarHost = { SnackbarHost(snackbarHostState) },
     topBar = {
-      SurveyTopBar(
-        giftBalance = vm.giftSummary.balance,
-        pendingCount = pendingCount,
-        savedCount = vm.savedRecords.size,
-        onQuickClick = { requestLocationAndCapture(true) },
-        onGiftClick = {
-          vm.refreshGift(silent = true)
-          vm.showGiftDialog = true
-        },
-        onSyncClick = { vm.showSettingsDialog = true },
-        onSavedClick = { vm.showSavedDialog = true }
-      )
-    },
-    bottomBar = {
-      if (vm.successState == null) {
-        SurveyBottomBar(
-          currentStep = vm.currentStep,
-          isSubmitting = vm.isSubmitting,
-          onBack = { vm.prevStep() },
-          onNext = { vm.nextStep() },
-          onSaveDraft = { vm.saveDraft() },
-          onSubmit = { vm.submitSurvey() }
-        )
-      }
-    }
-  ) { innerPadding ->
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(innerPadding)
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-      val success = vm.successState
-      if (success != null) {
-        SuccessScreen(
-          state = success,
-          onCopyQr = { text ->
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            cm?.setPrimaryClip(ClipData.newPlainText("NelTech Pole QR", text))
-            vm.showMessage("QR details copied")
-          },
-          onOpenGift = { vm.showGiftDialog = true },
-          onOpenSheet = {
-            openExternalUrl(context, success.sheetRowUrl.ifBlank { SurveyCatalog.SPREADSHEET_URL })
-          },
-          onOpenFolder = {
-            if (success.folderUrl.isNotBlank()) openExternalUrl(context, success.folderUrl)
-          },
-          onNewSurvey = { vm.newSurvey() }
-        )
-      } else {
-        QuickSurveyCard(
-          poleId = vm.survey.poleId,
-          bannerMsg = vm.quickSurveyBannerMsg,
-          isLocating = vm.isQuickLocating,
-          onQuickClick = { requestLocationAndCapture(true) }
-        )
-
-        LocationAndNearbyCard(
-          survey = vm.survey,
-          nearbyResult = vm.nearbyCheckResult,
-          isChecking = vm.isCheckingNearby,
-          onCheckNearby = { vm.checkNearbyPoles() },
-          onOpenSheetRow = { url -> openExternalUrl(context, url) }
-        )
-
-        StepProgressHeader(
-          currentStep = vm.currentStep,
-          onStepSelect = { vm.setStep(it) }
-        )
-
-        when (vm.currentStep) {
-          0 -> StepBasicDetails(
-            survey = vm.survey,
-            isSubmitting = vm.isSubmitting,
-            onUpdate = vm::updateSurvey,
-            onQuickSubmit = vm::submitSurvey
-          )
-          1 -> StepGpsLocation(
-            survey = vm.survey,
-            isCheckingNearby = vm.isCheckingNearby,
-            onUpdate = vm::updateSurvey,
-            onCaptureGps = { requestLocationAndCapture(false) },
-            onCheckNearby = { vm.checkNearbyPoles() }
-          )
-          2 -> StepPoleTypeAndPurpose(vm.survey, vm::updateSurvey, vm::togglePurpose)
-          3 -> StepConditionAndChecklist(vm.survey, vm::updateSurvey, vm::setChecklistAnswer)
-          4 -> StepPhotosAndNotes(
-            survey = vm.survey,
-            onUpdate = vm::updateSurvey,
-            onCapturePhoto = { slot ->
-              pendingCameraSlot = slot
-              val cam = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
-              if (cam == PackageManager.PERMISSION_GRANTED) {
-                val uri = createTempPhotoUri(context, slot)
-                pendingCameraUri = uri
-                takePictureLauncher.launch(uri)
-              } else {
-                cameraPermLauncher.launch(Manifest.permission.CAMERA)
-              }
-            },
-            onPickGallery = { slot ->
-              pendingGallerySlot = slot
-              galleryLauncher.launch("image/*")
-            },
-            onRemovePhoto = vm::removePhoto
-          )
-          5 -> StepReviewAndSubmit(vm.survey, vm.giftSummary)
-        }
-      }
-      Spacer(modifier = Modifier.height(16.dp))
-    }
-  }
-
-  if (vm.showGiftDialog) {
-    GiftWalletDialog(
-      summary = vm.giftSummary,
-      isRefreshing = vm.isRefreshingGift,
-      isPlacingOrder = vm.isPlacingOrder,
-      onRefresh = { vm.refreshGift(silent = false) },
-      onOpenStore = { url -> openExternalUrl(context, url) },
-      onSaveOrder = vm::placeGiftOrder,
-      onOpenSheet = { openExternalUrl(context, SurveyCatalog.SPREADSHEET_URL) },
-      onDismiss = { vm.showGiftDialog = false }
-    )
-  }
-
-  if (vm.showSettingsDialog) {
-    SettingsDialog(
-      endpointUrl = vm.endpointUrl,
-      connectionStatus = vm.connectionStatus,
-      pendingCount = pendingCount,
-      isSyncing = vm.isSyncing,
-      onSaveEndpoint = vm::updateEndpoint,
-      onResetEndpoint = vm::resetEndpoint,
-      onTestConnection = vm::testConnection,
-      onSyncPending = vm::syncPending,
-      onOpenSheet = { openExternalUrl(context, SurveyCatalog.SPREADSHEET_URL) },
-      onDismiss = { vm.showSettingsDialog = false }
-    )
-  }
-
-  if (vm.showSavedDialog) {
-    SavedSurveysDialog(
-      records = vm.savedRecords,
-      isSyncing = vm.isSyncing,
-      onSyncAll = vm::syncPending,
-      onViewQr = vm::viewRecordQr,
-      onLoadRecord = vm::loadRecord,
-      onDismiss = { vm.showSavedDialog = false }
-    )
-  }
-}
-
-@Composable
-private fun SurveyTopBar(
-  giftBalance: Double,
-  pendingCount: Int,
-  savedCount: Int,
-  onQuickClick: () -> Unit,
-  onGiftClick: () -> Unit,
-  onSyncClick: () -> Unit,
-  onSavedClick: () -> Unit
-) {
-  Surface(color = Color.White, shadowElevation = 2.dp) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .statusBarsPadding()
-        .padding(horizontal = 12.dp, vertical = 10.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = "⚡ NelTech Pole Survey",
-            fontWeight = FontWeight.Bold,
-            fontSize = 16.sp,
-            color = NelInk,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-          Text(
-            text = "Electric Pole -> Sheet, Drive & QR",
-            fontSize = 11.sp,
-            color = NelMuted
-          )
-        }
-        Surface(
-          onClick = onQuickClick,
-          color = NelGreen,
-          shape = RoundedCornerShape(999.dp)
+      Surface(color = NelGreen, shadowElevation = 4.dp) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
         ) {
-          Text(
-            text = "⚡ Quick",
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-          )
-        }
-        Spacer(Modifier.width(6.dp))
-        Surface(
-          onClick = onGiftClick,
-          color = NelGoldBg,
-          shape = RoundedCornerShape(999.dp),
-          border = BorderStroke(1.dp, Color(0xFFFDE68A))
-        ) {
-          Text(
-            text = "🎁 ₹${String.format(Locale.US, "%.2f", giftBalance)}",
-            color = NelGoldInk,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-          )
-        }
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        Surface(
-          onClick = onSyncClick,
-          color = if (pendingCount > 0) NelGoldBg else NelMint,
-          shape = RoundedCornerShape(999.dp),
-          border = BorderStroke(1.dp, NelLine),
-          modifier = Modifier.weight(1f)
-        ) {
-          Text(
-            text = if (pendingCount > 0) "⏳ Pending ($pendingCount)" else "☁ Sync Settings",
-            color = NelInk,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-          )
-        }
-        Surface(
-          onClick = onSavedClick,
-          color = Color(0xFFF9FAFB),
-          shape = RoundedCornerShape(999.dp),
-          border = BorderStroke(1.dp, NelLine),
-          modifier = Modifier.weight(1f)
-        ) {
-          Text(
-            text = "📋 Saved ($savedCount)",
-            color = NelInk,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-          )
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun QuickSurveyCard(
-  poleId: String,
-  bannerMsg: String,
-  isLocating: Boolean,
-  onQuickClick: () -> Unit
-) {
-  Card(
-    colors = CardDefaults.cardColors(containerColor = NelMint),
-    shape = RoundedCornerShape(16.dp),
-    border = BorderStroke(1.dp, Color(0xFFC5E3CF))
-  ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(14.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = "⚡ Quick Survey (${poleId.ifBlank { "ecpo-1" }})",
-            fontWeight = FontWeight.Bold,
-            fontSize = 15.sp,
-            color = NelInk
-          )
-          Text(
-            text = bannerMsg.ifBlank {
-              "Auto GPS + Street, Area, Village, Pincode, District & ecpo-N (editable)"
-            },
-            fontSize = 12.sp,
-            color = NelMuted
-          )
-        }
-        Spacer(Modifier.width(8.dp))
-        Button(
-          onClick = onQuickClick,
-          enabled = !isLocating,
-          colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
-          shape = RoundedCornerShape(12.dp)
-        ) {
-          if (isLocating) {
-            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
-          } else {
-            Text("⚡ Quick GPS", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          Column {
+            Text("⚡ NelTech Pole Survey", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+            Text(
+              text = if (vm.lang == "ta") "மின்கம்பம் கணக்கெடுப்பு" else "Field Survey & Rewards",
+              color = Color.White.copy(alpha = 0.85f),
+              fontSize = 11.sp
+            )
           }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun LocationAndNearbyCard(
-  survey: PoleSurveyState,
-  nearbyResult: NearbyCheckResult?,
-  isChecking: Boolean,
-  onCheckNearby: () -> Unit,
-  onOpenSheetRow: (String) -> Unit
-) {
-  val fullAddress = listOf(survey.street, survey.area, survey.village, survey.pincode, survey.district)
-    .filter { it.isNotBlank() }
-    .joinToString(", ")
-  val hasGps = survey.lat.isNotBlank() && survey.lng.isNotBlank()
-  val isDup = nearbyResult?.alreadySurveyedNearby == true
-
-  Card(
-    colors = CardDefaults.cardColors(
-      containerColor = when {
-        isDup -> Color(0xFFFFF2F0)
-        nearbyResult != null -> Color(0xFFF3FAF5)
-        else -> Color.White
-      }
-    ),
-    shape = RoundedCornerShape(16.dp),
-    border = BorderStroke(1.dp, if (isDup) Color(0xFFF1C0BA) else NelLine)
-  ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(14.dp),
-      verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = "LOCATION & 10m NEARBY CHECK",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (isDup) NelRed else NelGreen
-          )
-          Text(
-            text = if (hasGps) {
-              val acc = if (survey.accuracy.isNotBlank()) " (±${survey.accuracy}m)" else ""
-              "📍 GPS: ${survey.lat}, ${survey.lng}$acc"
-            } else {
-              "📍 GPS: Not captured yet"
-            },
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = NelInk
-          )
-          Text(
-            text = "🏠 Address: ${fullAddress.ifBlank { "Tap Quick GPS or enter fields" }}",
-            fontSize = 12.sp,
-            color = NelMuted
-          )
-        }
-        Spacer(Modifier.width(8.dp))
-        OutlinedButton(
-          onClick = onCheckNearby,
-          enabled = !isChecking,
-          shape = RoundedCornerShape(10.dp)
-        ) {
-          if (isChecking) {
-            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-          } else {
-            Text("🔍 10m", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-          }
-        }
-      }
-
-      if (isChecking) {
-        Text(
-          text = "Checking existing pole surveys within 10 meters...",
-          fontSize = 12.sp,
-          color = NelGreen
-        )
-      } else if (nearbyResult != null) {
-        val totalLabel = "Total surveys: ${nearbyResult.totalSurveys}" +
-          if (nearbyResult.offlineOnly) " (Offline check)" else " (Sheet + Local)"
-        if (isDup) {
-          Text(
-            text = "⚠ Already Surveyed within 10m! Found ${nearbyResult.matches.size} nearby pole(s) · $totalLabel",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = NelRed
-          )
-          nearbyResult.matches.forEach { m ->
-            Surface(
-              color = Color.White,
-              shape = RoundedCornerShape(10.dp),
-              border = BorderStroke(1.dp, Color(0xFFF1C0BA))
-            ) {
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { vm.toggleLang() }) {
+              Text(if (vm.lang == "ta") "EN" else "தமிழ்", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+            if (activeSession?.role == "SURVEYOR") {
+              val unread = vm.dashboardData?.unreadNotifications ?: 0
+              Surface(
+                onClick = {
+                  showNotifSheet = true
+                  vm.markNotificationsRead()
+                },
+                color = Color.White.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(999.dp)
               ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = "${m.poleId.ifBlank { m.surveyId }} • ${m.distanceMeters}m away",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = NelInk
-                  )
-                  val addr = listOf(m.street, m.area, m.village, m.pincode, m.district)
-                    .filter { it.isNotBlank() }
-                    .joinToString(", ")
-                  Text(
-                    text = "Surveyor: ${m.surveyor}" +
-                      (if (m.poleType.isNotBlank()) " · ${m.poleType}" else "") +
-                      (if (addr.isNotBlank()) " · $addr" else ""),
-                    fontSize = 11.sp,
-                    color = NelMuted
-                  )
-                }
-                if (m.sheetRowUrl.isNotBlank()) {
-                  TextButton(onClick = { onOpenSheetRow(m.sheetRowUrl) }) {
-                    Text("↗ Sheet #${m.rowNumber ?: ""}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                  }
-                }
+                Text("🔔 $unread", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+              }
+            }
+            if (activeSession != null) {
+              TextButton(onClick = { vm.logout() }) {
+                Text("Logout", color = Color.White, fontSize = 12.sp)
               }
             }
           }
-        } else {
-          Text(
-            text = "✅ Clear — No pole surveyed within 10m · $totalLabel",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = NelGreen
-          )
         }
       }
-    }
-  }
-}
-
-@Composable
-private fun StepProgressHeader(
-  currentStep: Int,
-  onStepSelect: (Int) -> Unit
-) {
-  Card(
-    colors = CardDefaults.cardColors(containerColor = Color.White),
-    shape = RoundedCornerShape(16.dp),
-    border = BorderStroke(1.dp, NelLine)
-  ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(14.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-      ) {
-        SurveyCatalog.stepTitles.indices.forEach { idx ->
-          Box(
-            modifier = Modifier
-              .weight(1f)
-              .height(6.dp)
-              .clip(RoundedCornerShape(999.dp))
-              .background(if (idx <= currentStep) NelGreen else Color(0xFFE5E7EB))
-          )
-        }
-      }
-
-      Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-      ) {
-        SurveyCatalog.stepTitles.forEachIndexed { idx, pair ->
-          val active = idx == currentStep
-          Surface(
-            onClick = { onStepSelect(idx) },
-            color = if (active) NelGreen else Color(0xFFF3F4F6),
-            shape = RoundedCornerShape(999.dp)
-          ) {
-            Text(
-              text = "${idx + 1}. ${pair.second}",
-              color = if (active) Color.White else NelInk,
-              fontSize = 11.sp,
-              fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+    },
+    bottomBar = {
+      if (activeSession != null) {
+        NavigationBar(containerColor = Color.White, modifier = Modifier.navigationBarsPadding()) {
+          if (activeSession.role == "ADMIN") {
+            NavigationBarItem(
+              selected = vm.adminPage == 0,
+              onClick = { vm.setAdminTab(0) },
+              icon = { Text("📊", fontSize = 18.sp) },
+              label = { Text("Overview", fontWeight = FontWeight.Bold) }
+            )
+            NavigationBarItem(
+              selected = vm.adminPage == 1,
+              onClick = { vm.setAdminTab(1) },
+              icon = { Text("🎁", fontSize = 18.sp) },
+              label = { Text("Gift Orders", fontWeight = FontWeight.Bold) }
+            )
+          } else {
+            NavigationBarItem(
+              selected = vm.surveyorPage == 0,
+              onClick = { vm.setSurveyorTab(0) },
+              icon = { Text("⚡", fontSize = 18.sp) },
+              label = { Text(if (vm.lang == "ta") "Survey" else "Survey", fontWeight = FontWeight.Bold) }
+            )
+            NavigationBarItem(
+              selected = vm.surveyorPage == 1,
+              onClick = { vm.setSurveyorTab(1) },
+              icon = { Text("💰", fontSize = 18.sp) },
+              label = { Text(if (vm.lang == "ta") "Dashboard" else "Dashboard", fontWeight = FontWeight.Bold) }
             )
           }
         }
       }
+    }
+  ) { innerPadding ->
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(innerPadding)
+    ) {
+      if (activeSession == null) {
+        LoginView(
+          isLoading = vm.isLoggingIn,
+          onSurveyorLogin = vm::loginSurveyor,
+          onAdminLogin = vm::loginAdmin
+        )
+      } else if (activeSession.role == "ADMIN") {
+        if (vm.adminPage == 0) {
+          AdminOverviewPage(
+            vm = vm,
+            onOpenSalaryEdit = { editSalaryTarget = it },
+            onOpenNotify = { showAdminNotifySheet = true },
+            onOpenNotificationAccess = {
+              runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            }
+          )
+        } else {
+          AdminGiftOrdersPage(
+            vm = vm,
+            onManageOrder = { editOrderTarget = it },
+            onOpenLink = { url -> openUrl(context, url) },
+            onCopyAddress = { text -> copyToClipboard(context, text); vm.showToast("Address copied") }
+          )
+        }
+      } else {
+        if (vm.surveyorPage == 0) {
+          SurveyorQuickSurveyPage(
+            vm = vm,
+            onGetLocation = requestLocationAndSensors,
+            onOpenLocDetails = {
+              vm.updateStepSnapshot(stepTracker.snapshot())
+              showLocDetailsSheet = true
+            }
+          )
+        } else {
+          SurveyorDashboardPage(
+            vm = vm,
+            onOpenSalary = { showSalarySheet = true },
+            onOpenHistory = { showHistorySheet = true },
+            onOpenNotifs = {
+              showNotifSheet = true
+              vm.markNotificationsRead()
+            },
+            onOpenGiftReq = { showGiftRequestSheet = true },
+            onOpenMyOrders = { showMyOrdersSheet = true },
+            onOpenShoppingApp = { url -> openUrl(context, url) }
+          )
+        }
+      }
+    }
+  }
 
-      val (tamil, english) = SurveyCatalog.stepTitles[currentStep]
-      Text(text = tamil, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = NelInk)
-      Text(text = english, fontSize = 12.sp, color = NelMuted)
+  /* ==================== SURVEYOR BOTTOM SHEETS ==================== */
+
+  if (showLocDetailsSheet) {
+    ModalBottomSheet(onDismissRequest = { showLocDetailsSheet = false }) {
+      val fix = vm.currentFix
+      Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("📍 Location & Step Sensors", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text("Latitude: ${fix?.lat ?: "-"}")
+        Text("Longitude: ${fix?.lng ?: "-"}")
+        Text("GPS Accuracy: ${if (fix != null) "±${"%.1f".format(fix.accuracyMeters)} m" else "-"}")
+        Text("Mock Location: ${if (fix?.isMock == true) "Yes" else "No"}")
+        Text("Steps: ${vm.stepSnapshot.totalSteps} (${vm.stepSnapshot.sensorSource})")
+        Text("Address: ${vm.detectedAddress.ifBlank { "-" }}")
+        Spacer(Modifier.height(14.dp))
+      }
+    }
+  }
+
+  if (showSalarySheet) {
+    ModalBottomSheet(onDismissRequest = { showSalarySheet = false }) {
+      val sal = vm.dashboardData?.salary
+      Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("💰 Salary Details", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text("Monthly Salary: ₹${"%.2f".format(sal?.monthlySalary ?: 0.0)}")
+        Text("Paid Amount: ₹${"%.2f".format(sal?.paidSalary ?: 0.0)}", color = NelGreen, fontWeight = FontWeight.Bold)
+        Text("Pending Salary: ₹${"%.2f".format(sal?.pendingSalary ?: 0.0)}", color = NelGoldInk, fontWeight = FontWeight.Bold)
+        Text("Last Paid: ${sal?.lastPaidAt?.ifBlank { "—" } ?: "—"}")
+        Text("Admin Note: ${sal?.salaryNote?.ifBlank { "—" } ?: "—"}")
+        Spacer(Modifier.height(14.dp))
+      }
+    }
+  }
+
+  if (showHistorySheet) {
+    ModalBottomSheet(onDismissRequest = { showHistorySheet = false }) {
+      Column(
+        modifier = Modifier
+          .padding(18.dp)
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        Text("📜 Survey History", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        val pending = vm.offlineQueue.map {
+          com.example.neltechpolesurvey.data.SurveyHistoryItem(
+            surveyId = it.surveyId,
+            poleId = it.localPoleId,
+            poleType = it.poleType,
+            address = it.formattedAddress,
+            lat = it.lat,
+            lng = it.lng,
+            createdAt = it.createdAt,
+            pendingSync = true
+          )
+        }
+        val all = pending + (vm.dashboardData?.history ?: emptyList())
+        if (all.isEmpty()) {
+          Text("No poles surveyed yet.", color = NelMuted)
+        } else {
+          all.forEach { item ->
+            Card(
+              colors = CardDefaults.cardColors(containerColor = if (item.pendingSync) NelGoldBg else NelBg),
+              shape = RoundedCornerShape(14.dp)
+            ) {
+              Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                  Text("${item.poleId} · ${item.poleType}", fontWeight = FontWeight.Bold)
+                  Text(
+                    text = if (item.pendingSync) "Pending Sync" else "+₹${"%.2f".format(item.giftInr)}",
+                    color = if (item.pendingSync) NelGoldInk else NelGreen,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+                Text(item.address.ifBlank { "${item.lat}, ${item.lng}" }, fontSize = 12.sp, color = NelMuted)
+              }
+            }
+          }
+        }
+        Spacer(Modifier.height(14.dp))
+      }
+    }
+  }
+
+  if (showNotifSheet) {
+    ModalBottomSheet(onDismissRequest = { showNotifSheet = false }) {
+      Column(
+        modifier = Modifier
+          .padding(18.dp)
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        Text("🔔 Notifications", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        val notifs = vm.dashboardData?.notifications ?: emptyList()
+        if (notifs.isEmpty()) {
+          Text("No notifications yet.", color = NelMuted)
+        } else {
+          notifs.forEach { n ->
+            Card(colors = CardDefaults.cardColors(containerColor = NelBg), shape = RoundedCornerShape(14.dp)) {
+              Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                Text(n.title, fontWeight = FontWeight.Bold)
+                Text(n.message, fontSize = 13.sp)
+              }
+            }
+          }
+        }
+        Spacer(Modifier.height(14.dp))
+      }
+    }
+  }
+
+  if (showGiftRequestSheet) {
+    GiftRequestBottomSheet(
+      availBalance = vm.dashboardData?.wallet?.availableBalance ?: 0.0,
+      savedAddress = vm.deliveryBook,
+      initialUrl = vm.pendingSharedLink ?: "",
+      defaultReceiver = vm.session?.name ?: "",
+      defaultPhone = vm.session?.phone ?: "",
+      onDismiss = {
+        vm.pendingSharedLink = null
+        showGiftRequestSheet = false
+      },
+      onSubmit = { platform, url, name, price, addr ->
+        vm.submitGiftOrder(platform, url, name, price, addr) {
+          vm.pendingSharedLink = null
+          showGiftRequestSheet = false
+        }
+      }
+    )
+  }
+
+  if (showMyOrdersSheet) {
+    MyOrdersBottomSheet(
+      orders = vm.dashboardData?.orders ?: emptyList(),
+      onDismiss = { showMyOrdersSheet = false },
+      onCancel = { vm.cancelGiftOrder(it) },
+      onTrack = { openUrl(context, it) }
+    )
+  }
+
+  /* ==================== ADMIN BOTTOM SHEETS ==================== */
+
+  editSalaryTarget?.let { s ->
+    AdminEditSalarySheet(
+      surveyor = s,
+      onDismiss = { editSalaryTarget = null },
+      onSave = { monthly, paid, note ->
+        vm.adminSaveSalary(s.surveyorId, s.name, monthly, paid, note) { editSalaryTarget = null }
+      }
+    )
+  }
+
+  editOrderTarget?.let { o ->
+    AdminEditOrderSheet(
+      order = o,
+      onDismiss = { editOrderTarget = null },
+      onSave = { status, extId, paid, eta, trackUrl, otp, remarks ->
+        vm.adminSaveOrder(o.giftRequestId, status, extId, paid, eta, trackUrl, otp, remarks) { editOrderTarget = null }
+      }
+    )
+  }
+
+  if (showAdminNotifySheet) {
+    AdminSendNoticeSheet(
+      onDismiss = { showAdminNotifySheet = false },
+      onSend = { target, title, msg ->
+        vm.adminSendNotice(target, title, msg) { showAdminNotifySheet = false }
+      }
+    )
+  }
+}
+
+/* ==================== LOGIN VIEW ==================== */
+
+@Composable
+private fun LoginView(
+  isLoading: Boolean,
+  onSurveyorLogin: (String, String, String) -> Unit,
+  onAdminLogin: (String) -> Unit
+) {
+  var isAdmin by remember { mutableStateOf(false) }
+  var name by remember { mutableStateOf("") }
+  var phone by remember { mutableStateOf("") }
+  var pin by remember { mutableStateOf("") }
+  var adminPin by remember { mutableStateOf("") }
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
+      .padding(18.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp)
+  ) {
+    Card(
+      colors = CardDefaults.cardColors(containerColor = Color.White),
+      shape = RoundedCornerShape(22.dp),
+      border = BorderStroke(1.dp, NelLine)
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("NelTech Survey Login", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = NelInk)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          FilterChip(selected = !isAdmin, onClick = { isAdmin = false }, label = { Text("👷 Surveyor") })
+          FilterChip(selected = isAdmin, onClick = { isAdmin = true }, label = { Text("🛡 Admin") })
+        }
+
+        if (!isAdmin) {
+          OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name / பெயர்") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = phone, onValueChange = { phone = it.take(10) }, label = { Text("Mobile (10 digits)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = pin, onValueChange = { pin = it.take(6) }, label = { Text("4-Digit PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+        } else {
+          OutlinedTextField(value = adminPin, onValueChange = { adminPin = it }, label = { Text("Admin PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+
+        Button(
+          onClick = { if (isAdmin) onAdminLogin(adminPin) else onSurveyorLogin(name, phone, pin) },
+          enabled = !isLoading,
+          colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth().height(56.dp)
+        ) {
+          if (isLoading) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp))
+          else Text("Continue →", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
+      }
+    }
+  }
+}
+
+/* ==================== SURVEYOR PAGE 1: QUICK SURVEY ==================== */
+
+@Composable
+private fun SurveyorQuickSurveyPage(
+  vm: MainScreenViewModel,
+  onGetLocation: () -> Unit,
+  onOpenLocDetails: () -> Unit
+) {
+  val ta = vm.lang == "ta"
+  val dash = vm.dashboardData
+  val pendingCount = vm.offlineQueue.size
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
+      .padding(14.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp)
+  ) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+      StatusPill("Today: ${dash?.todayPoles ?: 0} | ₹${"%.2f".format(dash?.todayGift ?: 0.0)}", NelMint, NelGreen)
+      StatusPill("Serial: ${vm.nextPoleSerial}", NelMint, NelGreen)
+      if (pendingCount > 0) {
+        Surface(
+          onClick = { vm.syncOfflineQueue(false) },
+          color = NelGoldBg,
+          shape = RoundedCornerShape(999.dp)
+        ) {
+          Text(
+            text = if (vm.isSyncing) "Syncing..." else "⏳ $pendingCount Sync",
+            color = NelGoldInk,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+          )
+        }
+      }
+    }
+
+    // OpenStreetMap Card
+    Card(
+      colors = CardDefaults.cardColors(containerColor = Color.White),
+      shape = RoundedCornerShape(20.dp),
+      border = BorderStroke(1.dp, NelLine)
+    ) {
+      Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val pendingMarkers = vm.offlineQueue.map {
+          MapPoleMarker(it.localPoleId, it.poleType, it.lat, it.lng, isOwn = true, isPendingOffline = true)
+        }
+        OsmPoleMapView(
+          markers = vm.mapMarkers + pendingMarkers,
+          myLat = vm.currentFix?.lat,
+          myLng = vm.currentFix?.lng,
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(195.dp)
+            .clip(RoundedCornerShape(14.dp))
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+          Text("🟢 Pole   🟡 Pending   🔵 Me", fontSize = 11.sp, color = NelMuted)
+          TextButton(onClick = onOpenLocDetails) {
+            Text("📊 Accuracy & Steps", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+          }
+        }
+      }
+    }
+
+    // Main 3-Click Card
+    Card(
+      colors = CardDefaults.cardColors(containerColor = Color.White),
+      shape = RoundedCornerShape(22.dp),
+      border = BorderStroke(1.dp, NelLine)
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(
+          onClick = onGetLocation,
+          enabled = !vm.isLocating,
+          colors = ButtonDefaults.buttonColors(containerColor = NelGoldBg, contentColor = NelInk),
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth().height(58.dp)
+        ) {
+          if (vm.isLocating) {
+            CircularProgressIndicator(color = NelInk, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Getting Fast GPS...", fontWeight = FontWeight.Bold)
+          } else {
+            Text(
+              text = if (ta) "📍 இடம் எடு (Get Current Location)" else "📍 Get Current Location",
+              fontSize = 16.sp,
+              fontWeight = FontWeight.ExtraBold
+            )
+          }
+        }
+
+        Surface(
+          color = Color(0xFFF5FAF6),
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, NelLine)
+        ) {
+          Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+              Text("Detected Address", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NelGreen)
+              vm.currentFix?.let {
+                Text("±${"%.1f".format(it.accuracyMeters)}m", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NelMuted)
+              }
+            }
+            Text(
+              text = vm.detectedAddress.ifBlank { "Tap \"Get Current Location\" above" },
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = NelInk
+            )
+          }
+        }
+
+        val dup = vm.duplicateMatch
+        if (dup != null) {
+          Surface(color = Color(0xFFFFF0EE), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Color(0xFFF2BFBA))) {
+            Text(
+              text = "🚫 Already Surveyed! (${dup.poleId} · ${dup.distanceMeters}m away). Re-survey blocked.",
+              color = NelRed,
+              fontWeight = FontWeight.Bold,
+              fontSize = 13.sp,
+              modifier = Modifier.fillMaxWidth().padding(12.dp)
+            )
+          }
+        } else if (vm.currentFix != null) {
+          Surface(color = NelMint, shape = RoundedCornerShape(14.dp)) {
+            Text(
+              text = "✅ Location Verified — Select Pole Type & Submit",
+              color = NelGreen,
+              fontWeight = FontWeight.Bold,
+              fontSize = 13.sp,
+              modifier = Modifier.fillMaxWidth().padding(12.dp)
+            )
+          }
+        }
+
+        Text(
+          text = if (ta) "கம்பத்தின் வகையைத் தேர்வு செய்யவும்" else "Select Electric Pole Type",
+          fontWeight = FontWeight.ExtraBold,
+          fontSize = 14.sp
+        )
+
+        val rows = PoleType.entries.chunked(2)
+        rows.forEach { pair ->
+          Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            pair.forEach { pt ->
+              val selected = vm.selectedPoleType == pt
+              Surface(
+                onClick = { vm.selectPoleType(pt) },
+                color = if (selected) NelMint else Color.White,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) NelGreen else NelLine),
+                modifier = Modifier.weight(1f)
+              ) {
+                Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                  PoleIconCanvas(pt, modifier = Modifier.fillMaxWidth().height(72.dp))
+                  Spacer(Modifier.height(6.dp))
+                  Text(if (ta) pt.ta else pt.en, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  Text(if (ta) pt.en else pt.ta, fontSize = 11.sp, color = NelMuted, maxLines = 1)
+                }
+              }
+            }
+          }
+        }
+
+        Button(
+          onClick = { vm.submitCurrentSurvey() },
+          enabled = vm.currentFix != null && vm.selectedPoleType != null && vm.duplicateMatch == null && !vm.isSubmitting,
+          colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+          shape = RoundedCornerShape(18.dp),
+          modifier = Modifier.fillMaxWidth().height(58.dp)
+        ) {
+          if (vm.isSubmitting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp))
+          else Text(if (ta) "✓ சேமி (Submit Survey)" else "✓ Submit Survey", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+        }
+      }
+    }
+  }
+}
+
+/* ==================== SURVEYOR PAGE 2: DASHBOARD ==================== */
+
+@Composable
+private fun SurveyorDashboardPage(
+  vm: MainScreenViewModel,
+  onOpenSalary: () -> Unit,
+  onOpenHistory: () -> Unit,
+  onOpenNotifs: () -> Unit,
+  onOpenGiftReq: () -> Unit,
+  onOpenMyOrders: () -> Unit,
+  onOpenShoppingApp: (String) -> Unit
+) {
+  val d = vm.dashboardData
+  val sal = d?.salary
+  val wal = d?.wallet
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
+      .padding(14.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp)
+  ) {
+    // Salary Card
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, NelLine)) {
+      Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+          Column {
+            Text("SALARY OVERVIEW / சம்பள விவரம்", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NelGreen)
+            Text(vm.session?.name ?: "Surveyor", fontSize = 14.sp, color = NelMuted)
+          }
+          OutlinedButton(onClick = { vm.refreshSurveyorDashboard(false) }) { Text("↻ Refresh", fontSize = 12.sp) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          StatBox("Monthly Salary", "₹${"%.0f".format(sal?.monthlySalary ?: 0.0)}", Modifier.weight(1f))
+          StatBox("Paid / வழங்கியது", "₹${"%.0f".format(sal?.paidSalary ?: 0.0)}", Modifier.weight(1f), NelGreen)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          StatBox("Pending / நிலுவை", "₹${"%.0f".format(sal?.pendingSalary ?: 0.0)}", Modifier.weight(1f), NelGoldInk)
+          StatBox("Total / Today Poles", "${d?.totalPoles ?: 0} / ${d?.todayPoles ?: 0}", Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          OutlinedButton(onClick = onOpenSalary, modifier = Modifier.weight(1f)) { Text("💰 Salary", fontSize = 12.sp) }
+          OutlinedButton(onClick = onOpenHistory, modifier = Modifier.weight(1f)) { Text("📜 History", fontSize = 12.sp) }
+          OutlinedButton(onClick = onOpenNotifs, modifier = Modifier.weight(1f)) { Text("🔔 ${d?.unreadNotifications ?: 0}", fontSize = 12.sp) }
+        }
+      }
+    }
+
+    // Gift Wallet & Orders Card
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, NelLine)) {
+      Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("GIFT WALLET & ORDERS / பரிசு", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NelGreen)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          StatBox("Available Gift", "₹${"%.2f".format(wal?.availableBalance ?: 0.0)}", Modifier.weight(1f), NelGreen)
+          StatBox("Reserved / Spent", "₹${"%.0f".format(wal?.reservedAmount ?: 0.0)} / ₹${"%.0f".format(wal?.spentAmount ?: 0.0)}", Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          OutlinedButton(onClick = { onOpenShoppingApp("https://www.amazon.in") }, modifier = Modifier.weight(1f)) { Text("Amazon", fontSize = 12.sp) }
+          OutlinedButton(onClick = { onOpenShoppingApp("https://www.flipkart.com") }, modifier = Modifier.weight(1f)) { Text("Flipkart", fontSize = 12.sp) }
+          OutlinedButton(onClick = { onOpenShoppingApp("https://www.meesho.com") }, modifier = Modifier.weight(1f)) { Text("Meesho", fontSize = 12.sp) }
+        }
+        Button(
+          onClick = onOpenGiftReq,
+          colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth().height(54.dp)
+        ) {
+          Text("🎁 Request Gift Order", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        }
+        OutlinedButton(
+          onClick = onOpenMyOrders,
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth().height(50.dp)
+        ) {
+          Text("📦 My Gift Orders (${d?.orders?.size ?: 0})", fontWeight = FontWeight.Bold)
+        }
+      }
+    }
+  }
+}
+
+/* ==================== ADMIN 2-PAGE VIEWS ==================== */
+
+@Composable
+private fun AdminOverviewPage(
+  vm: MainScreenViewModel,
+  onOpenSalaryEdit: (AdminSurveyorSummary) -> Unit,
+  onOpenNotify: () -> Unit,
+  onOpenNotificationAccess: () -> Unit
+) {
+  val adm = vm.adminData
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
+      .padding(14.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp)
+  ) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, NelLine)) {
+      Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+          Text("🛡 ADMIN OVERVIEW", fontWeight = FontWeight.ExtraBold, color = NelGreen)
+          OutlinedButton(onClick = { vm.refreshAdminOverview() }) { Text("↻ Refresh", fontSize = 12.sp) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          StatBox("Total / Today Poles", "${adm?.totalPoles ?: 0} / ${adm?.todayPoles ?: 0}", Modifier.weight(1f))
+          StatBox("Pending Salary", "₹${"%.0f".format(adm?.pendingSalaryTotal ?: 0.0)}", Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          Button(onClick = onOpenNotify, colors = ButtonDefaults.buttonColors(containerColor = NelGreen), modifier = Modifier.weight(1f)) {
+            Text("📣 Notify", fontSize = 12.sp)
+          }
+          OutlinedButton(onClick = onOpenNotificationAccess, modifier = Modifier.weight(1f)) {
+            Text("🔔 Auto-Track", fontSize = 12.sp)
+          }
+        }
+      }
+    }
+
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, NelLine)) {
+      OsmPoleMapView(
+        markers = adm?.markers ?: emptyList(),
+        myLat = null,
+        myLng = null,
+        modifier = Modifier.fillMaxWidth().height(190.dp).padding(10.dp).clip(RoundedCornerShape(14.dp))
+      )
+    }
+
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, NelLine)) {
+      Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Surveyors & Salary", fontWeight = FontWeight.Bold)
+        (adm?.surveyors ?: emptyList()).forEach { s ->
+          Surface(color = NelBg, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, NelLine)) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(12.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text("${s.name} (${s.poleCount} poles)", fontWeight = FontWeight.Bold)
+                Text("Paid: ₹${"%.0f".format(s.paidSalary)} | Pending: ₹${"%.0f".format(s.pendingSalary)}", fontSize = 12.sp, color = NelMuted)
+              }
+              OutlinedButton(onClick = { onOpenSalaryEdit(s) }) { Text("Edit Salary", fontSize = 11.sp) }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun AdminGiftOrdersPage(
+  vm: MainScreenViewModel,
+  onManageOrder: (GiftOrderItem) -> Unit,
+  onOpenLink: (String) -> Unit,
+  onCopyAddress: (String) -> Unit
+) {
+  val orders = vm.adminData?.orders ?: emptyList()
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
+      .padding(14.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp)
+  ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+      Text("🎁 Gift Order Requests (${orders.size})", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+      OutlinedButton(onClick = { vm.adminPollGmail() }) { Text("✉ Sync Gmail", fontSize = 12.sp) }
+    }
+    if (orders.isEmpty()) {
+      Text("No gift orders yet.", color = NelMuted)
+    } else {
+      orders.forEach { o ->
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, NelLine)) {
+          Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+              Text("${o.surveyorName} · ${o.platform}", fontWeight = FontWeight.Bold)
+              StatusPill(o.orderStatus, NelMint, NelGreen)
+            }
+            Text("${o.productName} (₹${"%.2f".format(o.reservedAmount)})", fontWeight = FontWeight.SemiBold)
+            val fullAddr = "${o.receiverName}, ${o.receiverMobile}, ${o.deliveryAddress} - ${o.deliveryPincode}"
+            Text("Deliver: $fullAddr", fontSize = 12.sp, color = NelMuted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(onClick = { onOpenLink(o.productUrl) }) { Text("↗ Link", fontSize = 12.sp) }
+              OutlinedButton(onClick = { onCopyAddress(fullAddr) }) { Text("Copy Addr", fontSize = 12.sp) }
+              Button(onClick = { onManageOrder(o) }, colors = ButtonDefaults.buttonColors(containerColor = NelGreen)) {
+                Text("Update", fontSize = 12.sp)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/* ==================== BOTTOM SHEETS ==================== */
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GiftRequestBottomSheet(
+  availBalance: Double,
+  savedAddress: DeliveryAddressBook,
+  initialUrl: String,
+  defaultReceiver: String,
+  defaultPhone: String,
+  onDismiss: () -> Unit,
+  onSubmit: (String, String, String, String, DeliveryAddressBook) -> Unit
+) {
+  var platform by remember { mutableStateOf(detectPlatform(initialUrl)) }
+  var url by remember { mutableStateOf(initialUrl) }
+  var productName by remember { mutableStateOf("") }
+  var price by remember { mutableStateOf("") }
+  var recName by remember { mutableStateOf(savedAddress.receiverName.ifBlank { defaultReceiver }) }
+  var recMobile by remember { mutableStateOf(savedAddress.receiverMobile.ifBlank { defaultPhone }) }
+  var address by remember { mutableStateOf(savedAddress.deliveryAddress) }
+  var pincode by remember { mutableStateOf(savedAddress.deliveryPincode) }
+
+  ModalBottomSheet(onDismissRequest = onDismiss) {
+    Column(
+      modifier = Modifier
+        .padding(16.dp)
+        .verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Text("🎁 Request Gift Order (Avail: ₹${"%.2f".format(availBalance)})", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Amazon", "Flipkart", "Meesho").forEach { p ->
+          FilterChip(selected = platform == p, onClick = { platform = p }, label = { Text(p) })
+        }
+      }
+      OutlinedTextField(value = url, onValueChange = { url = it; platform = detectPlatform(it) }, label = { Text("Product Link (https://...)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = productName, onValueChange = { productName = it }, label = { Text("Product Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = price, onValueChange = { price = it }, label = { Text("Product Price (₹)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+      HorizontalDivider(color = NelLine)
+      Text("Delivery Address (Not Pole Location)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+      OutlinedTextField(value = recName, onValueChange = { recName = it }, label = { Text("Receiver Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = recMobile, onValueChange = { recMobile = it.take(10) }, label = { Text("10-Digit Mobile") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Full Address") }, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = pincode, onValueChange = { pincode = it.take(6) }, label = { Text("6-Digit Pincode") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+      Button(
+        onClick = { onSubmit(platform, url, productName, price, DeliveryAddressBook(recName, recMobile, address, pincode)) },
+        colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+        modifier = Modifier.fillMaxWidth().height(54.dp),
+        shape = RoundedCornerShape(14.dp)
+      ) {
+        Text("Submit Order Request →", fontWeight = FontWeight.Bold)
+      }
+      Spacer(Modifier.height(18.dp))
     }
   }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun StepBasicDetails(
-  survey: PoleSurveyState,
-  isSubmitting: Boolean,
-  onUpdate: ((PoleSurveyState) -> PoleSurveyState) -> Unit,
-  onQuickSubmit: () -> Unit
+private fun MyOrdersBottomSheet(
+  orders: List<GiftOrderItem>,
+  onDismiss: () -> Unit,
+  onCancel: (GiftOrderItem) -> Unit,
+  onTrack: (String) -> Unit
 ) {
-  var districtExpanded by remember { mutableStateOf(false) }
-
-  SectionCard {
-    OutlinedTextField(
-      value = survey.surveyor,
-      onValueChange = { value -> onUpdate { it.copy(surveyor = value) } },
-      label = { Text("Surveyor Name * (Gift account)") },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth()
-    )
-
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-      OutlinedTextField(
-        value = survey.poleId,
-        onValueChange = { value -> onUpdate { it.copy(poleId = value) } },
-        enabled = !survey.noPoleId,
-        label = { Text("Pole Name / ID (ecpo-1, ecpo-2...)") },
-        singleLine = true,
-        modifier = Modifier.weight(1f)
-      )
-      Spacer(Modifier.width(8.dp))
-      Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Checkbox(
-          checked = survey.noPoleId,
-          onCheckedChange = { checked ->
-            onUpdate { it.copy(noPoleId = checked, poleId = if (checked) "" else it.poleId) }
-          }
-        )
-        Text("No ID", fontSize = 11.sp, color = NelMuted)
-      }
-    }
-
-    OutlinedTextField(
-      value = survey.street,
-      onValueChange = { value -> onUpdate { it.copy(street = value) } },
-      label = { Text("Street / தெரு (Auto-filled, editable)") },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth()
-    )
-
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-      OutlinedTextField(
-        value = survey.area,
-        onValueChange = { value -> onUpdate { it.copy(area = value) } },
-        label = { Text("Area / பகுதி") },
-        singleLine = true,
-        modifier = Modifier.weight(1f)
-      )
-      OutlinedTextField(
-        value = survey.village,
-        onValueChange = { value -> onUpdate { it.copy(village = value) } },
-        label = { Text("Village / ஊர்") },
-        singleLine = true,
-        modifier = Modifier.weight(1f)
-      )
-    }
-
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-      OutlinedTextField(
-        value = survey.pincode,
-        onValueChange = { value -> onUpdate { it.copy(pincode = value) } },
-        label = { Text("Pincode") },
-        singleLine = true,
-        modifier = Modifier.weight(1f)
-      )
-      ExposedDropdownMenuBox(
-        expanded = districtExpanded,
-        onExpandedChange = { districtExpanded = !districtExpanded },
-        modifier = Modifier.weight(1.4f)
-      ) {
-        OutlinedTextField(
-          value = survey.district,
-          onValueChange = { value -> onUpdate { it.copy(district = value) } },
-          label = { Text("District / மாவட்டம்") },
-          trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = districtExpanded) },
-          singleLine = true,
-          modifier = Modifier
-            .fillMaxWidth()
-            .menuAnchor()
-        )
-        ExposedDropdownMenu(
-          expanded = districtExpanded,
-          onDismissRequest = { districtExpanded = false }
-        ) {
-          SurveyCatalog.districts.forEach { d ->
-            DropdownMenuItem(
-              text = { Text(d) },
-              onClick = {
-                onUpdate { it.copy(district = d) }
-                districtExpanded = false
-              }
-            )
-          }
-        }
-      }
-    }
-
-    OutlinedTextField(
-      value = survey.localBody,
-      onValueChange = { value -> onUpdate { it.copy(localBody = value) } },
-      label = { Text("Local Body / உள்ளாட்சி") },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth()
-    )
-
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-      OutlinedTextField(
-        value = survey.taluk,
-        onValueChange = { value -> onUpdate { it.copy(taluk = value) } },
-        label = { Text("Taluk / தாலுகா") },
-        singleLine = true,
-        modifier = Modifier.weight(1f)
-      )
-      OutlinedTextField(
-        value = survey.ward,
-        onValueChange = { value -> onUpdate { it.copy(ward = value) } },
-        label = { Text("Ward / வார்டு") },
-        singleLine = true,
-        modifier = Modifier.weight(1f)
-      )
-    }
-
-    OutlinedTextField(
-      value = survey.landmark,
-      onValueChange = { value -> onUpdate { it.copy(landmark = value) } },
-      label = { Text("Nearest Landmark") },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth()
-    )
-
-    Text("கம்ப எண் உள்ளதா? (Pole number present)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      listOf("yes" to "ஆம் / Yes", "no" to "இல்லை / No", "unknown" to "தெரியவில்லை").forEach { (k, label) ->
-        ChoiceChip(
-          selected = survey.poleNumberPresent == k,
-          label = label,
-          onClick = { onUpdate { it.copy(poleNumberPresent = k) } }
-        )
-      }
-    }
-
-    HorizontalDivider(color = NelLine)
-    Text("Type of Pole (Visual Selection)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NelInk)
-    PoleTypeVisualGrid(
-      selectedType = survey.poleType,
-      onSelect = { key -> onUpdate { it.copy(poleType = key) } }
-    )
-
-    Button(
-      onClick = onQuickSubmit,
-      enabled = !isSubmitting,
-      colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
-      modifier = Modifier.fillMaxWidth(),
-      shape = RoundedCornerShape(12.dp)
-    ) {
-      Text(
-        text = if (isSubmitting) "Saving to Google Sheet..." else "⚡ Submit Quick Survey & Generate QR",
-        fontWeight = FontWeight.Bold
-      )
-    }
-  }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun StepGpsLocation(
-  survey: PoleSurveyState,
-  isCheckingNearby: Boolean,
-  onUpdate: ((PoleSurveyState) -> PoleSurveyState) -> Unit,
-  onCaptureGps: () -> Unit,
-  onCheckNearby: () -> Unit
-) {
-  SectionCard {
-    Button(
-      onClick = onCaptureGps,
-      colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
-      modifier = Modifier.fillMaxWidth(),
-      shape = RoundedCornerShape(12.dp)
-    ) {
-      Text("📍 Capture GPS & Auto-fill Address", fontWeight = FontWeight.Bold)
-    }
-
-    OutlinedButton(
-      onClick = onCheckNearby,
-      enabled = !isCheckingNearby,
-      modifier = Modifier.fillMaxWidth(),
-      shape = RoundedCornerShape(12.dp)
-    ) {
-      Text(
-        text = if (isCheckingNearby) "Checking 10m radius..." else "🔍 Check Already Surveyed within 10m",
-        fontWeight = FontWeight.SemiBold
-      )
-    }
-
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-      OutlinedTextField(
-        value = survey.lat,
-        onValueChange = { v -> onUpdate { it.copy(lat = v) } },
-        label = { Text("Latitude") },
-        singleLine = true,
-        modifier = Modifier.weight(1f)
-      )
-      OutlinedTextField(
-        value = survey.lng,
-        onValueChange = { v -> onUpdate { it.copy(lng = v) } },
-        label = { Text("Longitude") },
-        singleLine = true,
-        modifier = Modifier.weight(1f)
-      )
-    }
-
-    OutlinedTextField(
-      value = survey.accuracy,
-      onValueChange = { v -> onUpdate { it.copy(accuracy = v) } },
-      label = { Text("Accuracy (meters)") },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth()
-    )
-
-    Text("Location Source", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      SurveyCatalog.locationSources.forEach { src ->
-        ChoiceChip(
-          selected = survey.locationSource == src,
-          label = src,
-          onClick = { onUpdate { it.copy(locationSource = src) } }
-        )
-      }
-    }
-  }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun StepPoleTypeAndPurpose(
-  survey: PoleSurveyState,
-  onUpdate: ((PoleSurveyState) -> PoleSurveyState) -> Unit,
-  onTogglePurpose: (String) -> Unit
-) {
-  SectionCard {
-    Text("Type of Pole *", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NelInk)
-    PoleTypeVisualGrid(
-      selectedType = survey.poleType,
-      onSelect = { key -> onUpdate { it.copy(poleType = key) } }
-    )
-
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      SurveyCatalog.poleTypes.drop(4).forEach { (key, eng, tam) ->
-        ChoiceChip(
-          selected = survey.poleType == key,
-          label = "$tam ($eng)",
-          onClick = { onUpdate { it.copy(poleType = key) } }
-        )
-      }
-    }
-
-    HorizontalDivider(color = NelLine)
-    Text("Purpose (Multi-select)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NelInk)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      SurveyCatalog.purposes.forEach { (k, label) ->
-        ChoiceChip(
-          selected = survey.purposes.contains(k),
-          label = label,
-          onClick = { onTogglePurpose(k) }
-        )
-      }
-    }
-
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-      OutlinedTextField(
-        value = survey.height,
-        onValueChange = { v -> onUpdate { it.copy(height = v) } },
-        label = { Text("Height (meters)") },
-        singleLine = true,
-        modifier = Modifier.weight(1f)
-      )
-      OutlinedTextField(
-        value = survey.installation,
-        onValueChange = { v -> onUpdate { it.copy(installation = v) } },
-        label = { Text("Install Year") },
-        singleLine = true,
-        modifier = Modifier.weight(1f)
-      )
-    }
-  }
-}
-
-@Composable
-private fun PoleTypeVisualGrid(
-  selectedType: String,
-  onSelect: (String) -> Unit
-) {
-  val mainFour = SurveyCatalog.poleTypes.take(4)
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    mainFour.chunked(2).forEach { pair ->
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        pair.forEach { (key, eng, tam) ->
-          val selected = selectedType == key
-          Surface(
-            onClick = { onSelect(key) },
-            color = if (selected) NelMint else Color.White,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) NelGreen else NelLine),
-            modifier = Modifier.weight(1f)
-          ) {
-            Column {
-              PoleIllustration(
-                type = key,
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height(104.dp)
-              )
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(eng, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NelInk)
-                  Text(tam, fontSize = 10.sp, color = NelMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (selected) {
-                  Text("✓", color = NelGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun PoleIllustration(type: String, modifier: Modifier = Modifier) {
-  Canvas(modifier = modifier) {
-    val w = size.width
-    val h = size.height
-    val sky = when (type) {
-      "steel" -> Color(0xFFE4EDF2)
-      "lattice" -> Color(0xFFE8EFE9)
-      "wood" -> Color(0xFFF3EFE6)
-      else -> Color(0xFFE6EFEA)
-    }
-    val ground = when (type) {
-      "steel" -> Color(0xFFC3D4DE)
-      "lattice" -> Color(0xFFC9D9CC)
-      "wood" -> Color(0xFFD9CFB9)
-      else -> Color(0xFFC7D8CE)
-    }
-    drawRect(color = sky, size = Size(w, h))
-    drawRect(color = ground, topLeft = Offset(0f, h * 0.78f), size = Size(w, h * 0.22f))
-
-    val cx = w / 2f
-    when (type) {
-      "concrete" -> {
-        val path = Path().apply {
-          moveTo(cx - w * 0.04f, h * 0.12f)
-          lineTo(cx + w * 0.04f, h * 0.12f)
-          lineTo(cx + w * 0.06f, h * 0.84f)
-          lineTo(cx - w * 0.06f, h * 0.84f)
-          close()
-        }
-        drawPath(path, color = Color(0xFF9EA7A3))
-        drawPath(path, color = Color(0xFF5F6B66), style = Stroke(width = 3f))
-        drawRoundRect(
-          color = Color(0xFF6B7772),
-          topLeft = Offset(cx - w * 0.18f, h * 0.22f),
-          size = Size(w * 0.36f, h * 0.05f),
-          cornerRadius = CornerRadius(4f, 4f)
-        )
-        listOf(-0.12f, 0f, 0.12f).forEach { dx ->
-          drawCircle(color = NelGreen, radius = 6f, center = Offset(cx + w * dx, h * 0.19f))
-        }
-        drawLine(Color(0xFF31443C), Offset(w * 0.08f, h * 0.17f), Offset(w * 0.92f, h * 0.17f), strokeWidth = 2.5f)
-      }
-      "steel" -> {
-        drawRoundRect(
-          color = Color(0xFF607D8B),
-          topLeft = Offset(cx - w * 0.035f, h * 0.14f),
-          size = Size(w * 0.07f, h * 0.70f),
-          cornerRadius = CornerRadius(5f, 5f)
-        )
-        drawRect(Color(0xFF455A64), topLeft = Offset(cx - w * 0.05f, h * 0.56f), size = Size(w * 0.10f, h * 0.05f))
-        drawRect(Color(0xFF455A64), topLeft = Offset(cx - w * 0.06f, h * 0.78f), size = Size(w * 0.12f, h * 0.07f))
-        val arm = Path().apply {
-          moveTo(cx, h * 0.18f)
-          quadraticTo(cx + w * 0.12f, h * 0.08f, cx + w * 0.20f, h * 0.18f)
-        }
-        drawPath(arm, color = Color(0xFF37474F), style = Stroke(width = 6f, cap = StrokeCap.Round))
-        drawOval(color = Color(0xFFF6DF88), topLeft = Offset(cx + w * 0.16f, h * 0.16f), size = Size(w * 0.08f, h * 0.06f))
-      }
-      "lattice" -> {
-        val frame = Path().apply {
-          moveTo(cx - w * 0.05f, h * 0.13f)
-          lineTo(cx + w * 0.05f, h * 0.13f)
-          lineTo(cx + w * 0.11f, h * 0.84f)
-          lineTo(cx - w * 0.11f, h * 0.84f)
-          close()
-        }
-        drawPath(frame, color = Color(0xFF455A64), style = Stroke(width = 4f))
-        listOf(0.28f to 0.46f, 0.46f to 0.65f, 0.65f to 0.84f).forEach { (y1, y2) ->
-          drawLine(Color(0xFF455A64), Offset(cx - w * 0.06f, h * y1), Offset(cx + w * 0.08f, h * y2), strokeWidth = 2.5f)
-          drawLine(Color(0xFF455A64), Offset(cx + w * 0.06f, h * y1), Offset(cx - w * 0.08f, h * y2), strokeWidth = 2.5f)
-        }
-        drawRect(Color(0xFF37474F), topLeft = Offset(cx - w * 0.17f, h * 0.18f), size = Size(w * 0.34f, h * 0.04f))
-      }
-      "wood" -> {
-        drawRoundRect(
-          color = Color(0xFF8D6E63),
-          topLeft = Offset(cx - w * 0.04f, h * 0.13f),
-          size = Size(w * 0.08f, h * 0.71f),
-          cornerRadius = CornerRadius(6f, 6f)
-        )
-        drawLine(Color(0xFF6D4C41), Offset(cx - w * 0.015f, h * 0.25f), Offset(cx - w * 0.015f, h * 0.72f), strokeWidth = 2f)
-        drawLine(Color(0xFF6D4C41), Offset(cx + w * 0.015f, h * 0.34f), Offset(cx + w * 0.015f, h * 0.77f), strokeWidth = 2f)
-        drawRoundRect(
-          color = Color(0xFF5D4037),
-          topLeft = Offset(cx - w * 0.15f, h * 0.21f),
-          size = Size(w * 0.30f, h * 0.045f),
-          cornerRadius = CornerRadius(3f, 3f)
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun ConditionBadgeIllustration(condition: String, modifier: Modifier = Modifier) {
-  Canvas(modifier = modifier) {
-    val w = size.width
-    val h = size.height
-    val cx = w / 2f
-    val cy = h / 2f
-    when (condition) {
-      "good" -> {
-        drawCircle(color = NelGreen, radius = w * 0.38f)
-        val p = Path().apply {
-          moveTo(cx - w * 0.18f, cy)
-          lineTo(cx - w * 0.04f, cy + h * 0.15f)
-          lineTo(cx + w * 0.22f, cy - h * 0.16f)
-        }
-        drawPath(p, color = Color.White, style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-      }
-      "crack" -> {
-        drawRoundRect(Color(0xFF9EA7A3), Offset(cx - w * 0.16f, h * 0.1f), Size(w * 0.32f, h * 0.8f), CornerRadius(4f, 4f))
-        val crack = Path().apply {
-          moveTo(cx, h * 0.18f)
-          lineTo(cx - w * 0.07f, h * 0.42f)
-          lineTo(cx + w * 0.06f, h * 0.62f)
-          lineTo(cx - w * 0.04f, h * 0.82f)
-        }
-        drawPath(crack, color = NelRed, style = Stroke(width = 4f, cap = StrokeCap.Round))
-      }
-      "tilted" -> {
-        rotate(degrees = 18f, pivot = Offset(cx, h * 0.85f)) {
-          drawRoundRect(Color(0xFF7D8A84), Offset(cx - w * 0.09f, h * 0.15f), Size(w * 0.18f, h * 0.72f), CornerRadius(4f, 4f))
-        }
-      }
-      "critical" -> {
-        val tri = Path().apply {
-          moveTo(cx, h * 0.14f)
-          lineTo(cx + w * 0.38f, h * 0.84f)
-          lineTo(cx - w * 0.38f, h * 0.84f)
-          close()
-        }
-        drawPath(tri, color = NelRed)
-        drawLine(Color.White, Offset(cx, h * 0.38f), Offset(cx, h * 0.62f), strokeWidth = 4f, cap = StrokeCap.Round)
-        drawCircle(Color.White, radius = 3f, center = Offset(cx, h * 0.73f))
-      }
-      else -> {
-        drawCircle(color = Color(0xFFE5E7EB), radius = w * 0.34f)
-      }
-    }
-  }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun StepConditionAndChecklist(
-  survey: PoleSurveyState,
-  onUpdate: ((PoleSurveyState) -> PoleSurveyState) -> Unit,
-  onAnswer: (String, String) -> Unit
-) {
-  SectionCard {
-    Text("Overall Pole Condition *", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NelInk)
-    SurveyCatalog.conditions.forEach { (key, eng, tam) ->
-      val selected = survey.condition == key
-      Surface(
-        onClick = { onUpdate { it.copy(condition = key) } },
-        color = if (selected) NelMint else Color.White,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) NelGreen else NelLine),
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Row(
-          modifier = Modifier.padding(10.dp),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          ConditionBadgeIllustration(condition = key, modifier = Modifier.size(38.dp))
-          Column(modifier = Modifier.weight(1f)) {
-            Text(tam, fontWeight = FontWeight.Bold, color = NelInk, fontSize = 14.sp)
-            Text(eng, color = NelMuted, fontSize = 12.sp)
-          }
-          if (selected) Text("✓", color = NelGreen, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        }
-      }
-    }
-
-    HorizontalDivider(color = NelLine)
-    Text("Inspection Checklist", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NelInk)
-    SurveyCatalog.checklistQuestions.forEach { (key, tam, eng) ->
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("$tam ($eng)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = NelInk)
-        val opts = if (key == "replace") SurveyCatalog.replaceOptions else SurveyCatalog.standardOptions
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          opts.forEach { (optKey, optLabel) ->
-            ChoiceChip(
-              selected = survey.checklist[key] == optKey,
-              label = optLabel,
-              onClick = { onAnswer(key, optKey) }
-            )
-          }
-        }
-      }
-    }
-
-    OutlinedTextField(
-      value = survey.lastInspection,
-      onValueChange = { v -> onUpdate { it.copy(lastInspection = v) } },
-      label = { Text("Last Inspection Date (YYYY-MM-DD)") },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth()
-    )
-
-    Text("Maintenance Status", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      SurveyCatalog.maintenanceOptions.forEach { m ->
-        ChoiceChip(
-          selected = survey.maintenance == m,
-          label = m,
-          onClick = { onUpdate { it.copy(maintenance = m) } }
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun StepPhotosAndNotes(
-  survey: PoleSurveyState,
-  onUpdate: ((PoleSurveyState) -> PoleSurveyState) -> Unit,
-  onCapturePhoto: (String) -> Unit,
-  onPickGallery: (String) -> Unit,
-  onRemovePhoto: (String) -> Unit
-) {
-  SectionCard {
-    Text("Pole Photos (Saved in Google Drive)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NelInk)
-    SurveyCatalog.photoSlots.forEach { (slot, tam, eng) ->
-      PhotoSlotCard(
-        slotKey = slot,
-        title = "$tam ($eng)",
-        photo = survey.photos[slot],
-        onCamera = { onCapturePhoto(slot) },
-        onGallery = { onPickGallery(slot) },
-        onRemove = { onRemovePhoto(slot) }
-      )
-    }
-
-    OutlinedTextField(
-      value = survey.notes,
-      onValueChange = { v -> onUpdate { it.copy(notes = v) } },
-      label = { Text("Additional Field Notes") },
-      minLines = 3,
-      modifier = Modifier.fillMaxWidth()
-    )
-  }
-}
-
-@Composable
-private fun PhotoSlotCard(
-  slotKey: String,
-  title: String,
-  photo: PhotoItem?,
-  onCamera: () -> Unit,
-  onGallery: () -> Unit,
-  onRemove: () -> Unit
-) {
-  val previewBitmap = remember(photo?.dataUrl) { decodeDataUrlBitmap(photo?.dataUrl.orEmpty()) }
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    border = BorderStroke(1.dp, NelLine),
-    color = Color(0xFFFAFAFA),
-    modifier = Modifier.fillMaxWidth()
-  ) {
-    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = NelInk)
-        if (photo != null) {
-          Text(
-            text = if (photo.uploaded) "✓ Drive" else "Attached",
-            color = NelGreen,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold
-          )
-        }
-      }
-
-      if (previewBitmap != null) {
-        Image(
-          bitmap = previewBitmap,
-          contentDescription = slotKey,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(150.dp)
-            .clip(RoundedCornerShape(10.dp))
-        )
-      }
-
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        OutlinedButton(onClick = onCamera, modifier = Modifier.weight(1f)) {
-          Text("📷 Camera", fontSize = 12.sp)
-        }
-        OutlinedButton(onClick = onGallery, modifier = Modifier.weight(1f)) {
-          Text("🖼 Gallery", fontSize = 12.sp)
-        }
-        if (photo != null) {
-          TextButton(onClick = onRemove) {
-            Text("Remove", color = NelRed, fontSize = 12.sp)
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun StepReviewAndSubmit(
-  survey: PoleSurveyState,
-  giftSummary: GiftSummary
-) {
-  SectionCard {
-    Text("Survey Summary", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NelInk)
-    SummaryLine("Surveyor", survey.surveyor)
-    SummaryLine("Pole Name / ID", if (survey.noPoleId) "No ID" else survey.poleId.ifBlank { "-" })
-    SummaryLine("Street", survey.street.ifBlank { "-" })
-    SummaryLine("Area / Village", "${survey.area} ${survey.village}".trim().ifBlank { "-" })
-    SummaryLine("Pincode / District", "${survey.pincode} ${survey.district}".trim().ifBlank { "-" })
-    SummaryLine("GPS", if (survey.lat.isNotBlank()) "${survey.lat}, ${survey.lng}" else "Not captured")
-    SummaryLine("Pole Type", survey.poleType.ifBlank { "-" })
-    SummaryLine("Condition", survey.condition.ifBlank { "-" })
-    SummaryLine("Photos", "${survey.photos.size} attached")
-
-    Surface(
-      color = NelGoldBg,
-      shape = RoundedCornerShape(12.dp),
-      border = BorderStroke(1.dp, Color(0xFFFDE68A)),
-      modifier = Modifier.fillMaxWidth()
-    ) {
-      Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("🎁 Surveyor Gift Reward + QR", fontWeight = FontWeight.Bold, color = NelGoldInk, fontSize = 13.sp)
-        Text(
-          text = "Submitting adds ₹0.20–₹1.00 Gift to ${survey.surveyor.ifBlank { "Surveyor" }} (Bal: ₹${String.format(Locale.US, "%.2f", giftSummary.balance)} / ₹100) and generates a QR code from Google Spreadsheet details.",
-          color = NelGoldInk,
-          fontSize = 12.sp
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun SuccessScreen(
-  state: SuccessBannerState,
-  onCopyQr: (String) -> Unit,
-  onOpenGift: () -> Unit,
-  onOpenSheet: () -> Unit,
-  onOpenFolder: () -> Unit,
-  onNewSurvey: () -> Unit
-) {
-  val qrBitmap = remember(state.qrData) {
-    generateQrBitmap(state.qrData.ifBlank { "NELTECH ELECTRIC POLE\nID: ${state.recordId}" })
-  }
-
-  SectionCard {
-    Text(
-      text = if (state.synced) "✅ Saved to Google Sheet & Drive!" else "💾 Saved Offline (Pending Sync)",
-      fontWeight = FontWeight.Bold,
-      fontSize = 18.sp,
-      color = if (state.synced) NelGreen else NelGoldInk
-    )
-    Text(
-      text = "Pole: ${state.poleId.ifBlank { "-" }}  •  ID: ${state.recordId}",
-      fontWeight = FontWeight.SemiBold,
-      color = NelInk
-    )
-    if (state.rowNumber != null) {
-      Text("Google Sheet Row #${state.rowNumber}", color = NelMuted, fontSize = 13.sp)
-    }
-    if (state.errorNote.isNotBlank()) {
-      Text(state.errorNote, color = NelRed, fontSize = 13.sp)
-    }
-
-    if (qrBitmap != null) {
-      Surface(
-        color = Color(0xFFF9FBFA),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, NelLine),
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Column(
-          modifier = Modifier.padding(14.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-          Text("Google Spreadsheet Pole QR", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = NelGreen)
-          Surface(
-            color = Color.White,
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, NelLine)
-          ) {
-            Image(
-              bitmap = qrBitmap,
-              contentDescription = "Survey QR Code",
-              modifier = Modifier
-                .size(210.dp)
-                .padding(8.dp)
-            )
-          }
-          Text(
-            text = state.qrData,
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace,
-            color = NelInk,
-            modifier = Modifier
-              .fillMaxWidth()
-              .background(Color.White, RoundedCornerShape(8.dp))
-              .padding(8.dp)
-          )
-          OutlinedButton(onClick = { onCopyQr(state.qrData) }, modifier = Modifier.fillMaxWidth()) {
-            Text("📋 Copy QR Details")
-          }
-        }
-      }
-    }
-
-    if (state.synced && state.giftAwarded > 0) {
-      Surface(
-        color = NelGoldBg,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, Color(0xFFFDE68A)),
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text(
-            text = "🎁 +₹${String.format(Locale.US, "%.2f", state.giftAwarded)} credited under Gift!",
-            fontWeight = FontWeight.Bold,
-            color = NelGoldInk,
-            fontSize = 15.sp
-          )
-          Text(
-            text = "Gift Wallet Balance: ₹${String.format(Locale.US, "%.2f", state.giftBalance)} / ₹100.00",
-            color = NelGoldInk,
-            fontSize = 13.sp
-          )
-          if (state.canOrder) {
-            Button(
-              onClick = onOpenGift,
-              colors = ButtonDefaults.buttonColors(containerColor = NelGoldInk)
-            ) {
-              Text("₹100+ Reached! Order via Amazon / Flipkart")
-            }
-          }
-        }
-      }
-    }
-
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-      OutlinedButton(onClick = onOpenSheet, modifier = Modifier.weight(1f)) {
-        Text("Open Sheet")
-      }
-      if (state.folderUrl.isNotBlank()) {
-        OutlinedButton(onClick = onOpenFolder, modifier = Modifier.weight(1f)) {
-          Text("Open Drive")
-        }
-      }
-    }
-
-    Button(
-      onClick = onNewSurvey,
-      colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
-      modifier = Modifier.fillMaxWidth()
-    ) {
-      Text("+ Start Next Pole Survey", fontWeight = FontWeight.Bold)
-    }
-  }
-}
-
-@Composable
-private fun SurveyBottomBar(
-  currentStep: Int,
-  isSubmitting: Boolean,
-  onBack: () -> Unit,
-  onNext: () -> Unit,
-  onSaveDraft: () -> Unit,
-  onSubmit: () -> Unit
-) {
-  Surface(color = Color.White, shadowElevation = 6.dp) {
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .navigationBarsPadding()
-        .padding(horizontal = 12.dp, vertical = 10.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      if (currentStep > 0) {
-        OutlinedButton(onClick = onBack) {
-          Text("Back")
-        }
-      }
-      OutlinedButton(onClick = onSaveDraft) {
-        Text("Draft")
-      }
-      if (currentStep < SurveyCatalog.stepTitles.lastIndex) {
-        Button(
-          onClick = onNext,
-          colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
-          modifier = Modifier.weight(1f)
-        ) {
-          Text("Next ->")
-        }
-      } else {
-        Button(
-          onClick = onSubmit,
-          enabled = !isSubmitting,
-          colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
-          modifier = Modifier.weight(1f)
-        ) {
-          if (isSubmitting) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-          } else {
-            Text("Submit & QR")
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun GiftWalletDialog(
-  summary: GiftSummary,
-  isRefreshing: Boolean,
-  isPlacingOrder: Boolean,
-  onRefresh: () -> Unit,
-  onOpenStore: (String) -> Unit,
-  onSaveOrder: (String, String, String, String) -> Unit,
-  onOpenSheet: () -> Unit,
-  onDismiss: () -> Unit
-) {
-  var platform by remember { mutableStateOf("Amazon") }
-  var amountText by remember(summary.balance) {
-    mutableStateOf(if (summary.balance >= 100.0) String.format(Locale.US, "%.2f", summary.balance) else "100.00")
-  }
-  var orderLink by remember { mutableStateOf("") }
-  var orderNotes by remember { mutableStateOf("") }
-
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Text("🎁 Surveyor Gift Wallet", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        TextButton(onClick = onRefresh, enabled = !isRefreshing) {
-          Text(if (isRefreshing) "..." else "Refresh")
-        }
-      }
-    },
-    text = {
-      Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-      ) {
-        Text("Surveyor: ${summary.surveyor}", fontWeight = FontWeight.SemiBold, color = NelInk)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          StatPill("Balance", "₹${String.format(Locale.US, "%.2f", summary.balance)}", Modifier.weight(1f))
-          StatPill("Earned", "₹${String.format(Locale.US, "%.2f", summary.totalEarned)}", Modifier.weight(1f))
-          StatPill("Ordered", "₹${String.format(Locale.US, "%.2f", summary.totalRedeemed)}", Modifier.weight(1f))
-        }
-
-        val progress = (summary.balance / summary.orderThreshold).toFloat().coerceIn(0f, 1f)
-        LinearProgressIndicator(
-          progress = { progress },
-          color = NelGreen,
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(8.dp)
-            .clip(RoundedCornerShape(999.dp))
-        )
-        Text(
-          text = if (summary.canOrder) {
-            "Unlocked! You can order via Amazon or Flipkart and save the order link to Google Sheets."
-          } else {
-            "Earn ₹0.20 – ₹1.00 random Gift on every survey. Need ₹${String.format(Locale.US, "%.2f", (summary.orderThreshold - summary.balance).coerceAtLeast(0.0))} more to reach ₹100."
-          },
-          fontSize = 12.sp,
-          color = NelMuted
-        )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          OutlinedButton(
-            onClick = { onOpenStore("https://www.amazon.in/") },
-            enabled = summary.canOrder,
-            modifier = Modifier.weight(1f)
-          ) { Text("Amazon") }
-          OutlinedButton(
-            onClick = { onOpenStore("https://www.flipkart.com/") },
-            enabled = summary.canOrder,
-            modifier = Modifier.weight(1f)
-          ) { Text("Flipkart") }
-        }
-
-        HorizontalDivider(color = NelLine)
-        Text("Save Order Link to Spreadsheet", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          listOf("Amazon", "Flipkart").forEach { p ->
-            ChoiceChip(selected = platform == p, label = p, onClick = { platform = p })
-          }
-        }
-        OutlinedTextField(
-          value = amountText,
-          onValueChange = { amountText = it },
-          label = { Text("Order Amount (₹)") },
-          singleLine = true,
-          enabled = summary.canOrder,
-          modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-          value = orderLink,
-          onValueChange = { orderLink = it },
-          label = { Text("Amazon / Flipkart Order URL *") },
-          singleLine = true,
-          enabled = summary.canOrder,
-          modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-          value = orderNotes,
-          onValueChange = { orderNotes = it },
-          label = { Text("Product / Order Note") },
-          singleLine = true,
-          enabled = summary.canOrder,
-          modifier = Modifier.fillMaxWidth()
-        )
-        Button(
-          onClick = { onSaveOrder(platform, amountText, orderLink, orderNotes) },
-          enabled = summary.canOrder && !isPlacingOrder,
-          colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Text(if (isPlacingOrder) "Saving..." else "Save Order Link to Sheet")
-        }
-
-        if (summary.recent.isNotEmpty()) {
-          HorizontalDivider(color = NelLine)
-          Text("Recent Gift Activity", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-          summary.recent.take(6).forEach { tx ->
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text("${tx.entryType} (${tx.platform})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text(tx.surveyId.ifBlank { tx.orderLink }, fontSize = 11.sp, color = NelMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-              }
-              Text(
-                text = (if (tx.amount >= 0) "+" else "") + "₹${String.format(Locale.US, "%.2f", tx.amount)}",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (tx.amount >= 0) NelGreen else NelRed
-              )
-            }
-          }
-        }
-      }
-    },
-    confirmButton = {
-      TextButton(onClick = onOpenSheet) { Text("Open Sheet") }
-    },
-    dismissButton = {
-      TextButton(onClick = onDismiss) { Text("Close") }
-    }
-  )
-}
-
-@Composable
-private fun SettingsDialog(
-  endpointUrl: String,
-  connectionStatus: String,
-  pendingCount: Int,
-  isSyncing: Boolean,
-  onSaveEndpoint: (String) -> Unit,
-  onResetEndpoint: () -> Unit,
-  onTestConnection: () -> Unit,
-  onSyncPending: () -> Unit,
-  onOpenSheet: () -> Unit,
-  onDismiss: () -> Unit
-) {
-  var urlInput by remember(endpointUrl) { mutableStateOf(endpointUrl) }
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text("Cloud Sync Settings", fontWeight = FontWeight.Bold) },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(
-          value = urlInput,
-          onValueChange = { urlInput = it },
-          label = { Text("Worker / Apps Script URL") },
-          modifier = Modifier.fillMaxWidth()
-        )
-        if (connectionStatus.isNotBlank()) {
-          Text(connectionStatus, fontSize = 12.sp, color = NelMuted)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          Button(
-            onClick = { onSaveEndpoint(urlInput) },
-            colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
-            modifier = Modifier.weight(1f)
-          ) { Text("Save URL") }
-          OutlinedButton(onClick = onTestConnection, modifier = Modifier.weight(1f)) {
-            Text("Test")
-          }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          OutlinedButton(
-            onClick = onSyncPending,
-            enabled = pendingCount > 0 && !isSyncing,
-            modifier = Modifier.weight(1f)
-          ) { Text(if (isSyncing) "Syncing..." else "Sync Pending ($pendingCount)") }
-          OutlinedButton(onClick = onResetEndpoint, modifier = Modifier.weight(1f)) {
-            Text("Default URL")
-          }
-        }
-      }
-    },
-    confirmButton = {
-      TextButton(onClick = onOpenSheet) { Text("Open Sheet") }
-    },
-    dismissButton = {
-      TextButton(onClick = onDismiss) { Text("Close") }
-    }
-  )
-}
-
-@Composable
-private fun SavedSurveysDialog(
-  records: List<SavedSurveyRecord>,
-  isSyncing: Boolean,
-  onSyncAll: () -> Unit,
-  onViewQr: (SavedSurveyRecord) -> Unit,
-  onLoadRecord: (SavedSurveyRecord) -> Unit,
-  onDismiss: () -> Unit
-) {
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text("Saved Surveys (${records.size})", fontWeight = FontWeight.Bold) },
-    text = {
-      Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        if (records.isEmpty()) {
-          Text("No surveys saved on this device yet.", color = NelMuted, fontSize = 13.sp)
-        } else {
-          records.forEach { rec ->
-            Surface(
-              shape = RoundedCornerShape(10.dp),
-              border = BorderStroke(1.dp, NelLine),
-              color = Color.White,
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Row(
-                modifier = Modifier.padding(10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(rec.state.poleId.ifBlank { rec.id }, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                  Text(
-                    text = "${rec.state.district.ifBlank { "-" }} • ${if (rec.synced) "Synced" else if (rec.status == "draft") "Draft" else "Pending"}",
-                    fontSize = 11.sp,
-                    color = if (rec.synced) NelGreen else NelGoldInk
-                  )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                  TextButton(onClick = { onViewQr(rec) }) { Text("QR", fontSize = 12.sp) }
-                  TextButton(onClick = { onLoadRecord(rec) }) { Text("Open", fontSize = 12.sp) }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    confirmButton = {
-      TextButton(onClick = onSyncAll, enabled = !isSyncing) {
-        Text(if (isSyncing) "Syncing..." else "Sync Pending")
-      }
-    },
-    dismissButton = {
-      TextButton(onClick = onDismiss) { Text("Close") }
-    }
-  )
-}
-
-@Composable
-private fun SectionCard(content: @Composable () -> Unit) {
-  Card(
-    colors = CardDefaults.cardColors(containerColor = Color.White),
-    shape = RoundedCornerShape(16.dp),
-    border = BorderStroke(1.dp, NelLine),
-    modifier = Modifier.fillMaxWidth()
-  ) {
+  val stages = listOf("REQUEST_RECEIVED", "APPROVED", "ORDER_PLACED", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED")
+  ModalBottomSheet(onDismissRequest = onDismiss) {
     Column(
       modifier = Modifier
-        .fillMaxWidth()
-        .padding(14.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp)
+        .padding(16.dp)
+        .verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-      content()
-    }
-  }
-}
-
-@Composable
-private fun ChoiceChip(selected: Boolean, label: String, onClick: () -> Unit) {
-  Surface(
-    onClick = onClick,
-    color = if (selected) NelMint else Color.White,
-    shape = RoundedCornerShape(999.dp),
-    border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) NelGreen else NelLine)
-  ) {
-    Text(
-      text = label,
-      color = if (selected) NelGreen else NelInk,
-      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-      fontSize = 12.sp,
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-    )
-  }
-}
-
-@Composable
-private fun SummaryLine(label: String, value: String) {
-  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-    Text(label, color = NelMuted, fontSize = 13.sp)
-    Text(value, color = NelInk, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-  }
-}
-
-@Composable
-private fun StatPill(title: String, value: String, modifier: Modifier = Modifier) {
-  Surface(
-    color = Color(0xFFF9FAFB),
-    shape = RoundedCornerShape(10.dp),
-    border = BorderStroke(1.dp, NelLine),
-    modifier = modifier
-  ) {
-    Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-      Text(title, fontSize = 10.sp, color = NelMuted)
-      Text(value, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NelInk)
-    }
-  }
-}
-
-private fun generateQrBitmap(content: String, sizePx: Int = 520): ImageBitmap? {
-  return runCatching {
-    val hints = mapOf(EncodeHintType.CHARACTER_SET to "UTF-8", EncodeHintType.MARGIN to 1)
-    val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    for (x in 0 until sizePx) {
-      for (y in 0 until sizePx) {
-        bmp.setPixel(x, y, if (matrix[x, y]) AndroidColor.rgb(24, 49, 41) else AndroidColor.WHITE)
-      }
-    }
-    bmp.asImageBitmap()
-  }.getOrNull()
-}
-
-private fun createTempPhotoUri(context: Context, slot: String): Uri {
-  val dir = File(context.cacheDir, "photos").apply { mkdirs() }
-  val file = File(dir, "${slot}_${System.currentTimeMillis()}.jpg")
-  return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-}
-
-private fun decodeDataUrlBitmap(dataUrl: String): ImageBitmap? {
-  if (!dataUrl.contains(",")) return null
-  return try {
-    val raw = dataUrl.substringAfter(",")
-    val bytes = Base64.decode(raw, Base64.DEFAULT)
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-  } catch (_: Throwable) {
-    null
-  }
-}
-
-private fun openExternalUrl(context: Context, url: String) {
-  val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-  }
-  context.startActivity(intent)
-}
-
-@SuppressLint("MissingPermission")
-private fun fetchSingleGps(
-  context: Context,
-  onResult: (String, String, String) -> Unit,
-  onError: (String) -> Unit
-) {
-  val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-  if (lm == null) {
-    onError("Location service unavailable")
-    return
-  }
-  val provider = when {
-    lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-    lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-    else -> null
-  }
-  if (provider == null) {
-    onError("Enable GPS / Location on device")
-    return
-  }
-
-  val emitLocation = { loc: Location ->
-    onResult(
-      String.format(Locale.US, "%.6f", loc.latitude),
-      String.format(Locale.US, "%.6f", loc.longitude),
-      if (loc.hasAccuracy()) String.format(Locale.US, "%.1f", loc.accuracy) else ""
-    )
-  }
-
-  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-    lm.getCurrentLocation(provider, CancellationSignal(), context.mainExecutor) { loc ->
-      if (loc != null) {
-        emitLocation(loc)
+      Text("📦 My Gift Orders & Tracking", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+      if (orders.isEmpty()) {
+        Text("No gift orders placed yet.", color = NelMuted)
       } else {
-        val last = lm.getLastKnownLocation(provider)
-        if (last != null) emitLocation(last) else onError("GPS fix timed out; try outdoors or enter manually")
+        orders.forEach { o ->
+          var showOtp by remember { mutableStateOf(false) }
+          Card(colors = CardDefaults.cardColors(containerColor = NelBg), shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, NelLine)) {
+            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${o.platform} · ${o.productName}", fontWeight = FontWeight.Bold)
+                Text("₹${"%.2f".format(o.reservedAmount)}", fontWeight = FontWeight.Bold, color = NelGreen)
+              }
+              val idx = stages.indexOf(o.orderStatus)
+              FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                stages.forEachIndexed { i, st ->
+                  Surface(
+                    color = when {
+                      i < idx -> NelMint
+                      i == idx -> NelGreen
+                      else -> Color(0xFFE7ECE8)
+                    },
+                    shape = RoundedCornerShape(999.dp)
+                  ) {
+                    Text(
+                      st.replace("_", " "),
+                      color = if (i == idx) Color.White else NelInk,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.Bold,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                  }
+                }
+              }
+              Text("Status: ${o.orderStatus} · Source: ${o.statusSource}", fontSize = 12.sp, color = NelMuted)
+              if (o.externalOrderId.isNotBlank()) Text("Order ID: ${o.externalOrderId}", fontSize = 12.sp)
+              if (o.expectedDelivery.isNotBlank()) Text("Expected: ${o.expectedDelivery}", fontSize = 12.sp)
+              if (o.deliveryOtpAvailable) {
+                Surface(color = NelGoldBg, shape = RoundedCornerShape(10.dp)) {
+                  Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                      Text(if (showOtp) "🔐 Delivery OTP: ${o.deliveryOtp}" else "🔐 Delivery OTP Available", fontWeight = FontWeight.Bold, color = NelGoldInk)
+                      TextButton(onClick = { showOtp = !showOtp }) { Text(if (showOtp) "Hide" else "View OTP") }
+                    }
+                    Text("Share only with delivery agent when receiving your gift.", fontSize = 11.sp, color = NelGoldInk)
+                  }
+                }
+              }
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (o.trackingUrl.isNotBlank()) OutlinedButton(onClick = { onTrack(o.trackingUrl) }) { Text("↗ Track") }
+                if (o.orderStatus == "REQUEST_RECEIVED" || o.orderStatus == "APPROVED") {
+                  OutlinedButton(onClick = { onCancel(o) }) { Text("Cancel") }
+                }
+              }
+            }
+          }
+        }
       }
-    }
-  } else {
-    val last = lm.getLastKnownLocation(provider)
-    if (last != null) {
-      emitLocation(last)
-    } else {
-      @Suppress("DEPRECATION")
-      lm.requestSingleUpdate(
-        provider,
-        object : LocationListener {
-          override fun onLocationChanged(location: Location) = emitLocation(location)
-          @Deprecated("Deprecated in Java")
-          override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-          override fun onProviderEnabled(provider: String) {}
-          override fun onProviderDisabled(provider: String) {}
-        },
-        Looper.getMainLooper()
-      )
+      Spacer(Modifier.height(16.dp))
     }
   }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdminEditSalarySheet(
+  surveyor: AdminSurveyorSummary,
+  onDismiss: () -> Unit,
+  onSave: (String, String, String) -> Unit
+) {
+  var monthly by remember { mutableStateOf(surveyor.monthlySalary.toString()) }
+  var paid by remember { mutableStateOf(surveyor.paidSalary.toString()) }
+  var note by remember { mutableStateOf(surveyor.salaryNote) }
+  ModalBottomSheet(onDismissRequest = onDismiss) {
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Text("💰 Update Salary — ${surveyor.name}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+      OutlinedTextField(value = monthly, onValueChange = { monthly = it }, label = { Text("Monthly Salary (₹)") }, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = paid, onValueChange = { paid = it }, label = { Text("Paid Salary (₹)") }, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth())
+      Button(onClick = { onSave(monthly, paid, note) }, colors = ButtonDefaults.buttonColors(containerColor = NelGreen), modifier = Modifier.fillMaxWidth()) {
+        Text("Save & Notify Surveyor")
+      }
+      Spacer(Modifier.height(16.dp))
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun AdminEditOrderSheet(
+  order: GiftOrderItem,
+  onDismiss: () -> Unit,
+  onSave: (String, String, String, String, String, String, String) -> Unit
+) {
+  var status by remember { mutableStateOf(order.orderStatus) }
+  var extId by remember { mutableStateOf(order.externalOrderId) }
+  var paid by remember { mutableStateOf(if (order.actualPaidAmount > 0) order.actualPaidAmount.toString() else order.reservedAmount.toString()) }
+  var eta by remember { mutableStateOf(order.expectedDelivery) }
+  var trackUrl by remember { mutableStateOf(order.trackingUrl) }
+  var otp by remember { mutableStateOf(order.deliveryOtp) }
+  var remarks by remember { mutableStateOf(order.adminRemarks) }
+
+  ModalBottomSheet(onDismissRequest = onDismiss) {
+    Column(modifier = Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text("Manage ${order.giftRequestId}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("APPROVED", "ORDER_PLACED", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED", "REJECTED").forEach { st ->
+          FilterChip(selected = status == st, onClick = { status = st }, label = { Text(st.replace("_", " "), fontSize = 11.sp) })
+        }
+      }
+      OutlinedTextField(value = extId, onValueChange = { extId = it }, label = { Text("External Order ID") }, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = paid, onValueChange = { paid = it }, label = { Text("Actual Paid (₹)") }, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = eta, onValueChange = { eta = it }, label = { Text("Expected Delivery") }, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = trackUrl, onValueChange = { trackUrl = it }, label = { Text("Tracking URL") }, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = otp, onValueChange = { otp = it }, label = { Text("Delivery OTP (if available)") }, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = remarks, onValueChange = { remarks = it }, label = { Text("Remarks") }, modifier = Modifier.fillMaxWidth())
+      Button(
+        onClick = { onSave(status, extId, paid, eta, trackUrl, otp, remarks) },
+        colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+        modifier = Modifier.fillMaxWidth()
+      ) { Text("Save & Notify Surveyor") }
+      Spacer(Modifier.height(16.dp))
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdminSendNoticeSheet(onDismiss: () -> Unit, onSend: (String, String, String) -> Unit) {
+  var target by remember { mutableStateOf("ALL") }
+  var title by remember { mutableStateOf("NelTech Update") }
+  var msg by remember { mutableStateOf("") }
+  ModalBottomSheet(onDismissRequest = onDismiss) {
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text("📣 Send Notification", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+      OutlinedTextField(value = target, onValueChange = { target = it }, label = { Text("Target (ALL or Surveyor Name)") }, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = msg, onValueChange = { msg = it }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth())
+      Button(onClick = { onSend(target, title, msg) }, colors = ButtonDefaults.buttonColors(containerColor = NelGreen), modifier = Modifier.fillMaxWidth()) {
+        Text("Send")
+      }
+      Spacer(Modifier.height(16.dp))
+    }
+  }
+}
+
+/* ==================== MAP, POLE CANVAS & UI HELPERS ==================== */
+
+@Composable
+private fun OsmPoleMapView(
+  markers: List<MapPoleMarker>,
+  myLat: Double?,
+  myLng: Double?,
+  modifier: Modifier = Modifier
+) {
+  val context = LocalContext.current
+  AndroidView(
+    modifier = modifier,
+    factory = { ctx ->
+      MapView(ctx).apply {
+        setTileSource(TileSourceFactory.MAPNIK)
+        setMultiTouchControls(true)
+        controller.setZoom(16.0)
+        controller.setCenter(GeoPoint(myLat ?: 11.1271, myLng ?: 78.6569))
+      }
+    },
+    update = { map ->
+      map.overlays.clear()
+      val greenIcon = rememberPinDrawable(context, 0xFF26734D.toInt())
+      val yellowIcon = rememberPinDrawable(context, 0xFFE2A900.toInt())
+      val blueIcon = rememberPinDrawable(context, 0xFF1D70B8.toInt())
+
+      markers.forEach { m ->
+        val mk = Marker(map).apply {
+          position = GeoPoint(m.lat, m.lng)
+          title = "${m.poleId} (${m.poleType})"
+          icon = if (m.isPendingOffline) yellowIcon else greenIcon
+          setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+        }
+        map.overlays.add(mk)
+      }
+
+      if (myLat != null && myLng != null) {
+        val me = Marker(map).apply {
+          position = GeoPoint(myLat, myLng)
+          title = "My Location"
+          icon = blueIcon
+          setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+        }
+        map.overlays.add(me)
+        map.controller.animateTo(GeoPoint(myLat, myLng))
+      }
+      map.invalidate()
+    }
+  )
+}
+
+private fun rememberPinDrawable(context: Context, colorInt: Int): BitmapDrawable {
+  val size = 44
+  val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+  val c = AndroidCanvas(bmp)
+  val p = Paint(Paint.ANTI_ALIAS_FLAG)
+  p.color = android.graphics.Color.WHITE
+  c.drawCircle(size / 2f, size / 2f, size / 2f, p)
+  p.color = colorInt
+  c.drawCircle(size / 2f, size / 2f, size / 2f - 4f, p)
+  p.color = android.graphics.Color.WHITE
+  p.textSize = 20f
+  p.textAlign = Paint.Align.CENTER
+  c.drawText("⚡", size / 2f, size / 2f + 7f, p)
+  return BitmapDrawable(context.resources, bmp)
+}
+
+@Composable
+private fun PoleIconCanvas(type: PoleType, modifier: Modifier = Modifier) {
+  val bg = when (type) {
+    PoleType.CONCRETE -> Color(0xFFE5F4E9)
+    PoleType.TRANSFORMER -> Color(0xFFFFF1BD)
+    PoleType.WOODEN -> Color(0xFFF4EFE4)
+    PoleType.STREETLIGHT -> Color(0xFFE6EFF4)
+  }
+  Canvas(modifier = modifier.clip(RoundedCornerShape(12.dp)).background(bg)) {
+    val w = size.width
+    val h = size.height
+    drawRect(Color.Black.copy(alpha = 0.08f), topLeft = Offset(0f, h * 0.8f), size = Size(w, h * 0.2f))
+    when (type) {
+      PoleType.CONCRETE -> {
+        drawRoundRect(Color(0xFF8C9A93), Offset(w * 0.45f, h * 0.14f), Size(w * 0.1f, h * 0.7f), CornerRadius(6f))
+        drawLine(Color(0xFF455A64), Offset(w * 0.28f, h * 0.26f), Offset(w * 0.72f, h * 0.26f), strokeWidth = 6f, cap = StrokeCap.Round)
+        drawCircle(NelGreen, 6f, Offset(w * 0.34f, h * 0.23f))
+        drawCircle(NelGreen, 6f, Offset(w * 0.66f, h * 0.23f))
+      }
+      PoleType.TRANSFORMER -> {
+        drawRect(Color(0xFF75857D), Offset(w * 0.32f, h * 0.14f), Size(w * 0.07f, h * 0.7f))
+        drawRect(Color(0xFF75857D), Offset(w * 0.61f, h * 0.14f), Size(w * 0.07f, h * 0.7f))
+        drawRoundRect(Color(0xFF3E6352), Offset(w * 0.39f, h * 0.24f), Size(w * 0.22f, h * 0.28f), CornerRadius(8f))
+      }
+      PoleType.WOODEN -> {
+        drawRoundRect(Color(0xFF8D6E63), Offset(w * 0.44f, h * 0.14f), Size(w * 0.12f, h * 0.7f), CornerRadius(10f))
+        drawLine(Color(0xFF5D4037), Offset(w * 0.3f, h * 0.26f), Offset(w * 0.7f, h * 0.26f), strokeWidth = 6f, cap = StrokeCap.Round)
+      }
+      PoleType.STREETLIGHT -> {
+        drawRoundRect(Color(0xFF607D8B), Offset(w * 0.42f, h * 0.18f), Size(w * 0.08f, h * 0.66f), CornerRadius(6f))
+        val p = Path().apply {
+          moveTo(w * 0.46f, h * 0.2f)
+          quadraticTo(w * 0.62f, h * 0.1f, w * 0.74f, h * 0.24f)
+        }
+        drawPath(p, Color(0xFF37474F), style = Stroke(width = 6f, cap = StrokeCap.Round))
+        drawCircle(Color(0xFFFFD54F), 10f, Offset(w * 0.74f, h * 0.26f))
+      }
+    }
+  }
+}
+
+@Composable
+private fun StatBox(label: String, value: String, modifier: Modifier = Modifier, valueColor: Color = NelInk) {
+  Surface(modifier = modifier, color = NelBg, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, NelLine)) {
+    Column(modifier = Modifier.padding(12.dp)) {
+      Text(label, fontSize = 11.sp, color = NelMuted, fontWeight = FontWeight.Bold)
+      Text(value, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = valueColor)
+    }
+  }
+}
+
+@Composable
+private fun StatusPill(text: String, bg: Color, fg: Color) {
+  Surface(color = bg, shape = RoundedCornerShape(999.dp)) {
+    Text(text, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+  }
+}
+
+private fun detectPlatform(url: String): String = when {
+  url.contains("flipkart", ignoreCase = true) || url.contains("fkrt", ignoreCase = true) -> "Flipkart"
+  url.contains("meesho", ignoreCase = true) -> "Meesho"
+  else -> "Amazon"
+}
+
+private fun openUrl(context: Context, url: String) {
+  runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+}
+
+private fun copyToClipboard(context: Context, text: String) {
+  val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+  cm?.setPrimaryClip(ClipData.newPlainText("Address", text))
 }
