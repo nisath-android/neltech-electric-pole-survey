@@ -139,6 +139,17 @@ function doGet(e) {
     if (rowNum <= 1) return jsonResponse_({ ok: false, error: 'Survey ID not found in sheet.' });
     return jsonResponse_(buildQrDetailsFromSheetRow_(sheet, rowNum));
   }
+  if (action === 'nearbyPoles') {
+    const lat = Number(e.parameter.lat);
+    const lng = Number(e.parameter.lng);
+    const radius = Math.max(1, Math.min(500, Number(e.parameter.radius || 10)));
+    const excludeId = sanitizeText_(e.parameter.excludeId);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      return jsonResponse_({ ok: false, error: 'Valid lat & lng required for 10m nearby check.' });
+    }
+    const sheet = getOrCreateSurveySheet_();
+    return jsonResponse_(findNearbyPolesInSheet_(sheet, lat, lng, radius, excludeId));
+  }
 
   return HtmlService.createHtmlOutputFromFile('Index')
     .setTitle('NelTech • Electric Pole Survey')
@@ -231,6 +242,13 @@ function saveSurvey(payload) {
       qrFormula: '=IMAGE("https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" & ENCODEURL(' + qrColLetter + rowNumber + '))'
     });
 
+    // Check whether another pole was already surveyed within 10m of these coordinates
+    const latNum = Number(answers.lat);
+    const lngNum = Number(answers.lng);
+    const nearbySummary = (answers.lat !== undefined && answers.lat !== '' && answers.lng !== undefined && answers.lng !== '' && Number.isFinite(latNum) && Number.isFinite(lngNum))
+      ? findNearbyPolesInSheet_(sheet, latNum, lngNum, 10, id)
+      : { totalSurveys: Math.max(0, sheet.getLastRow() - 1), nearbyCount: 0, alreadySurveyedNearby: false, matches: [] };
+
     formatDataRow_(sheet, rowNumber);
     sheet.getRange(rowNumber, 1, 1, HEADERS.length).setValues([row]);
     SpreadsheetApp.flush();
@@ -248,6 +266,10 @@ function saveSurvey(payload) {
       sheetRowUrl: sheetRowUrl,
       qrData: qrBundle.qrData,
       sheetDetails: qrBundle.sheetDetails,
+      totalSurveys: nearbySummary.totalSurveys + (existingRow > 1 ? 0 : 1),
+      nearbyCount: nearbySummary.nearbyCount,
+      alreadySurveyedNearby: nearbySummary.alreadySurveyedNearby,
+      nearbyMatches: nearbySummary.matches,
       updatedAt: updatedAt,
       folderUrl: driveResult.folderUrl,
       photoUrls: driveResult.photoUrls,
@@ -515,6 +537,17 @@ function getNextPoleNumber() {
   return peekNextPoleCode_(sheet);
 }
 
+function getNearbyPoles(lat, lng, radius, excludeId) {
+  const latNum = Number(lat);
+  const lngNum = Number(lng);
+  const radNum = Math.max(1, Math.min(500, Number(radius || 10)));
+  if (!Number.isFinite(latNum) || !Number.isFinite(lngNum) || Math.abs(latNum) > 90 || Math.abs(lngNum) > 180) {
+    return { ok: false, error: 'Valid lat & lng required for 10m nearby check.' };
+  }
+  const sheet = getOrCreateSurveySheet_();
+  return findNearbyPolesInSheet_(sheet, latNum, lngNum, radNum, sanitizeText_(excludeId));
+}
+
 function peekNextPoleCode_(sheet) {
   let maxNum = Number(PropertiesService.getScriptProperties().getProperty('LAST_ECPO_NUM') || 0);
   const poleColIdx = HEADERS.indexOf('Pole ID') + 1;
@@ -605,6 +638,107 @@ function buildQrDetailsFromSheetRow_(sheet, rowNumber) {
     ok: true,
     qrData: qrLines.join('\n'),
     sheetDetails: details
+  };
+}
+
+function haversineMeters_(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = function(deg) { return (deg * Math.PI) / 180; };
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function findNearbyPolesInSheet_(sheet, lat, lng, radiusMeters, excludeId) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return {
+      ok: true,
+      lat: lat,
+      lng: lng,
+      radiusMeters: radiusMeters,
+      totalSurveys: 0,
+      totalWithGps: 0,
+      alreadySurveyedNearby: false,
+      nearbyCount: 0,
+      matches: []
+    };
+  }
+  const vals = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();
+  const idx = {
+    id: HEADERS.indexOf('Survey ID'),
+    status: HEADERS.indexOf('Status'),
+    surveyor: HEADERS.indexOf('Surveyor'),
+    updatedAt: HEADERS.indexOf('Updated At'),
+    district: HEADERS.indexOf('District'),
+    street: HEADERS.indexOf('Street'),
+    area: HEADERS.indexOf('Area'),
+    village: HEADERS.indexOf('Village'),
+    pincode: HEADERS.indexOf('Pincode'),
+    poleId: HEADERS.indexOf('Pole ID'),
+    lat: HEADERS.indexOf('Latitude'),
+    lng: HEADERS.indexOf('Longitude'),
+    poleType: HEADERS.indexOf('Pole Type'),
+    condition: HEADERS.indexOf('Current Condition')
+  };
+  let totalSurveys = 0;
+  let totalWithGps = 0;
+  const matches = [];
+  const sheetGid = sheet.getSheetId();
+
+  for (let i = 0; i < vals.length; i++) {
+    const r = vals[i];
+    const rowId = String(r[idx.id] || '').trim();
+    if (!rowId) continue;
+    totalSurveys++;
+    const rawLat = r[idx.lat];
+    const rawLng = r[idx.lng];
+    if (rawLat === '' || rawLat === null || rawLng === '' || rawLng === null) continue;
+    const rLat = Number(rawLat);
+    const rLng = Number(rawLng);
+    if (!Number.isFinite(rLat) || !Number.isFinite(rLng)) continue;
+    totalWithGps++;
+    if (excludeId && rowId === excludeId) continue;
+
+    const dist = haversineMeters_(lat, lng, rLat, rLng);
+    if (dist <= radiusMeters) {
+      const rowNum = i + 2;
+      matches.push({
+        surveyId: rowId,
+        poleId: String(r[idx.poleId] || '').trim(),
+        status: String(r[idx.status] || '').trim(),
+        surveyor: String(r[idx.surveyor] || 'Surveyor').trim(),
+        distanceMeters: Math.round(dist * 10) / 10,
+        poleType: String(r[idx.poleType] || '').trim(),
+        condition: String(r[idx.condition] || '').trim(),
+        street: String(r[idx.street] || '').trim(),
+        area: String(r[idx.area] || '').trim(),
+        village: String(r[idx.village] || '').trim(),
+        pincode: String(r[idx.pincode] || '').trim(),
+        district: String(r[idx.district] || '').trim(),
+        lat: String(rawLat),
+        lng: String(rawLng),
+        updatedAt: String(r[idx.updatedAt] || '').trim(),
+        rowNumber: rowNum,
+        sheetRowUrl: 'https://docs.google.com/spreadsheets/d/' + CONFIG.SPREADSHEET_ID + '/edit#gid=' + sheetGid + '&range=A' + rowNum
+      });
+    }
+  }
+
+  matches.sort(function(a, b) { return a.distanceMeters - b.distanceMeters; });
+  return {
+    ok: true,
+    lat: lat,
+    lng: lng,
+    radiusMeters: radiusMeters,
+    totalSurveys: totalSurveys,
+    totalWithGps: totalWithGps,
+    alreadySurveyedNearby: matches.length > 0,
+    nearbyCount: matches.length,
+    matches: matches.slice(0, 20)
   };
 }
 

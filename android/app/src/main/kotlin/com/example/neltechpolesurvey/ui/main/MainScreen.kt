@@ -97,6 +97,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import com.example.neltechpolesurvey.data.GiftSummary
+import com.example.neltechpolesurvey.data.NearbyCheckResult
 import com.example.neltechpolesurvey.data.PhotoItem
 import com.example.neltechpolesurvey.data.PoleSurveyState
 import com.example.neltechpolesurvey.data.SavedSurveyRecord
@@ -288,6 +289,14 @@ fun MainScreen(
           onQuickClick = { requestLocationAndCapture(true) }
         )
 
+        LocationAndNearbyCard(
+          survey = vm.survey,
+          nearbyResult = vm.nearbyCheckResult,
+          isChecking = vm.isCheckingNearby,
+          onCheckNearby = { vm.checkNearbyPoles() },
+          onOpenSheetRow = { url -> openExternalUrl(context, url) }
+        )
+
         StepProgressHeader(
           currentStep = vm.currentStep,
           onStepSelect = { vm.setStep(it) }
@@ -302,8 +311,10 @@ fun MainScreen(
           )
           1 -> StepGpsLocation(
             survey = vm.survey,
+            isCheckingNearby = vm.isCheckingNearby,
             onUpdate = vm::updateSurvey,
-            onCaptureGps = { requestLocationAndCapture(false) }
+            onCaptureGps = { requestLocationAndCapture(false) },
+            onCheckNearby = { vm.checkNearbyPoles() }
           )
           2 -> StepPoleTypeAndPurpose(vm.survey, vm::updateSurvey, vm::togglePurpose)
           3 -> StepConditionAndChecklist(vm.survey, vm::updateSurvey, vm::setChecklistAnswer)
@@ -531,6 +542,148 @@ private fun QuickSurveyCard(
           } else {
             Text("⚡ Quick GPS", fontWeight = FontWeight.Bold, fontSize = 12.sp)
           }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun LocationAndNearbyCard(
+  survey: PoleSurveyState,
+  nearbyResult: NearbyCheckResult?,
+  isChecking: Boolean,
+  onCheckNearby: () -> Unit,
+  onOpenSheetRow: (String) -> Unit
+) {
+  val fullAddress = listOf(survey.street, survey.area, survey.village, survey.pincode, survey.district)
+    .filter { it.isNotBlank() }
+    .joinToString(", ")
+  val hasGps = survey.lat.isNotBlank() && survey.lng.isNotBlank()
+  val isDup = nearbyResult?.alreadySurveyedNearby == true
+
+  Card(
+    colors = CardDefaults.cardColors(
+      containerColor = when {
+        isDup -> Color(0xFFFFF2F0)
+        nearbyResult != null -> Color(0xFFF3FAF5)
+        else -> Color.White
+      }
+    ),
+    shape = RoundedCornerShape(16.dp),
+    border = BorderStroke(1.dp, if (isDup) Color(0xFFF1C0BA) else NelLine)
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "LOCATION & 10m NEARBY CHECK",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (isDup) NelRed else NelGreen
+          )
+          Text(
+            text = if (hasGps) {
+              val acc = if (survey.accuracy.isNotBlank()) " (±${survey.accuracy}m)" else ""
+              "📍 GPS: ${survey.lat}, ${survey.lng}$acc"
+            } else {
+              "📍 GPS: Not captured yet"
+            },
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = NelInk
+          )
+          Text(
+            text = "🏠 Address: ${fullAddress.ifBlank { "Tap Quick GPS or enter fields" }}",
+            fontSize = 12.sp,
+            color = NelMuted
+          )
+        }
+        Spacer(Modifier.width(8.dp))
+        OutlinedButton(
+          onClick = onCheckNearby,
+          enabled = !isChecking,
+          shape = RoundedCornerShape(10.dp)
+        ) {
+          if (isChecking) {
+            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+          } else {
+            Text("🔍 10m", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+          }
+        }
+      }
+
+      if (isChecking) {
+        Text(
+          text = "Checking existing pole surveys within 10 meters...",
+          fontSize = 12.sp,
+          color = NelGreen
+        )
+      } else if (nearbyResult != null) {
+        val totalLabel = "Total surveys: ${nearbyResult.totalSurveys}" +
+          if (nearbyResult.offlineOnly) " (Offline check)" else " (Sheet + Local)"
+        if (isDup) {
+          Text(
+            text = "⚠ Already Surveyed within 10m! Found ${nearbyResult.matches.size} nearby pole(s) · $totalLabel",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = NelRed
+          )
+          nearbyResult.matches.forEach { m ->
+            Surface(
+              color = Color.White,
+              shape = RoundedCornerShape(10.dp),
+              border = BorderStroke(1.dp, Color(0xFFF1C0BA))
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "${m.poleId.ifBlank { m.surveyId }} • ${m.distanceMeters}m away",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = NelInk
+                  )
+                  val addr = listOf(m.street, m.area, m.village, m.pincode, m.district)
+                    .filter { it.isNotBlank() }
+                    .joinToString(", ")
+                  Text(
+                    text = "Surveyor: ${m.surveyor}" +
+                      (if (m.poleType.isNotBlank()) " · ${m.poleType}" else "") +
+                      (if (addr.isNotBlank()) " · $addr" else ""),
+                    fontSize = 11.sp,
+                    color = NelMuted
+                  )
+                }
+                if (m.sheetRowUrl.isNotBlank()) {
+                  TextButton(onClick = { onOpenSheetRow(m.sheetRowUrl) }) {
+                    Text("↗ Sheet #${m.rowNumber ?: ""}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                  }
+                }
+              }
+            }
+          }
+        } else {
+          Text(
+            text = "✅ Clear — No pole surveyed within 10m · $totalLabel",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = NelGreen
+          )
         }
       }
     }
@@ -772,8 +925,10 @@ private fun StepBasicDetails(
 @Composable
 private fun StepGpsLocation(
   survey: PoleSurveyState,
+  isCheckingNearby: Boolean,
   onUpdate: ((PoleSurveyState) -> PoleSurveyState) -> Unit,
-  onCaptureGps: () -> Unit
+  onCaptureGps: () -> Unit,
+  onCheckNearby: () -> Unit
 ) {
   SectionCard {
     Button(
@@ -783,6 +938,18 @@ private fun StepGpsLocation(
       shape = RoundedCornerShape(12.dp)
     ) {
       Text("📍 Capture GPS & Auto-fill Address", fontWeight = FontWeight.Bold)
+    }
+
+    OutlinedButton(
+      onClick = onCheckNearby,
+      enabled = !isCheckingNearby,
+      modifier = Modifier.fillMaxWidth(),
+      shape = RoundedCornerShape(12.dp)
+    ) {
+      Text(
+        text = if (isCheckingNearby) "Checking 10m radius..." else "🔍 Check Already Surveyed within 10m",
+        fontWeight = FontWeight.SemiBold
+      )
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

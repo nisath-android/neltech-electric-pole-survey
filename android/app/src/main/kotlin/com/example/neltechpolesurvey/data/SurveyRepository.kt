@@ -80,6 +80,112 @@ class SurveyRepository(private val context: Context) {
     "ecpo-${maxNum + 1}"
   }
 
+  private fun haversineMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+    val r = 6371000.0
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLng = Math.toRadians(lng2 - lng1)
+    val sinLat = kotlin.math.sin(dLat / 2)
+    val sinLng = kotlin.math.sin(dLng / 2)
+    val a = sinLat * sinLat +
+      kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+      sinLng * sinLng
+    return 2 * r * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
+  }
+
+  suspend fun checkNearbyPoles(
+    lat: Double,
+    lng: Double,
+    radiusMeters: Double = 10.0,
+    excludeId: String = ""
+  ): NearbyCheckResult = withContext(Dispatchers.IO) {
+    val localRecs = readRecords()
+    val localMatches = localRecs.mapNotNull { rec ->
+      if (excludeId.isNotBlank() && rec.id == excludeId) return@mapNotNull null
+      val rLat = rec.state.lat.toDoubleOrNull() ?: return@mapNotNull null
+      val rLng = rec.state.lng.toDoubleOrNull() ?: return@mapNotNull null
+      val d = haversineMeters(lat, lng, rLat, rLng)
+      if (d <= radiusMeters) {
+        NearbyPoleMatch(
+          surveyId = rec.id,
+          poleId = rec.state.poleId,
+          surveyor = rec.state.surveyor.ifBlank { "Surveyor" },
+          distanceMeters = (d * 10.0).roundToInt() / 10.0,
+          poleType = rec.state.poleType,
+          condition = rec.state.condition,
+          street = rec.state.street,
+          area = rec.state.area,
+          village = rec.state.village,
+          pincode = rec.state.pincode,
+          district = rec.state.district,
+          updatedAt = rec.updatedAt,
+          rowNumber = rec.rowNumber,
+          sheetRowUrl = rec.sheetRowUrl
+        )
+      } else null
+    }
+
+    var remoteTotal = localRecs.size
+    var remoteWithGps = localMatches.size
+    var remoteOk = false
+    val remoteMatches = mutableListOf<NearbyPoleMatch>()
+
+    runCatching {
+      val base = getEndpointUrl()
+      val query = "lat=${URLEncoder.encode(lat.toString(), "UTF-8")}" +
+        "&lng=${URLEncoder.encode(lng.toString(), "UTF-8")}" +
+        "&radius=${URLEncoder.encode(radiusMeters.toString(), "UTF-8")}" +
+        "&excludeId=${URLEncoder.encode(excludeId, "UTF-8")}"
+      val url = if (base.contains("/api/survey")) {
+        base.replace("/api/survey", "/api/nearby-poles?$query")
+      } else {
+        base + (if (base.contains("?")) "&" else "?") + "action=nearbyPoles&$query"
+      }
+      val text = httpGet(url)
+      val json = JSONObject(text)
+      if (json.optBoolean("ok", false)) {
+        remoteOk = true
+        remoteTotal = json.optInt("totalSurveys", localRecs.size)
+        remoteWithGps = json.optInt("totalWithGps", 0)
+        val arr = json.optJSONArray("matches") ?: JSONArray()
+        for (i in 0 until arr.length()) {
+          val m = arr.getJSONObject(i)
+          remoteMatches.add(
+            NearbyPoleMatch(
+              surveyId = m.optString("surveyId"),
+              poleId = m.optString("poleId"),
+              surveyor = m.optString("surveyor", "Surveyor"),
+              distanceMeters = m.optDouble("distanceMeters", 0.0),
+              poleType = m.optString("poleType"),
+              condition = m.optString("condition"),
+              street = m.optString("street"),
+              area = m.optString("area"),
+              village = m.optString("village"),
+              pincode = m.optString("pincode"),
+              district = m.optString("district"),
+              updatedAt = m.optString("updatedAt"),
+              rowNumber = if (m.has("rowNumber") && !m.isNull("rowNumber")) m.optInt("rowNumber") else null,
+              sheetRowUrl = m.optString("sheetRowUrl")
+            )
+          )
+        }
+      }
+    }
+
+    val byId = LinkedHashMap<String, NearbyPoleMatch>()
+    remoteMatches.forEach { byId[it.surveyId.ifBlank { "${it.poleId}:${it.rowNumber}" }] = it }
+    localMatches.forEach { if (!byId.containsKey(it.surveyId)) byId[it.surveyId] = it }
+    val merged = byId.values.sortedBy { it.distanceMeters }
+
+    NearbyCheckResult(
+      radiusMeters = radiusMeters,
+      totalSurveys = remoteTotal,
+      totalWithGps = remoteWithGps,
+      alreadySurveyedNearby = merged.isNotEmpty(),
+      matches = merged,
+      offlineOnly = !remoteOk
+    )
+  }
+
   data class ReverseAddress(
     val street: String = "",
     val area: String = "",

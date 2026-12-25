@@ -57,6 +57,23 @@ export default {
       return forwardGet(target, 'action=getSurveyDetails&id=' + encodeURIComponent(id));
     }
 
+    if (url.pathname === '/api/nearby-poles') {
+      const lat = url.searchParams.get('lat') || '';
+      const lng = url.searchParams.get('lng') || '';
+      const radius = url.searchParams.get('radius') || '10';
+      const excludeId = url.searchParams.get('excludeId') || '';
+      if (!target) {
+        return json({ ok: false, error: 'APPS_SCRIPT_URL not configured in Worker.' }, 503);
+      }
+      return forwardGet(
+        target,
+        'action=nearbyPoles&lat=' + encodeURIComponent(lat) +
+        '&lng=' + encodeURIComponent(lng) +
+        '&radius=' + encodeURIComponent(radius) +
+        '&excludeId=' + encodeURIComponent(excludeId)
+      );
+    }
+
     if (url.pathname === '/api/gift/order') {
       if (request.method !== 'POST') return json({ ok: false, error: 'Use POST' }, 405);
       if (!target) return json({ ok: false, error: 'APPS_SCRIPT_URL not configured in Worker.' }, 503);

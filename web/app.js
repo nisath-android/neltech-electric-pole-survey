@@ -361,6 +361,7 @@ function renderState() {
     else div.querySelector('img').removeAttribute('src');
   });
   $('#criticalWarning').style.display = state.condition === 'critical' ? 'block' : 'none';
+  renderLocationSummary();
   if (step === 5) renderSummary();
 }
 
@@ -609,6 +610,7 @@ $('#newSurvey').onclick = async () => {
   $('#gpsStatus').textContent = 'GPS கிடைக்காவிட்டாலும் தொடரலாம்.';
   if ($('#quickSurveyStatus')) $('#quickSurveyStatus').textContent = 'Click to auto-capture GPS, fill Street / Area / Village / Pincode / District & increment Pole ID';
   if ($('#quickGpsInline')) $('#quickGpsInline').textContent = '';
+  resetNearbyBanner();
   document.activeElement?.blur();
   showStep(0);
 };
@@ -693,6 +695,162 @@ async function reverseGeocodeAndFill(lat, lng) {
   return { street, area, village, pincode, district };
 }
 
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = d => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1), dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function renderLocationSummary() {
+  const locEl = $('#nearbyLocSummary');
+  const addrEl = $('#nearbyAddrSummary');
+  if (locEl) {
+    if (hasAnswer('lat') && hasAnswer('lng')) {
+      const accTxt = state.accuracy ? (' · ±' + state.accuracy + 'm') : '';
+      locEl.textContent = '📍 GPS: ' + state.lat + ', ' + state.lng + accTxt + (state.locationSource ? (' (' + state.locationSource + ')') : '');
+    } else {
+      locEl.textContent = '📍 GPS: Not captured yet';
+    }
+  }
+  if (addrEl) {
+    const parts = [state.street, state.area, state.village, state.pincode, state.district].filter(Boolean);
+    addrEl.textContent = '🏠 Address: ' + (parts.length ? parts.join(', ') : 'Capture Quick Survey / GPS or type fields');
+  }
+}
+
+function resetNearbyBanner() {
+  const b = $('#nearbyStatusBanner');
+  const list = $('#nearbyMatchesList');
+  if (b) {
+    b.className = 'safety info';
+    b.style.display = 'block';
+    b.textContent = 'Capture GPS or enter coordinates to check if another pole was already surveyed within 10 meters.';
+  }
+  if (list) list.replaceChildren();
+  renderLocationSummary();
+}
+
+function renderNearbyCheckResult(res) {
+  const b = $('#nearbyStatusBanner');
+  const list = $('#nearbyMatchesList');
+  if (!b || !list) return;
+  list.replaceChildren();
+  const matches = res.matches || [];
+  const totalTxt = 'Total surveys: ' + (res.totalSurveys ?? readRecords().length) + (res.offlineOnly ? ' (Offline local check)' : ' (Sheet + Local)');
+  if (matches.length > 0) {
+    b.className = 'safety critical';
+    b.style.display = 'block';
+    b.textContent = '⚠ Already Surveyed within 10m! Found ' + matches.length + ' existing pole survey(s) near this location. ' + totalTxt;
+    matches.forEach(m => {
+      const row = document.createElement('div');
+      row.className = 'history-entry';
+      row.style.marginBottom = '0';
+      const left = document.createElement('div');
+      const title = document.createElement('strong');
+      title.textContent = (m.poleId || m.surveyId || 'Pole') + ' • ' + m.distanceMeters + 'm away';
+      const meta = document.createElement('small');
+      const addr = [m.street, m.area, m.village, m.pincode, m.district].filter(Boolean).join(', ');
+      meta.textContent = 'Surveyor: ' + (m.surveyor || 'Surveyor') + (m.poleType ? (' · ' + m.poleType) : '') + (addr ? (' · ' + addr) : '') + (m.updatedAt ? (' · ' + new Date(m.updatedAt).toLocaleString()) : '');
+      left.append(title, meta);
+      row.append(left);
+      if (m.sheetRowUrl) {
+        const a = document.createElement('a');
+        a.className = 'btn secondary';
+        a.style.minHeight = '36px';
+        a.style.padding = '6px 10px';
+        a.style.fontSize = '11px';
+        a.href = m.sheetRowUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = '↗ Sheet #' + (m.rowNumber || '');
+        row.append(a);
+      }
+      list.append(row);
+    });
+  } else {
+    b.className = 'safety info';
+    b.style.display = 'block';
+    b.textContent = '✅ Clear — No existing pole survey found within 10 meters. ' + totalTxt;
+  }
+}
+
+async function checkNearbyPoles(latArg, lngArg, radiusMeters = 10) {
+  const lat = Number(latArg ?? state.lat);
+  const lng = Number(lngArg ?? state.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    toast('Capture GPS or enter valid Latitude/Longitude first.');
+    return null;
+  }
+  renderLocationSummary();
+  const b = $('#nearbyStatusBanner');
+  if (b) {
+    b.className = 'safety info';
+    b.style.display = 'block';
+    b.textContent = '🔍 Checking existing pole surveys within ' + radiusMeters + 'm…';
+  }
+
+  const localRecs = readRecords();
+  const excludeId = record?.id || '';
+  const localMatches = [];
+  localRecs.forEach(r => {
+    if (!r || !r.answers || (excludeId && r.id === excludeId)) return;
+    const rLat = Number(r.answers.lat), rLng = Number(r.answers.lng);
+    if (!Number.isFinite(rLat) || !Number.isFinite(rLng)) return;
+    const d = haversineMeters(lat, lng, rLat, rLng);
+    if (d <= radiusMeters) {
+      localMatches.push({
+        surveyId: r.id,
+        poleId: r.answers.poleId || '',
+        surveyor: r.answers.surveyor || 'Surveyor',
+        distanceMeters: Math.round(d * 10) / 10,
+        poleType: r.answers.poleType || '',
+        condition: r.answers.condition || '',
+        street: r.answers.street || '',
+        area: r.answers.area || '',
+        village: r.answers.village || '',
+        pincode: r.answers.pincode || '',
+        district: r.answers.district || '',
+        updatedAt: r.updatedAt || '',
+        rowNumber: r.rowNumber || null,
+        sheetRowUrl: r.sheetRowUrl || ''
+      });
+    }
+  });
+
+  let remote = null;
+  try {
+    if (isAppsScriptEnv()) {
+      remote = await new Promise((resolve, reject) => {
+        google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getNearbyPoles(lat, lng, radiusMeters, excludeId);
+      });
+    } else {
+      const base = getEndpointUrl();
+      const q = 'lat=' + encodeURIComponent(lat) + '&lng=' + encodeURIComponent(lng) + '&radius=' + encodeURIComponent(radiusMeters) + '&excludeId=' + encodeURIComponent(excludeId);
+      const url = base.includes('/api/survey') ? base.replace('/api/survey', '/api/nearby-poles?' + q) : (base + (base.includes('?') ? '&' : '?') + 'action=nearbyPoles&' + q);
+      const res = await fetch(url);
+      remote = await res.json();
+      if (!res.ok || !remote.ok) remote = null;
+    }
+  } catch { remote = null; }
+
+  const byId = new Map();
+  (remote?.matches || []).forEach(m => byId.set(m.surveyId || (m.poleId + ':' + m.rowNumber), m));
+  localMatches.forEach(m => { if (!byId.has(m.surveyId)) byId.set(m.surveyId, m); });
+  const merged = [...byId.values()].sort((a, b) => a.distanceMeters - b.distanceMeters);
+  const result = {
+    totalSurveys: remote ? remote.totalSurveys : localRecs.length,
+    offlineOnly: !remote,
+    matches: merged
+  };
+  renderNearbyCheckResult(result);
+  if (merged.length > 0) {
+    toast('⚠ Pole already surveyed ' + merged[0].distanceMeters + 'm away (' + (merged[0].poleId || merged[0].surveyId) + ')');
+  }
+  return result;
+}
+
 function captureGpsCoords() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error('GPS unavailable on this browser/device'));
@@ -744,6 +902,7 @@ async function runQuickSurvey() {
       if (inlineEl) inlineEl.textContent = '✓ GPS saved (' + state.poleId + ')';
       toast('GPS & ' + state.poleId + ' saved!');
     }
+    checkNearbyPoles(gps.lat, gps.lng);
   } catch (err) {
     if (statusEl) statusEl.textContent = err.message + '. Auto Pole ID ' + state.poleId + ' assigned; enter fields manually.';
     if (inlineEl) inlineEl.textContent = 'Pole ID: ' + state.poleId;
@@ -754,6 +913,8 @@ async function runQuickSurvey() {
 $('#quickSurveyBtn').onclick = runQuickSurvey;
 $('#quickSurveyCardBtn').onclick = runQuickSurvey;
 $('#quickSubmitBtn').onclick = submit;
+if ($('#checkNearbyBtn')) $('#checkNearbyBtn').onclick = () => checkNearbyPoles();
+if ($('#gpsCheckNearbyBtn')) $('#gpsCheckNearbyBtn').onclick = () => checkNearbyPoles();
 
 function buildFallbackQrText(rec) {
   const a = rec.answers || {};
@@ -822,12 +983,13 @@ $('#gpsBtn').onclick = () => {
       await reverseGeocodeAndFill(lat, lng);
       toast('GPS & Address fields auto-filled!');
     } catch {}
+    checkNearbyPoles(lat, lng);
   }, () => {
     $('#gpsBtn').disabled = false;
     $('#gpsStatus').textContent = 'GPS unavailable or permission denied. Manual entry and Skip are available.';
   }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
 };
-$('#clearGPS').onclick = () => { ['lat','lng','accuracy','locationSource'].forEach(k => delete state[k]); $('#gpsStatus').textContent = 'Location cleared'; renderState(); };
+$('#clearGPS').onclick = () => { ['lat','lng','accuracy','locationSource'].forEach(k => delete state[k]); $('#gpsStatus').textContent = 'Location cleared'; resetNearbyBanner(); renderState(); };
 $('#mapBtn').onclick = () => {
   const lat = Number(state.lat), lng = Number(state.lng);
   if (!hasAnswer('lat') || !hasAnswer('lng') || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {

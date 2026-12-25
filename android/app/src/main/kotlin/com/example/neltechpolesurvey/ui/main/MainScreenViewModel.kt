@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.neltechpolesurvey.data.GiftSummary
+import com.example.neltechpolesurvey.data.NearbyCheckResult
 import com.example.neltechpolesurvey.data.PhotoItem
 import com.example.neltechpolesurvey.data.PoleSurveyState
 import com.example.neltechpolesurvey.data.SavedSurveyRecord
@@ -63,6 +64,12 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
     private set
 
   var isQuickLocating by mutableStateOf(false)
+    private set
+
+  var isCheckingNearby by mutableStateOf(false)
+    private set
+
+  var nearbyCheckResult by mutableStateOf<NearbyCheckResult?>(null)
     private set
 
   var quickSurveyBannerMsg by mutableStateOf("")
@@ -197,6 +204,38 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
         toastMessage = "GPS coordinates captured"
       }
       isQuickLocating = false
+      if (latD != null && lngD != null) {
+        checkNearbyPoles(silent = true)
+      }
+    }
+  }
+
+  fun checkNearbyPoles(silent: Boolean = false) {
+    val latD = survey.lat.toDoubleOrNull()
+    val lngD = survey.lng.toDoubleOrNull()
+    if (latD == null || lngD == null || kotlin.math.abs(latD) > 90 || kotlin.math.abs(lngD) > 180) {
+      if (!silent) toastMessage = "Capture GPS or enter valid Latitude / Longitude first"
+      return
+    }
+    viewModelScope.launch {
+      isCheckingNearby = true
+      try {
+        val res = repo.checkNearbyPoles(
+          lat = latD,
+          lng = lngD,
+          radiusMeters = 10.0,
+          excludeId = editingRecordId.orEmpty()
+        )
+        nearbyCheckResult = res
+        if (res.alreadySurveyedNearby) {
+          val first = res.matches.first()
+          toastMessage = "⚠ Pole already surveyed ${first.distanceMeters}m away (${first.poleId.ifBlank { first.surveyId }})"
+        } else if (!silent) {
+          toastMessage = "✅ Clear: no survey within 10m (Total: ${res.totalSurveys})"
+        }
+      } finally {
+        isCheckingNearby = false
+      }
     }
   }
 
@@ -450,6 +489,7 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
     )
     editingRecordId = null
     successState = null
+    nearbyCheckResult = null
     quickSurveyBannerMsg = ""
     currentStep = 0
     refreshNextPoleIdSilently()

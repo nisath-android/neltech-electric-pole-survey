@@ -91,6 +91,32 @@ data class SurveySubmitResponse(
   val error: String = ""
 )
 
+data class NearbyPoleMatch(
+  val surveyId: String,
+  val poleId: String = "",
+  val surveyor: String = "Surveyor",
+  val distanceMeters: Double = 0.0,
+  val poleType: String = "",
+  val condition: String = "",
+  val street: String = "",
+  val area: String = "",
+  val village: String = "",
+  val pincode: String = "",
+  val district: String = "",
+  val updatedAt: String = "",
+  val rowNumber: Int? = null,
+  val sheetRowUrl: String = ""
+)
+
+data class NearbyCheckResult(
+  val radiusMeters: Double = 10.0,
+  val totalSurveys: Int = 0,
+  val totalWithGps: Int = 0,
+  val alreadySurveyedNearby: Boolean = false,
+  val matches: List<NearbyPoleMatch> = emptyList(),
+  val offlineOnly: Boolean = false
+)
+
 object SurveyCatalog {
   const val DEFAULT_ENDPOINT = "https://neltech-electric-pole-survey.neltech2021.workers.dev/api/survey"
   const val SPREADSHEET_URL = "https://docs.google.com/spreadsheets/d/189tQcG8aax78dRjsFhjVzHftUkYSn0N5wgCc4UVKMsU/edit"
