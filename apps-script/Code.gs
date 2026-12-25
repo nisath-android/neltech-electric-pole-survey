@@ -1752,6 +1752,12 @@ function ingestNotificationEvent_(payload) {
   return { ok: true, matched: matched.updated, giftRequestId: matched.giftRequestId, parsed: parsed };
 }
 
+function authorizeGmailAccess() {
+  const threads = GmailApp.search('newer_than:14d (from:amazon OR from:flipkart OR from:meesho)', 0, 5);
+  Logger.log('Gmail authorized! Matching threads: ' + threads.length);
+  return { ok: true, threadsFound: threads.length };
+}
+
 function pollGiftOrderEmails() {
   if (typeof GmailApp === 'undefined') return { ok: false, error: 'GmailApp unavailable' };
   let threads = [];
@@ -1762,7 +1768,7 @@ function pollGiftOrderEmails() {
     if (/permission|auth|scope/i.test(msg)) {
       return {
         ok: false,
-        error: 'Gmail permission not yet authorized. Open Apps Script -> Run pollGiftOrderEmails once -> Review permissions -> Allow.'
+        error: 'Gmail not authorized (' + msg + '). Press F5 in Apps Script Editor -> Run authorizeGmailAccess -> Review permissions -> Advanced -> Allow.'
       };
     }
     return { ok: false, error: msg };
