@@ -323,39 +323,47 @@ fun MainScreen(
           modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp)
+          horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
           Image(
             painter = painterResource(id = R.drawable.epo_app_logo),
             contentDescription = s.appTitle,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(34.dp).clip(CircleShape)
+            modifier = Modifier.size(28.dp).clip(CircleShape)
           )
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text = s.appTitle,
               color = Color.White,
               fontWeight = FontWeight.ExtraBold,
-              fontSize = 15.sp,
+              fontSize = 14.sp,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis
             )
             Text(
               text = s.appSubtitle,
               color = Color.White.copy(alpha = 0.85f),
-              fontSize = 10.sp,
+              fontSize = 9.sp,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis
             )
           }
-          Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
+          Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
               onClick = { vm.toggleLang() },
-              contentPadding = PaddingValues(horizontal = 5.dp, vertical = 4.dp)
+              color = Color.White.copy(alpha = 0.14f),
+              shape = RoundedCornerShape(999.dp)
             ) {
-              Text("🌐 ${s.langBadge}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+              Text(
+                "🌐 ${s.langBadge}",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                maxLines = 1
+              )
             }
             if (activeSession?.role == "SURVEYOR") {
               Surface(
@@ -366,8 +374,8 @@ fun MainScreen(
                 Text(
                   "👤",
                   color = if (showProfileScreen) NelInk else Color.White,
-                  fontSize = 12.sp,
-                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+                  fontSize = 11.sp,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                 )
               }
             }
@@ -386,9 +394,9 @@ fun MainScreen(
                 Text(
                   "💬 ${vm.unreadChatCount}",
                   color = Color.White,
-                  fontSize = 11.sp,
+                  fontSize = 10.sp,
                   fontWeight = FontWeight.Bold,
-                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                   maxLines = 1
                 )
               }
@@ -403,18 +411,19 @@ fun MainScreen(
                 color = Color.White.copy(alpha = 0.16f),
                 shape = RoundedCornerShape(999.dp)
               ) {
-                Text("🔔 $unread", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp), maxLines = 1)
+                Text("🔔 $unread", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp), maxLines = 1)
               }
             }
             if (activeSession != null) {
-              TextButton(
+              Surface(
                 onClick = {
                   showProfileScreen = false
                   vm.logout()
                 },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                color = Color.White.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(999.dp)
               ) {
-                Text(s.logout, color = Color.White, fontSize = 11.sp, maxLines = 1)
+                Text(s.logout, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp), maxLines = 1)
               }
             }
           }
