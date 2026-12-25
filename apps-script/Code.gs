@@ -1750,7 +1750,19 @@ function ingestNotificationEvent_(payload) {
 
 function pollGiftOrderEmails() {
   if (typeof GmailApp === 'undefined') return { ok: false, error: 'GmailApp unavailable' };
-  const threads = GmailApp.search('newer_than:14d (from:amazon OR from:flipkart OR from:meesho)', 0, 20);
+  let threads = [];
+  try {
+    threads = GmailApp.search('newer_than:14d (from:amazon OR from:flipkart OR from:meesho)', 0, 20);
+  } catch (e) {
+    const msg = e && e.message ? e.message : String(e);
+    if (/permission|auth|scope/i.test(msg)) {
+      return {
+        ok: false,
+        error: 'Gmail permission not yet authorized. Open Apps Script -> Run pollGiftOrderEmails once -> Review permissions -> Allow.'
+      };
+    }
+    return { ok: false, error: msg };
+  }
   let updatedCount = 0;
 
   for (let i = 0; i < threads.length; i++) {
