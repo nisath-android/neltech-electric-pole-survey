@@ -209,6 +209,7 @@ class SurveyRepository(private val context: Context) {
 
   class AppUnpublishedException(val config: AppConfigInfo, message: String) : IllegalStateException(message)
   class SurveyorBlockedException(val unreadChatCount: Int = 0, message: String) : IllegalStateException(message)
+  class DailySpinUsedException(val lastAmount: Double = 0.0, message: String) : IllegalStateException(message)
 
   private fun parseAppConfig(obj: JSONObject?): AppConfigInfo {
     if (obj == null) return AppConfigInfo()
@@ -564,6 +565,22 @@ class SurveyRepository(private val context: Context) {
     )
   }
 
+  private fun todayIstDate(): String {
+    val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+    sdf.timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+    return sdf.format(java.util.Date())
+  }
+
+  fun isSpinUsedTodayLocal(session: UserSession): Boolean {
+    val key = "spin_date_${session.surveyorId.ifBlank { session.name.lowercase() }}"
+    return prefs.getString(key, "") == todayIstDate()
+  }
+
+  fun markSpinUsedTodayLocal(session: UserSession) {
+    val key = "spin_date_${session.surveyorId.ifBlank { session.name.lowercase() }}"
+    prefs.edit().putString(key, todayIstDate()).apply()
+  }
+
   suspend fun spinGiftReward(session: UserSession, surveyId: String?, rewardInr: Double): Double = withContext(Dispatchers.IO) {
     val body = JSONObject().apply {
       put("surveyorId", session.surveyorId)
@@ -573,8 +590,16 @@ class SurveyRepository(private val context: Context) {
       put("rewardInr", rewardInr)
     }
     val json = JSONObject(httpPost("$apiBase/gift/spin", body.toString()))
+    if (json.optBoolean("alreadySpunToday", false)) {
+      markSpinUsedTodayLocal(session)
+      throw DailySpinUsedException(
+        json.optDouble("lastSpinTodayAmount", 0.0),
+        json.optString("error", "Spin & Win can only be used once per day. Come back tomorrow!")
+      )
+    }
     if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Spin failed"))
-    json.optDouble("rewardInr", rewardInr)
+    markSpinUsedTodayLocal(session)
+    json.optDouble("spinAwarded", rewardInr)
   }
 
   fun getGpsIntervalSec(): Int {
@@ -677,6 +702,7 @@ class SurveyRepository(private val context: Context) {
       saveDeliveryAddress(remoteBook)
     }
 
+    val spinObj = json.optJSONObject("spinStatus") ?: JSONObject()
     return SurveyorDashboardData(
       totalPoles = st.optInt("totalPoles", 0),
       todayPoles = st.optInt("todayPoles", 0),
@@ -700,7 +726,9 @@ class SurveyRepository(private val context: Context) {
       unreadChatCount = json.optInt("unreadChatCount", 0),
       active = json.optJSONObject("surveyor")?.optBoolean("active", true) ?: true,
       history = history,
-      appConfig = parseAppConfig(json.optJSONObject("appConfig"))
+      appConfig = parseAppConfig(json.optJSONObject("appConfig")),
+      spinUsedToday = spinObj.optBoolean("spinUsedToday", false),
+      lastSpinTodayAmount = spinObj.optDouble("lastSpinTodayAmount", 0.0)
     )
   }
 

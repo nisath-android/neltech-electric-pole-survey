@@ -776,6 +776,7 @@ function saveSurvey(payload) {
 
     const wallet = computeGiftWallet_(surveyorId, surveyorName);
     const nextAfter = peekNextPoleCode_(sheet);
+    const dailySpin = getDailySpinStatus_(surveyorId, surveyorName);
 
     return {
       ok: true,
@@ -789,7 +790,8 @@ function saveSurvey(payload) {
       accuracy: accuracy,
       address: [row[10], row[11], row[12], row[13], row[6]].filter(Boolean).join(', '),
       giftAwarded: giftAwarded,
-      spinAvailable: true,
+      spinAvailable: !dailySpin.spinUsedToday,
+      spinUsedToday: dailySpin.spinUsedToday,
       giftBalance: wallet.availableBalance,
       wallet: wallet,
       updatedAt: nowIso
@@ -982,6 +984,7 @@ function getSurveyorDashboard(surveyorId, surveyorName) {
   }
 
   const wallet = computeGiftWallet_(srv.surveyorId, srv.name);
+  const spinStatus = getDailySpinStatus_(srv.surveyorId, srv.name);
   const orders = getSurveyorGiftOrders_(srv.surveyorId, srv.name);
   const notifs = getNotifications_('SURVEYOR', srv.name);
   const chatSummary = getChatMessages_('SURVEYOR', srv.surveyorId, srv.name);
@@ -1018,6 +1021,7 @@ function getSurveyorDashboard(surveyorId, surveyorName) {
       lastPaidAt: srv.lastPaidAt
     },
     giftSummary: wallet,
+    spinStatus: spinStatus,
     orders: orders,
     notifications: notifs.notifications,
     unreadNotifications: notifs.unreadCount,
@@ -1988,6 +1992,38 @@ function haversineMeters_(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function getDailySpinStatus_(surveyorId, surveyorName) {
+  const todayIst = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd');
+  const giftSheet = getGiftSheet_();
+  const lastRow = giftSheet.getLastRow();
+  const targetName = sanitizeText_(surveyorName).toLowerCase();
+  if (lastRow < 2) {
+    return { spinUsedToday: false, lastSpinTodayAmount: 0, spinDate: todayIst };
+  }
+  const vals = giftSheet.getRange(2, 1, lastRow - 1, GIFT_HEADERS.length).getValues();
+  for (let i = vals.length - 1; i >= 0; i--) {
+    const r = vals[i];
+    const rSid = sanitizeText_(r[2]);
+    const rName = sanitizeText_(r[3]).toLowerCase();
+    const match = (surveyorId && rSid && surveyorId === rSid) || (targetName && rName === targetName);
+    if (!match) continue;
+    if (sanitizeText_(r[4]) !== 'Spin Reward') continue;
+    const rawTs = r[1];
+    const tsDate = rawTs ? new Date(rawTs) : null;
+    if (tsDate && !isNaN(tsDate.getTime())) {
+      const rowIst = Utilities.formatDate(tsDate, 'Asia/Kolkata', 'yyyy-MM-dd');
+      if (rowIst === todayIst) {
+        return {
+          spinUsedToday: true,
+          lastSpinTodayAmount: roundInr_(Number(r[7] || 0)),
+          spinDate: todayIst
+        };
+      }
+    }
+  }
+  return { spinUsedToday: false, lastSpinTodayAmount: 0, spinDate: todayIst };
+}
+
 function spinGiftReward_(payload) {
   const cfg = getAppConfig_();
   if (!cfg.published) {
@@ -2003,6 +2039,19 @@ function spinGiftReward_(payload) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
+    const dailySpin = getDailySpinStatus_(surveyorId, surveyorName);
+    if (dailySpin.spinUsedToday) {
+      const w0 = computeGiftWallet_(surveyorId, surveyorName);
+      return {
+        ok: false,
+        alreadySpunToday: true,
+        spinUsedToday: true,
+        lastSpinTodayAmount: dailySpin.lastSpinTodayAmount,
+        wallet: w0,
+        error: 'Spin & Win can only be used once per day. Come back tomorrow!'
+      };
+    }
+
     const giftSheet = getGiftSheet_();
     const lastRow = giftSheet.getLastRow();
     if (lastRow >= 2 && payload.surveyId) {
@@ -2023,20 +2072,18 @@ function spinGiftReward_(payload) {
       rewardInr = roundInr_(rewardInr);
     }
 
-    if (rewardInr > 0) {
-      const txId = 'SPN-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyMMdd-HHmmss') + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
-      const rowNum = giftSheet.getLastRow() + 1;
-      giftSheet.getRange(rowNum, 8).setNumberFormat('0.00');
-      giftSheet.getRange(rowNum, 1, 1, GIFT_HEADERS.length).setValues([[
-        txId, new Date().toISOString(), surveyorId, surveyorName, 'Spin Reward', refSurveyId, '', rewardInr, 'Spin Wheel Reward'
-      ]]);
+    const txId = 'SPN-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyMMdd-HHmmss') + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
+    const rowNum = giftSheet.getLastRow() + 1;
+    giftSheet.getRange(rowNum, 8).setNumberFormat('0.00');
+    giftSheet.getRange(rowNum, 1, 1, GIFT_HEADERS.length).setValues([[
+      txId, new Date().toISOString(), surveyorId, surveyorName, 'Spin Reward', refSurveyId, '', rewardInr, 'Daily Spin Wheel Reward'
+    ]]);
 
-      if (payload.surveyId) {
-        const sSheet = getSurveySheet_();
-        const sRow = findRowBySurveyId_(sSheet, refSurveyId);
-        if (sRow > 1) {
-          sSheet.getRange(sRow, 4).setNumberFormat('0.00').setValue(rewardInr);
-        }
+    if (rewardInr > 0 && payload.surveyId) {
+      const sSheet = getSurveySheet_();
+      const sRow = findRowBySurveyId_(sSheet, refSurveyId);
+      if (sRow > 1) {
+        sSheet.getRange(sRow, 4).setNumberFormat('0.00').setValue(rewardInr);
       }
     }
 
@@ -2045,6 +2092,7 @@ function spinGiftReward_(payload) {
       ok: true,
       surveyId: refSurveyId,
       spinAwarded: rewardInr,
+      spinUsedToday: true,
       giftBalance: wallet.availableBalance,
       wallet: wallet
     };

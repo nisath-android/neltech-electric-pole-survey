@@ -1742,12 +1742,26 @@ private fun SurveyorDashboardPage(
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier = Modifier.fillMaxWidth()
         ) {
+          val spunToday = vm.spinUsedToday || (d?.spinUsedToday == true)
           Button(
             onClick = onOpenSpinWheel,
-            colors = ButtonDefaults.buttonColors(containerColor = NelGoldAccent, contentColor = NelInk),
+            enabled = !spunToday,
+            colors = ButtonDefaults.buttonColors(
+              containerColor = if (spunToday) NelLine else NelGoldAccent,
+              contentColor = if (spunToday) NelMuted else NelInk,
+              disabledContainerColor = NelLine.copy(alpha = 0.6f),
+              disabledContentColor = NelMuted
+            ),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
             modifier = Modifier.heightIn(min = 42.dp)
-          ) { Text("🎡 ${s.spinNowBtn}", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center) }
+          ) {
+            Text(
+              text = if (spunToday) "✓ ${s.spinUsedTodayBtn}" else "🎡 ${s.spinNowBtn}",
+              fontSize = 11.sp,
+              fontWeight = FontWeight.ExtraBold,
+              textAlign = TextAlign.Center
+            )
+          }
           OutlinedButton(
             onClick = onOpenHistory,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),

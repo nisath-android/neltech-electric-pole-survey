@@ -170,7 +170,9 @@ data class SurveyorDashboardData(
   val unreadChatCount: Int = 0,
   val active: Boolean = true,
   val history: List<SurveyHistoryItem> = emptyList(),
-  val appConfig: AppConfigInfo = AppConfigInfo()
+  val appConfig: AppConfigInfo = AppConfigInfo(),
+  val spinUsedToday: Boolean = false,
+  val lastSpinTodayAmount: Double = 0.0
 )
 
 data class AdminSurveyorSummary(

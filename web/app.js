@@ -1269,7 +1269,9 @@ $('#submitPoleBtn').onclick = async () => {
     toast('✓ ' + (res.poleId || 'Pole') + (lang === 'ta' ? ' சேமிக்கப்பட்டது! பரிசு சக்கரத்தை சுழற்றுங்கள்!' : ' Saved! Spin Wheel for Gift Reward!'));
     resetAfterSubmit();
     await Promise.all([loadSurveyorDashboard(true), refreshMapMarkers()]);
-    openSpinWheelModal(savedId);
+    if (res.spinAvailable !== false && !dashboardData?.spinStatus?.spinUsedToday) {
+      openSpinWheelModal(savedId);
+    }
   } catch {
     // Save cleanly in offline queue for background sync
     const queue = readJson(KEYS.OFFLINE_QUEUE, []);
@@ -1396,7 +1398,16 @@ function renderSurveyorDashboard() {
   $('#dashPoleCounts').textContent = (d.stats?.totalPoles || 0) + ' / ' + (d.stats?.todayPoles || 0);
   $('#dashTodayGift').textContent = '₹' + Number(d.stats?.todayGift || 0).toFixed(2);
   $('#dashLifetimeGift').textContent = '₹' + Number(w.lifetimeEarned || 0).toFixed(2);
-  $('#dashSpinsCount').textContent = Math.max(1, pendingSpinSurveyIds.length);
+  const spinUsedToday = Boolean(d.spinStatus && d.spinStatus.spinUsedToday);
+  $('#dashSpinsCount').textContent = spinUsedToday ? (lang === 'ta' ? 'இன்று முடிந்தது' : '0 (Done)') : '1';
+  const spinBtnEl = $('#openSpinWheelBtn');
+  if (spinBtnEl) {
+    spinBtnEl.disabled = spinUsedToday;
+    spinBtnEl.style.opacity = spinUsedToday ? '0.55' : '1';
+    $('#lblSpinBtn').textContent = spinUsedToday
+      ? (lang === 'ta' ? 'இன்று சுழற்றப்பட்டது ✓' : 'Spun Today ✓')
+      : (lang === 'ta' ? 'சுழற்றி வெல்லு' : 'Spin & Win');
+  }
   $('#giftAvail').textContent = '₹' + Number(w.availableBalance || 0).toFixed(2);
   $('#giftResSpent').textContent = '₹' + Number(w.reservedAmount || 0).toFixed(2) + ' / ₹' + Number(w.spentAmount || 0).toFixed(2);
 
@@ -1411,9 +1422,19 @@ function renderSurveyorDashboard() {
 }
 
 $('#refreshDashBtn').onclick = () => loadSurveyorDashboard(false);
-$('#openSpinWheelBtn').onclick = () => openSpinWheelModal(pendingSpinSurveyIds[0] || '');
+$('#openSpinWheelBtn').onclick = () => {
+  if (dashboardData?.spinStatus?.spinUsedToday) {
+    toast(lang === 'ta' ? 'ஒரு நாளைக்கு ஒரு முறை மட்டுமே Spin & Win பயன்படுத்த முடியும்!' : 'Spin & Win can only be used once per day!');
+    return;
+  }
+  openSpinWheelModal(pendingSpinSurveyIds[0] || '');
+};
 
 function openSpinWheelModal(targetSurveyId = '') {
+  if (dashboardData?.spinStatus?.spinUsedToday) {
+    toast(lang === 'ta' ? 'ஒரு நாளைக்கு ஒரு முறை மட்டுமே Spin & Win பயன்படுத்த முடியும்!' : 'Spin & Win can only be used once per day!');
+    return;
+  }
   const segments = [0.00, 0.25, 0.50, 0.15, 1.00, 0.35, 0.75, 0.10];
   const colors = ['#9CA3AF', '#206B49', '#E9BD5D', '#2D7E58', '#154730', '#40916C', '#D49F38', '#52B788'];
   openSheet(tr('spinTitle'),
@@ -1483,6 +1504,13 @@ function openSpinWheelModal(targetSurveyId = '') {
           surveyId: targetSurveyId || undefined,
           rewardInr: won
         }).then(r => {
+          if (!r || !r.ok) {
+            const msg = (r && r.error) || (lang === 'ta' ? 'ஒரு நாளைக்கு ஒரு முறை மட்டுமே Spin & Win!' : 'Spin & Win is allowed only once per day!');
+            $('#spinResultMsg').textContent = msg;
+            toast(msg);
+            loadSurveyorDashboard(true);
+            return;
+          }
           if (targetSurveyId) {
             pendingSpinSurveyIds = pendingSpinSurveyIds.filter(x => x !== targetSurveyId);
             writeJson(KEYS.PENDING_SPINS, pendingSpinSurveyIds);

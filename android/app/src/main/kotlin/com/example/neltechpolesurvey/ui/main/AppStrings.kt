@@ -217,6 +217,7 @@ data class UiStrings(
   val spinWonPrefix: String,
   val spinCloseBtn: String,
   val spinNowBtn: String,
+  val spinUsedTodayBtn: String,
   val passwordOrPinLabel: String,
   val googleAdminPasswordHint: String
 ) {
@@ -478,6 +479,7 @@ object AppStrings {
     spinWonPrefix = "You Won",
     spinCloseBtn = "Collect & Close",
     spinNowBtn = "Spin & Win",
+    spinUsedTodayBtn = "Spun Today ✓",
     passwordOrPinLabel = "PIN / Password",
     googleAdminPasswordHint = "Enter Password for Admin Google Account"
   )
@@ -693,6 +695,7 @@ object AppStrings {
     spinWonPrefix = "நீங்கள் வென்றது",
     spinCloseBtn = "சேமித்து மூடு",
     spinNowBtn = "சுழற்றி வெல்லு",
+    spinUsedTodayBtn = "இன்று முடிந்தது ✓",
     passwordOrPinLabel = "PIN / கடவுச்சொல்",
     googleAdminPasswordHint = "நிர்வாகி Google கணக்கிற்கான கடவுச்சொல்லை உள்ளிடவும்"
   )

@@ -95,6 +95,9 @@ class MainScreenViewModel(
   var isSpinningReward by mutableStateOf(false)
     private set
 
+  var spinUsedToday by mutableStateOf(session?.let { repo.isSpinUsedTodayLocal(it) } ?: false)
+    private set
+
   var voiceGuidanceEnabled by mutableStateOf(true)
     private set
 
@@ -244,6 +247,16 @@ class MainScreenViewModel(
   }
 
   fun openManualSpinWheel() {
+    val s = session ?: return
+    val used = spinUsedToday || repo.isSpinUsedTodayLocal(s) || (dashboardData?.spinUsedToday == true)
+    if (used) {
+      spinUsedToday = true
+      toastMessage = t(
+        "Spin & Win can only be used once per day. Come back tomorrow!",
+        "ஒரு நாளைக்கு ஒரு முறை மட்டுமே Spin & Win பயன்படுத்த முடியும்!"
+      )
+      return
+    }
     pendingSpinSurveyId = null
     showSpinWheelDialog = true
   }
@@ -259,15 +272,25 @@ class MainScreenViewModel(
     viewModelScope.launch {
       isSpinningReward = true
       try {
-        val credited = runCatching {
-          repo.spinGiftReward(s, pendingSpinSurveyId, rewardInr)
-        }.getOrElse { rewardInr }
+        val credited = repo.spinGiftReward(s, pendingSpinSurveyId, rewardInr)
+        spinUsedToday = true
         toastMessage = t(
           "Spin Gift Added: +₹${"%.2f".format(credited)}!",
           "சுழல் பரிசு சேர்க்கப்பட்டது: +₹${"%.2f".format(credited)}!"
         )
         refreshSurveyorDashboard(silent = true)
         onDone(credited)
+      } catch (used: SurveyRepository.DailySpinUsedException) {
+        spinUsedToday = true
+        showSpinWheelDialog = false
+        pendingSpinSurveyId = null
+        toastMessage = t(
+          "Spin & Win can only be used once per day. Come back tomorrow!",
+          "ஒரு நாளைக்கு ஒரு முறை மட்டுமே Spin & Win பயன்படுத்த முடியும்!"
+        )
+        refreshSurveyorDashboard(silent = true)
+      } catch (tErr: Throwable) {
+        toastMessage = tErr.message ?: t("Spin failed — check internet", "சுழல் தோல்வி — இணையத்தைச் சரிபார்க்கவும்")
       } finally {
         isSpinningReward = false
       }
@@ -644,12 +667,17 @@ class MainScreenViewModel(
         }
         lastSubmittedSteps = stepSnapshot.totalSteps
         if (out.nextPoleId.isNotBlank()) nextPoleSerial = out.nextPoleId
-        toastMessage = t(
-          "${out.poleId} Saved! Spin the wheel for your gift!",
-          "${out.poleId} சேமிக்கப்பட்டது! பரிசுக்கு சக்கரத்தை சுழற்றுங்கள்!"
-        )
-        pendingSpinSurveyId = item.surveyId
-        showSpinWheelDialog = true
+        val canSpin = out.spinAvailable && !spinUsedToday && !repo.isSpinUsedTodayLocal(s)
+        if (canSpin) {
+          toastMessage = t(
+            "${out.poleId} Saved! Spin the wheel for your gift!",
+            "${out.poleId} சேமிக்கப்பட்டது! பரிசுக்கு சக்கரத்தை சுழற்றுங்கள்!"
+          )
+          pendingSpinSurveyId = item.surveyId
+          showSpinWheelDialog = true
+        } else {
+          toastMessage = t("${out.poleId} Saved!", "${out.poleId} சேமிக்கப்பட்டது!")
+        }
         resetFormAfterSubmit()
         refreshSurveyorDashboard(silent = true)
         refreshMapMarkers()
@@ -731,6 +759,8 @@ class MainScreenViewModel(
       try {
         val data = repo.fetchSurveyorDashboard(s)
         dashboardData = data
+        if (data.spinUsedToday) repo.markSpinUsedTodayLocal(s)
+        spinUsedToday = data.spinUsedToday || repo.isSpinUsedTodayLocal(s)
         deliveryBook = repo.getDeliveryAddress()
         isBlockedByAdmin = !data.active
         unreadChatCount = data.unreadChatCount
