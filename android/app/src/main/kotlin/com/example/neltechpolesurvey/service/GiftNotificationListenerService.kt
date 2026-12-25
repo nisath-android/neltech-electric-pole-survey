@@ -21,7 +21,8 @@ class GiftNotificationListenerService : NotificationListenerService() {
   private val shoppingPackages = setOf(
     "in.amazon.mshop.android.shopping",
     "com.flipkart.android",
-    "com.meesho.supply"
+    "com.meesho.supply",
+    "com.google.android.gm"
   )
 
   override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -35,8 +36,14 @@ class GiftNotificationListenerService : NotificationListenerService() {
       ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
     if (title.isBlank() && text.isBlank()) return
 
-    // Never forward sensitive payment/login OTP messages
     val combined = "$title $text"
+    // For Gmail app notifications, only process Amazon/Flipkart/Meesho order updates
+    if (pkg == "com.google.android.gm" &&
+      !Regex("amazon|flipkart|meesho", RegexOption.IGNORE_CASE).containsMatchIn(combined)
+    ) {
+      return
+    }
+    // Never forward sensitive payment/login OTP messages
     if (Regex("(?:login|payment|bank|upi|card)\\s+otp", RegexOption.IGNORE_CASE).containsMatchIn(combined)) {
       return
     }

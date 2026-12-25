@@ -1753,7 +1753,7 @@ function ingestNotificationEvent_(payload) {
 }
 
 function authorizeGmailAccess() {
-  const threads = GmailApp.search('newer_than:14d (from:amazon OR from:flipkart OR from:meesho)', 0, 5);
+  const threads = GmailApp.search('newer_than:14d (amazon OR flipkart OR meesho)', 0, 5);
   Logger.log('Gmail authorized! Matching threads: ' + threads.length);
   return { ok: true, threadsFound: threads.length };
 }
@@ -1762,7 +1762,7 @@ function pollGiftOrderEmails() {
   if (typeof GmailApp === 'undefined') return { ok: false, error: 'GmailApp unavailable' };
   let threads = [];
   try {
-    threads = GmailApp.search('newer_than:14d (from:amazon OR from:flipkart OR from:meesho)', 0, 20);
+    threads = GmailApp.search('newer_than:14d (amazon OR flipkart OR meesho)', 0, 20);
   } catch (e) {
     const msg = e && e.message ? e.message : String(e);
     if (/permission|auth|scope/i.test(msg)) {
@@ -1781,9 +1781,9 @@ function pollGiftOrderEmails() {
     const from = msg.getFrom().toLowerCase();
     const body = (msg.getSubject() + '\n' + msg.getPlainBody()).slice(0, 4000);
     let platform = '';
-    if (from.indexOf('amazon') !== -1) platform = 'Amazon';
-    else if (from.indexOf('flipkart') !== -1) platform = 'Flipkart';
-    else if (from.indexOf('meesho') !== -1) platform = 'Meesho';
+    if (from.indexOf('amazon') !== -1 || /\bamazon\b/i.test(body)) platform = 'Amazon';
+    else if (from.indexOf('flipkart') !== -1 || /\bflipkart\b/i.test(body)) platform = 'Flipkart';
+    else if (from.indexOf('meesho') !== -1 || /\bmeesho\b/i.test(body)) platform = 'Meesho';
     if (!platform) continue;
 
     const parsed = parseTrackingText_(body);
@@ -1791,7 +1791,7 @@ function pollGiftOrderEmails() {
     const res = applyTrackingUpdateToOrders_(platform, parsed, 'GMAIL');
     if (res.updated) updatedCount++;
   }
-  return { ok: true, threadsScanned: threads.length, ordersUpdated: updatedCount };
+  return { ok: true, threadsScanned: threads.length, ordersUpdated: updatedCount, adminMail: getAdminEnvConfig_().adminMail };
 }
 
 function parseTrackingText_(text) {
