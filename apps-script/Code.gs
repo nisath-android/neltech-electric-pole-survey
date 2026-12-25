@@ -19,6 +19,7 @@ const CONFIG = {
   GIFT_SHEET: 'Gift',
   GIFT_ORDERS_SHEET: 'Gift_Orders',
   NOTIF_SHEET: 'Notifications',
+  CHAT_SHEET: 'Enquiry Chat',
   SURVEY_TYPE: 'electric_pole',
   DUPLICATE_RADIUS_METERS: 10,
   GIFT_MIN_PAISA: 20,
@@ -66,6 +67,11 @@ const GIFT_ORDER_HEADERS = [
 const NOTIF_HEADERS = [
   'Notification ID', 'Target Role', 'Target User', 'Title',
   'Message', 'Event Type', 'Ref ID', 'Is Read', 'Created At'
+];
+
+const CHAT_HEADERS = [
+  'Message ID', 'Thread ID', 'Surveyor ID', 'Surveyor Name', 'Sender Role',
+  'Sender Name', 'Message', 'Is Read', 'Created At'
 ];
 
 const POLE_TYPE_MAP = {
@@ -131,6 +137,14 @@ function doGet(e) {
     if (action === 'extractProduct') {
       return jsonResponse_(extractProductInfo_(p.url || p.text || ''));
     }
+    if (action === 'checkAccount') {
+      return jsonResponse_(checkSurveyorAccount_(p.phone, p.email));
+    }
+    if (action === 'chatMessages') {
+      const role = sanitizeText_(p.role).toUpperCase() === 'ADMIN' ? 'ADMIN' : 'SURVEYOR';
+      if (role === 'ADMIN') assertAdminPin_(p.adminPin);
+      return jsonResponse_(getChatMessages_(role, sanitizeText_(p.surveyorId), sanitizeText_(p.surveyor)));
+    }
 
     return HtmlService.createHtmlOutputFromFile('Index')
       .setTitle('NelTech Electric Pole Survey')
@@ -149,6 +163,11 @@ function doPost(e) {
 
     if (action === 'loginSurveyor') return jsonResponse_(loginSurveyor_(payload));
     if (action === 'loginAdmin') return jsonResponse_(loginAdmin_(payload));
+    if (action === 'logoutAdmin') return jsonResponse_(logoutAdmin_(payload));
+    if (action === 'adminRemoveDevice') return jsonResponse_(adminRemoveDevice_(payload));
+    if (action === 'adminToggleSurveyor') return jsonResponse_(adminToggleSurveyor_(payload));
+    if (action === 'sendChatMessage') return jsonResponse_(sendChatMessage_(payload));
+    if (action === 'markChatRead') return jsonResponse_(markChatRead_(payload));
     if (action === 'placeGiftOrder' || action === 'requestGiftOrder') return jsonResponse_(submitGiftOrderRequest_(payload));
     if (action === 'cancelGiftOrder') return jsonResponse_(cancelGiftOrderRequest_(payload));
     if (action === 'markNotificationsRead') return jsonResponse_(markNotificationsRead_(payload));
@@ -237,6 +256,31 @@ function adminUpdateAppConfig_(payload) {
 
 /* ==================== SURVEYORS & LOGIN ==================== */
 
+function checkSurveyorAccount_(rawPhone, rawEmail) {
+  const cfg = getAppConfig_();
+  if (!cfg.published) {
+    return { ok: false, unpublished: true, error: cfg.unpublishMsg, appConfig: cfg };
+  }
+  const phone = sanitizeText_(rawPhone).replace(/\D+/g, '').slice(-10);
+  const email = sanitizeText_(rawEmail).toLowerCase();
+  if (!phone && !email) throw new Error('Phone or email required');
+  const rows = readAllSurveyors_(getSurveyorSheet_());
+  const match = rows.find(function(r) {
+    return (email && r.email && r.email.toLowerCase() === email) || (phone && r.phone === phone);
+  });
+  if (!match) {
+    return { ok: true, exists: false, name: '', active: true };
+  }
+  return {
+    ok: true,
+    exists: true,
+    name: match.name,
+    active: match.active,
+    blocked: !match.active,
+    requiresPin: Boolean(match.pin)
+  };
+}
+
 function loginSurveyor_(payload) {
   const cfg = getAppConfig_();
   if (!cfg.published) {
@@ -244,14 +288,14 @@ function loginSurveyor_(payload) {
   }
   const email = sanitizeText_(payload.email).toLowerCase();
   const rawName = sanitizeText_(payload.name);
-  const name = rawName || (email ? email.split('@')[0] : '');
   const phone = sanitizeText_(payload.phone).replace(/\D+/g, '').slice(-10);
+  const name = rawName || (email ? email.split('@')[0] : (phone ? 'Surveyor ' + phone.slice(-4) : ''));
   const pin = sanitizeText_(payload.pin);
   const deviceModel = sanitizeText_(payload.deviceModel);
   const deviceOs = sanitizeText_(payload.deviceOs);
   const appVersion = sanitizeText_(payload.appVersion);
   const deviceId = sanitizeText_(payload.deviceId);
-  if (!name && !email) throw new Error('Surveyor name or phone email required');
+  if (!rawName && !email && phone.length < 10) throw new Error('Mobile number, name, or email required');
 
   const sheet = getSurveyorSheet_();
   const lock = LockService.getScriptLock();
@@ -261,14 +305,24 @@ function loginSurveyor_(payload) {
     let match = rows.find(function(r) {
       return (email && r.email && r.email.toLowerCase() === email)
         || (phone && r.phone === phone)
-        || (name && r.name.toLowerCase() === name.toLowerCase());
+        || (rawName && r.name.toLowerCase() === rawName.toLowerCase());
     });
     const nowIso = new Date().toISOString();
     if (match) {
-      if (match.pin && pin && match.pin !== pin) {
-        throw new Error('Incorrect PIN for ' + match.name);
+      if (match.pin && !email) {
+        if (!pin || match.pin !== pin) {
+          throw new Error('Incorrect PIN for ' + match.name);
+        }
       }
-      if (!match.active) throw new Error('Surveyor account is deactivated by Admin.');
+      if (!match.active) {
+        return {
+          ok: false,
+          blocked: true,
+          surveyorId: match.surveyorId,
+          name: match.name,
+          error: 'Your account has been blocked by Admin. Please contact Admin.'
+        };
+      }
       if (phone && !match.phone) {
         sheet.getRange(match.rowNum, 3).setValue(phone);
         match.phone = phone;
@@ -287,6 +341,9 @@ function loginSurveyor_(payload) {
       match.appVersion = nextAppVer;
       match.deviceId = nextDevId;
     } else {
+      if (!rawName && !email) {
+        throw new Error('Please enter your full name to register');
+      }
       const sid = 'SRV-' + (rows.length + 1).toString().padStart(3, '0');
       const newRow = [
         sid, name, phone, pin || '1234', 'TRUE', 0, 0, 0, 'Not set yet', '', nowIso,
@@ -316,19 +373,158 @@ function loginSurveyor_(payload) {
   }
 }
 
+function getAdminEnvConfig_() {
+  const props = PropertiesService.getScriptProperties();
+  const rawPhone = sanitizeText_(props.getProperty('ADMIN_PHONE'));
+  const rawMail = sanitizeText_(props.getProperty('ADMIN_MAIL'));
+  const rawPassword = sanitizeText_(props.getProperty('ADMIN_PASSWORD')) || sanitizeText_(props.getProperty('ADMIN_PIN')) || CONFIG.DEFAULT_ADMIN_PIN;
+  const rawMax = parseInt(sanitizeText_(props.getProperty('ADMIN_MAX_DEVICES')) || '3', 10);
+  return {
+    adminPhone: rawPhone ? rawPhone.replace(/\D+/g, '').slice(-10) : '',
+    adminMail: rawMail ? rawMail.toLowerCase() : '',
+    adminPassword: rawPassword,
+    maxDevices: isNaN(rawMax) || rawMax < 1 ? 3 : Math.min(50, rawMax)
+  };
+}
+
+function getAdminDevices_() {
+  const raw = PropertiesService.getScriptProperties().getProperty('ADMIN_ACTIVE_DEVICES');
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveAdminDevices_(list) {
+  PropertiesService.getScriptProperties().setProperty('ADMIN_ACTIVE_DEVICES', JSON.stringify(list || []));
+}
+
 function loginAdmin_(payload) {
-  assertAdminPin_(payload.adminPin);
-  return { ok: true, role: 'ADMIN', name: 'NelTech Admin' };
+  const env = getAdminEnvConfig_();
+  const password = sanitizeText_(payload && (payload.adminPassword || payload.adminPin || payload.password));
+  if (!password || password !== env.adminPassword) {
+    throw new Error('Invalid Admin password.');
+  }
+
+  const rawIdentifier = sanitizeText_(payload && payload.identifier);
+  let phone = sanitizeText_(payload && payload.phone).replace(/\D+/g, '').slice(-10);
+  let email = sanitizeText_(payload && payload.email).toLowerCase();
+  if (rawIdentifier) {
+    if (rawIdentifier.indexOf('@') !== -1 && !email) {
+      email = rawIdentifier.toLowerCase();
+    } else if (!phone) {
+      const digits = rawIdentifier.replace(/\D+/g, '').slice(-10);
+      if (digits.length === 10) phone = digits;
+    }
+  }
+
+  if (env.adminPhone || env.adminMail) {
+    const phoneOk = Boolean(env.adminPhone && phone && phone === env.adminPhone);
+    const mailOk = Boolean(env.adminMail && email && email === env.adminMail);
+    if (!phoneOk && !mailOk) {
+      throw new Error('Admin Phone or Email does not match authorized Admin credentials.');
+    }
+  }
+
+  const deviceId = sanitizeText_(payload && payload.deviceId) || ('ADM-' + Utilities.getUuid().slice(0, 8));
+  const deviceModel = sanitizeText_(payload && payload.deviceModel) || 'Browser / Device';
+  const deviceOs = sanitizeText_(payload && payload.deviceOs);
+  const nowIso = new Date().toISOString();
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const devices = getAdminDevices_();
+    const idx = devices.findIndex(function(d) { return d && d.deviceId === deviceId; });
+    if (idx === -1 && devices.length >= env.maxDevices) {
+      return {
+        ok: false,
+        maxDevicesReached: true,
+        maxAdminDevices: env.maxDevices,
+        activeDeviceCount: devices.length,
+        adminDevices: devices,
+        error: 'Admin device limit reached (' + devices.length + '/' + env.maxDevices + '). Logout from another device first.'
+      };
+    }
+    const entry = {
+      deviceId: deviceId,
+      deviceModel: deviceModel,
+      deviceOs: deviceOs,
+      identifier: email || phone || 'Admin',
+      loginAt: idx >= 0 && devices[idx].loginAt ? devices[idx].loginAt : nowIso,
+      lastSeenAt: nowIso
+    };
+    if (idx >= 0) devices[idx] = entry;
+    else devices.push(entry);
+    saveAdminDevices_(devices);
+    return {
+      ok: true,
+      role: 'ADMIN',
+      name: 'NelTech Admin',
+      deviceId: deviceId,
+      maxAdminDevices: env.maxDevices,
+      adminDevices: devices
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function logoutAdmin_(payload) {
+  const deviceId = sanitizeText_(payload && payload.deviceId);
+  if (!deviceId) return { ok: true };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const devices = getAdminDevices_().filter(function(d) { return d && d.deviceId !== deviceId; });
+    saveAdminDevices_(devices);
+    return { ok: true, adminDevices: devices };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function adminRemoveDevice_(payload) {
+  assertAdminPin_(payload && (payload.adminPin || payload.adminPassword));
+  const targetId = sanitizeText_(payload && payload.targetDeviceId);
+  const env = getAdminEnvConfig_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const devices = targetId
+      ? getAdminDevices_().filter(function(d) { return d && d.deviceId !== targetId; })
+      : [];
+    saveAdminDevices_(devices);
+    return {
+      ok: true,
+      maxAdminDevices: env.maxDevices,
+      adminDevices: devices
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function getAdminPin_() {
-  return PropertiesService.getScriptProperties().getProperty('ADMIN_PIN') || CONFIG.DEFAULT_ADMIN_PIN;
+  return getAdminEnvConfig_().adminPassword;
 }
 
 function assertAdminPin_(pin) {
   if (sanitizeText_(pin) !== getAdminPin_()) {
-    throw new Error('Invalid Admin PIN.');
+    throw new Error('Invalid Admin password.');
   }
+}
+
+function findSurveyorActiveStatus_(surveyorId, surveyorName) {
+  const rows = readAllSurveyors_(getSurveyorSheet_());
+  const cleanName = sanitizeText_(surveyorName).toLowerCase();
+  const match = rows.find(function(r) {
+    return (surveyorId && r.surveyorId === surveyorId) || (cleanName && r.name.toLowerCase() === cleanName);
+  });
+  return match ? match.active : true;
 }
 
 /* ==================== SURVEY SUBMISSION & STRICT 10M DEDUP ==================== */
@@ -360,6 +556,9 @@ function saveSurvey(payload) {
     const sheet = getSurveySheet_();
     const surveyorName = sanitizeText_(payload.surveyor || answers.surveyor) || 'Surveyor';
     const surveyorId = sanitizeText_(payload.surveyorId || answers.surveyorId) || ensureSurveyorRecord_(surveyorName);
+    if (!findSurveyorActiveStatus_(surveyorId, surveyorName)) {
+      return { ok: false, blocked: true, error: 'Your account has been blocked by Admin. Survey saving is disabled.' };
+    }
     const id = sanitizeText_(payload.id) || ('EP-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyyMMdd-HHmmss') + '-' + Math.random().toString(36).slice(2, 5).toUpperCase());
 
     // Idempotent check if same offline record already synced
@@ -582,6 +781,7 @@ function getSurveyorDashboard(surveyorId, surveyorName) {
   }) || {
     surveyorId: surveyorId || '',
     name: cleanName,
+    active: true,
     phone: '',
     email: '',
     deviceModel: '',
@@ -593,6 +793,24 @@ function getSurveyorDashboard(surveyorId, surveyorName) {
     salaryNote: 'Contact Admin for salary schedule',
     lastPaidAt: ''
   };
+
+  if (srv.active === false) {
+    const blockedChat = getChatMessages_('SURVEYOR', srv.surveyorId, srv.name);
+    return {
+      ok: false,
+      blocked: true,
+      error: 'Your account has been blocked by Admin. Please contact Admin.',
+      appConfig: cfg,
+      unreadChatCount: blockedChat.unreadCount || 0,
+      surveyor: {
+        surveyorId: srv.surveyorId,
+        name: srv.name,
+        phone: srv.phone,
+        email: srv.email || '',
+        active: false
+      }
+    };
+  }
 
   const surveySheet = getSurveySheet_();
   const lastRow = surveySheet.getLastRow();
@@ -640,6 +858,7 @@ function getSurveyorDashboard(surveyorId, surveyorName) {
   const wallet = computeGiftWallet_(srv.surveyorId, srv.name);
   const orders = getSurveyorGiftOrders_(srv.surveyorId, srv.name);
   const notifs = getNotifications_('SURVEYOR', srv.name);
+  const chatSummary = getChatMessages_('SURVEYOR', srv.surveyorId, srv.name);
 
   return {
     ok: true,
@@ -651,7 +870,8 @@ function getSurveyorDashboard(surveyorId, surveyorName) {
       email: srv.email || '',
       deviceModel: srv.deviceModel || '',
       deviceOs: srv.deviceOs || '',
-      appVersion: srv.appVersion || ''
+      appVersion: srv.appVersion || '',
+      active: srv.active !== false
     },
     stats: {
       totalPoles: totalPoles,
@@ -669,6 +889,7 @@ function getSurveyorDashboard(surveyorId, surveyorName) {
     orders: orders,
     notifications: notifs.notifications,
     unreadNotifications: notifs.unreadCount,
+    unreadChatCount: chatSummary.unreadCount || 0,
     history: history
   };
 }
@@ -754,6 +975,9 @@ function submitGiftOrderRequest_(payload) {
   }
   const surveyorName = sanitizeText_(payload.surveyor || payload.surveyorName) || 'Surveyor';
   const surveyorId = sanitizeText_(payload.surveyorId) || ensureSurveyorRecord_(surveyorName);
+  if (!findSurveyorActiveStatus_(surveyorId, surveyorName)) {
+    return { ok: false, blocked: true, error: 'Your account has been blocked by Admin.' };
+  }
   const productUrl = sanitizeText_(payload.productUrl || payload.orderLink);
   const productName = sanitizeText_(payload.productName) || 'Gift Product';
   const platform = detectPlatform_(sanitizeText_(payload.platform), productUrl);
@@ -820,6 +1044,9 @@ function cancelGiftOrderRequest_(payload) {
   const reqId = sanitizeText_(payload.giftRequestId);
   const surveyorName = sanitizeText_(payload.surveyor || payload.surveyorName);
   const surveyorId = sanitizeText_(payload.surveyorId);
+  if (!findSurveyorActiveStatus_(surveyorId, surveyorName)) {
+    return { ok: false, blocked: true, error: 'Your account has been blocked by Admin.' };
+  }
   if (!reqId) throw new Error('Gift Request ID required');
 
   const lock = LockService.getScriptLock();
@@ -975,10 +1202,17 @@ function getAdminOverview_() {
   const orders = getAdminGiftOrders_().orders;
   const notifs = getNotifications_('ADMIN', 'ADMIN');
   const appConfig = getAppConfig_();
+  const envCfg = getAdminEnvConfig_();
+  const adminDevices = getAdminDevices_();
+  const chatSummary = getChatMessages_('ADMIN', '', '');
 
   return {
     ok: true,
     appConfig: appConfig,
+    maxAdminDevices: envCfg.maxDevices,
+    adminDevices: adminDevices,
+    unreadChatCount: chatSummary.unreadCount || 0,
+    chatThreads: chatSummary.threads || [],
     totals: {
       totalPoles: totalPoles,
       todayPoles: todayPoles,
@@ -1098,6 +1332,198 @@ function adminUpdateGiftOrder_(payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function adminToggleSurveyor_(payload) {
+  assertAdminPin_(payload.adminPin || payload.adminPassword);
+  const surveyorId = sanitizeText_(payload.surveyorId);
+  const surveyorName = sanitizeText_(payload.surveyorName);
+  const activeBool = payload.active === true || String(payload.active).toUpperCase() === 'TRUE';
+
+  const sheet = getSurveyorSheet_();
+  const rows = readAllSurveyors_(sheet);
+  const match = rows.find(function(r) {
+    return (surveyorId && r.surveyorId === surveyorId) || (surveyorName && r.name.toLowerCase() === surveyorName.toLowerCase());
+  });
+  if (!match) throw new Error('Surveyor not found');
+
+  sheet.getRange(match.rowNum, 5).setValue(activeBool ? 'TRUE' : 'FALSE');
+  sheet.getRange(match.rowNum, 11).setValue(new Date().toISOString());
+
+  createNotification_(
+    'SURVEYOR',
+    match.name,
+    activeBool ? 'Account Activated' : 'Account Blocked by Admin',
+    activeBool
+      ? 'Your surveyor access has been re-enabled by Admin.'
+      : 'Your surveyor account has been blocked by Admin. Use Enquiry to message Admin.',
+    'ACCOUNT_STATUS',
+    match.surveyorId
+  );
+
+  return getAdminOverview_();
+}
+
+function getChatMessages_(role, surveyorId, surveyorName) {
+  const sheet = getChatSheet_();
+  const lastRow = sheet.getLastRow();
+  const cleanId = sanitizeText_(surveyorId);
+  const cleanName = sanitizeText_(surveyorName);
+  const targetThread = cleanId || (cleanName ? cleanName.toLowerCase() : '');
+
+  const messages = [];
+  const threadMap = {};
+  let totalUnread = 0;
+
+  if (lastRow >= 2) {
+    const vals = sheet.getRange(2, 1, lastRow - 1, CHAT_HEADERS.length).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      const r = vals[i];
+      const msgId = sanitizeText_(r[0]);
+      if (!msgId) continue;
+      const tId = sanitizeText_(r[1]);
+      const sId = sanitizeText_(r[2]);
+      const sName = sanitizeText_(r[3]);
+      const senderRole = sanitizeText_(r[4]).toUpperCase() === 'ADMIN' ? 'ADMIN' : 'SURVEYOR';
+      const senderName = sanitizeText_(r[5]);
+      const text = sanitizeText_(r[6]);
+      const isRead = String(r[7]).toUpperCase() === 'TRUE';
+      const createdAt = sanitizeText_(r[8]);
+
+      const key = sId || tId || sName.toLowerCase();
+      if (!threadMap[key]) {
+        threadMap[key] = {
+          threadId: key,
+          surveyorId: sId,
+          surveyorName: sName || 'Surveyor',
+          lastMessage: '',
+          lastSenderRole: senderRole,
+          lastAt: '',
+          unreadCount: 0
+        };
+      }
+      threadMap[key].lastMessage = text;
+      threadMap[key].lastSenderRole = senderRole;
+      threadMap[key].lastAt = createdAt;
+      if (!isRead && senderRole === 'SURVEYOR') {
+        threadMap[key].unreadCount++;
+      }
+
+      const belongsToTarget = (cleanId && sId === cleanId)
+        || (cleanName && sName.toLowerCase() === cleanName.toLowerCase())
+        || (targetThread && tId === targetThread);
+
+      if (role === 'ADMIN') {
+        if (!isRead && senderRole === 'SURVEYOR') totalUnread++;
+        if (!targetThread || belongsToTarget) {
+          messages.push({
+            id: msgId,
+            threadId: tId,
+            surveyorId: sId,
+            surveyorName: sName,
+            senderRole: senderRole,
+            senderName: senderName,
+            message: text,
+            isRead: isRead,
+            createdAt: createdAt
+          });
+        }
+      } else if (belongsToTarget) {
+        if (!isRead && senderRole === 'ADMIN') totalUnread++;
+        messages.push({
+          id: msgId,
+          threadId: tId,
+          surveyorId: sId,
+          surveyorName: sName,
+          senderRole: senderRole,
+          senderName: senderName,
+          message: text,
+          isRead: isRead,
+          createdAt: createdAt
+        });
+      }
+    }
+  }
+
+  const threads = Object.keys(threadMap).map(function(k) { return threadMap[k]; });
+  threads.sort(function(a, b) {
+    return (b.lastAt || '').localeCompare(a.lastAt || '');
+  });
+
+  return {
+    ok: true,
+    threadId: targetThread,
+    unreadCount: totalUnread,
+    threads: role === 'ADMIN' ? threads : [],
+    messages: messages.slice(-120)
+  };
+}
+
+function sendChatMessage_(payload) {
+  const senderRole = sanitizeText_(payload && payload.senderRole).toUpperCase() === 'ADMIN' ? 'ADMIN' : 'SURVEYOR';
+  if (senderRole === 'ADMIN') {
+    assertAdminPin_(payload.adminPin || payload.adminPassword);
+  }
+  let surveyorId = sanitizeText_(payload && payload.surveyorId);
+  let surveyorName = sanitizeText_(payload && (payload.surveyorName || payload.surveyor));
+  if (!surveyorId && !surveyorName) throw new Error('Surveyor details required for Enquiry chat.');
+  if (!surveyorId && surveyorName) {
+    surveyorId = ensureSurveyorRecord_(surveyorName);
+  }
+  if (!surveyorName) {
+    const found = readAllSurveyors_(getSurveyorSheet_()).find(function(s) { return s.surveyorId === surveyorId; });
+    surveyorName = found ? found.name : 'Surveyor';
+  }
+
+  const message = sanitizeText_(payload && payload.message).slice(0, 1000);
+  if (!message) throw new Error('Message cannot be empty.');
+
+  const senderName = senderRole === 'ADMIN'
+    ? (sanitizeText_(payload && payload.senderName) || 'NelTech Admin')
+    : surveyorName;
+  const threadId = surveyorId || surveyorName.toLowerCase();
+  const msgId = 'MSG-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyMMdd-HHmmss') + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
+  const nowIso = new Date().toISOString();
+
+  const sheet = getChatSheet_();
+  sheet.getRange(sheet.getLastRow() + 1, 1, 1, CHAT_HEADERS.length).setValues([[
+    msgId, threadId, surveyorId, surveyorName, senderRole, senderName, message, 'FALSE', nowIso
+  ]]);
+
+  if (senderRole === 'SURVEYOR') {
+    createNotification_('ADMIN', 'ADMIN', 'Enquiry from ' + surveyorName, message.slice(0, 120), 'CHAT_ENQUIRY', threadId);
+  } else {
+    createNotification_('SURVEYOR', surveyorName, 'Reply from Admin', message.slice(0, 120), 'CHAT_ENQUIRY', threadId);
+  }
+
+  return getChatMessages_(senderRole, surveyorId, surveyorName);
+}
+
+function markChatRead_(payload) {
+  const readerRole = sanitizeText_(payload && payload.role).toUpperCase() === 'ADMIN' ? 'ADMIN' : 'SURVEYOR';
+  if (readerRole === 'ADMIN') {
+    assertAdminPin_(payload.adminPin || payload.adminPassword);
+  }
+  const cleanId = sanitizeText_(payload && payload.surveyorId);
+  const cleanName = sanitizeText_(payload && (payload.surveyorName || payload.surveyor)).toLowerCase();
+  const sheet = getChatSheet_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { ok: true };
+
+  const vals = sheet.getRange(2, 1, lastRow - 1, CHAT_HEADERS.length).getValues();
+  const targetSenderRole = readerRole === 'ADMIN' ? 'SURVEYOR' : 'ADMIN';
+  for (let i = 0; i < vals.length; i++) {
+    const r = vals[i];
+    if (sanitizeText_(r[4]).toUpperCase() !== targetSenderRole) continue;
+    const sId = sanitizeText_(r[2]);
+    const sName = sanitizeText_(r[3]).toLowerCase();
+    const match = (cleanId && sId === cleanId) || (cleanName && sName === cleanName);
+    if (!match) continue;
+    if (String(r[7]).toUpperCase() !== 'TRUE') {
+      sheet.getRange(i + 2, 8).setValue('TRUE');
+    }
+  }
+  return { ok: true };
 }
 
 function adminSendNotification_(payload) {
@@ -1270,6 +1696,7 @@ function getSurveyorSheet_() { return getOrCreateNamedSheet_(CONFIG.SURVEYOR_SHE
 function getGiftSheet_() { return getOrCreateNamedSheet_(CONFIG.GIFT_SHEET, GIFT_HEADERS); }
 function getGiftOrdersSheet_() { return getOrCreateNamedSheet_(CONFIG.GIFT_ORDERS_SHEET, GIFT_ORDER_HEADERS); }
 function getNotifSheet_() { return getOrCreateNamedSheet_(CONFIG.NOTIF_SHEET, NOTIF_HEADERS); }
+function getChatSheet_() { return getOrCreateNamedSheet_(CONFIG.CHAT_SHEET, CHAT_HEADERS); }
 
 function getOrCreateNamedSheet_(name, headers) {
   const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);

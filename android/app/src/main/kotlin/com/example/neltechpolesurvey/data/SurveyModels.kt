@@ -25,7 +25,8 @@ data class UserSession(
   val deviceModel: String = "",
   val deviceOs: String = "",
   val appVersion: String = "",
-  val adminPin: String = ""
+  val adminPin: String = "",
+  val deviceId: String = ""
 )
 
 data class MapPoleMarker(
@@ -126,6 +127,37 @@ data class OfflinePendingSurvey(
   val createdAt: String
 )
 
+data class AdminDeviceInfo(
+  val deviceId: String,
+  val deviceModel: String = "",
+  val deviceOs: String = "",
+  val identifier: String = "",
+  val loginAt: String = "",
+  val lastSeenAt: String = ""
+)
+
+data class ChatMessageItem(
+  val id: String,
+  val threadId: String = "",
+  val surveyorId: String = "",
+  val surveyorName: String = "",
+  val senderRole: String = "SURVEYOR", // SURVEYOR | ADMIN
+  val senderName: String = "",
+  val message: String = "",
+  val isRead: Boolean = false,
+  val createdAt: String = ""
+)
+
+data class ChatThreadSummary(
+  val threadId: String,
+  val surveyorId: String,
+  val surveyorName: String,
+  val lastMessage: String = "",
+  val lastSenderRole: String = "SURVEYOR",
+  val lastAt: String = "",
+  val unreadCount: Int = 0
+)
+
 data class SurveyorDashboardData(
   val totalPoles: Int = 0,
   val todayPoles: Int = 0,
@@ -135,6 +167,8 @@ data class SurveyorDashboardData(
   val orders: List<GiftOrderItem> = emptyList(),
   val notifications: List<AppNotificationItem> = emptyList(),
   val unreadNotifications: Int = 0,
+  val unreadChatCount: Int = 0,
+  val active: Boolean = true,
   val history: List<SurveyHistoryItem> = emptyList(),
   val appConfig: AppConfigInfo = AppConfigInfo()
 )
@@ -147,6 +181,7 @@ data class AdminSurveyorSummary(
   val deviceModel: String = "",
   val deviceOs: String = "",
   val appVersion: String = "",
+  val active: Boolean = true,
   val poleCount: Int,
   val monthlySalary: Double,
   val paidSalary: Double,
@@ -161,6 +196,10 @@ data class AdminOverviewData(
   val totalSurveyors: Int = 0,
   val pendingSalaryTotal: Double = 0.0,
   val pendingGiftOrders: Int = 0,
+  val maxAdminDevices: Int = 3,
+  val adminDevices: List<AdminDeviceInfo> = emptyList(),
+  val unreadChatCount: Int = 0,
+  val chatThreads: List<ChatThreadSummary> = emptyList(),
   val surveyors: List<AdminSurveyorSummary> = emptyList(),
   val markers: List<MapPoleMarker> = emptyList(),
   val orders: List<GiftOrderItem> = emptyList(),

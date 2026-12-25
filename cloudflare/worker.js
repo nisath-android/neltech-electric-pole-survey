@@ -22,6 +22,9 @@ export default {
 
       if (url.pathname === '/api/health') return forwardGet(target, 'action=ping');
       if (url.pathname === '/api/app-status') return forwardGet(target, 'action=appStatus');
+      if (url.pathname === '/api/check-account') {
+        return forwardGet(target, 'action=checkAccount&' + url.searchParams.toString());
+      }
       if (url.pathname === '/api/next-pole') return forwardGet(target, 'action=nextPoleNumber');
 
       if (url.pathname === '/api/nearby-poles') {
@@ -45,6 +48,9 @@ export default {
       if (url.pathname === '/api/admin/orders') {
         return forwardGet(target, 'action=adminGiftOrders&' + url.searchParams.toString());
       }
+      if (url.pathname === '/api/chat') {
+        return forwardGet(target, 'action=chatMessages&' + url.searchParams.toString());
+      }
       if (url.pathname === '/api/extract-product') {
         return handleExtractProduct(target, url.searchParams);
       }
@@ -61,6 +67,11 @@ export default {
       const routeActionMap = {
         '/api/login': 'loginSurveyor',
         '/api/admin/login': 'loginAdmin',
+        '/api/admin/logout': 'logoutAdmin',
+        '/api/admin/remove-device': 'adminRemoveDevice',
+        '/api/admin/toggle-surveyor': 'adminToggleSurveyor',
+        '/api/chat/send': 'sendChatMessage',
+        '/api/chat/read': 'markChatRead',
         '/api/gift/order': 'placeGiftOrder',
         '/api/gift/cancel': 'cancelGiftOrder',
         '/api/notifications/read': 'markNotificationsRead',

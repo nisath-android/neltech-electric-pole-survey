@@ -8,8 +8,8 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
 :root{
-  --primary:#26734D;--pastel:#E5F4E9;--yellow:#FFF1BD;--bg:#F7F9F5;--ink:#182B22;--muted:#5E7267;
-  --line:#DDE8E0;--err:#D64545;--errbg:#FFF0EE;--card:#FFFFFF;--shadow:0 8px 24px rgba(24,43,34,.06);
+  --primary:#206B49;--pastel:#E0F0E4;--yellow:#FFF1BD;--gold:#E9BD5D;--bg:#F8FAF5;--ink:#182B22;--muted:#5E7267;
+  --line:#D9E6DC;--err:#D64545;--errbg:#FFF0EE;--card:#FFFFFF;--shadow:0 8px 24px rgba(24,43,34,.06);
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:Roboto,"Noto Sans Tamil","Nirmala UI",Arial,sans-serif;font-size:15px;line-height:1.45}
@@ -86,6 +86,31 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .pole-pin{background:#26734D;color:#fff;border:2px solid #fff;border-radius:999px;width:26px;height:26px;display:grid;place-items:center;font-size:13px;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 .pole-pin.pending{background:#E2A900;color:#182B22}
 .pole-pin.me{background:#1D70B8}
+.login-shell{display:flex;flex-direction:column;align-items:center;gap:12px;padding:4px 0}
+.hero-wrap{width:210px;height:122px;display:grid;place-items:center}
+.welcome-h{margin:0;font-size:26px;font-weight:900;color:var(--primary);text-align:center}
+.welcome-sub{margin:0;font-size:15px;color:var(--muted);text-align:center;line-height:1.45}
+.voice-pill{border:1px solid var(--line);background:var(--pastel);color:var(--primary);border-radius:999px;padding:5px 13px;font-size:12px;font-weight:800}
+.role-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.role-card{position:relative;border:1.5px solid var(--line);background:#fff;border-radius:20px;padding:14px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;font-weight:800;font-size:13px;color:var(--ink)}
+.role-card.active{background:var(--pastel);border:2px solid var(--primary);color:var(--primary)}
+.role-check{position:absolute;top:9px;right:9px;width:20px;height:20px;border-radius:999px;background:#DCE5DF;color:#fff;font-size:11px;display:grid;place-items:center}
+.role-card.active .role-check{background:var(--primary)}
+.phone-box{display:flex;align-items:center;gap:10px;background:#fff;border:1.5px solid var(--line);border-radius:18px;padding:10px 14px;width:100%;min-height:58px}
+.phone-box:focus-within{border-color:var(--primary)}
+.phone-box input{border:0;outline:0;background:transparent;width:100%;font-size:18px;font-weight:800;color:var(--ink)}
+.or-line{display:flex;align-items:center;gap:10px;width:100%;color:var(--muted);font-size:12px;font-weight:800;margin:2px 0}
+.or-line::before,.or-line::after{content:"";flex:1;height:1px;background:var(--line)}
+.google-btn{width:100%;min-height:56px;border-radius:18px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:15px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 14px}
+.text-link-btn{background:none;border:0;color:var(--primary);font-weight:800;font-size:14px;padding:6px 10px}
+.help-link{background:none;border:0;color:var(--muted);font-weight:700;font-size:14px;padding:6px 10px}
+.chat-thread{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow-y:auto;padding:4px 2px 10px}
+.chat-msg{max-width:84%;padding:10px 12px;border-radius:16px;font-size:14px;line-height:1.4;word-break:break-word}
+.chat-me{align-self:flex-end;background:var(--primary);color:#fff;border-bottom-right-radius:4px}
+.chat-them{align-self:flex-start;background:var(--pastel);color:var(--ink);border-bottom-left-radius:4px}
+.chat-meta{font-size:10px;opacity:.75;margin-top:3px;display:block}
+.chat-composer{display:flex;gap:8px;align-items:center;margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+.chat-composer input{flex:1;margin-top:0}
 </style>
 </head>
 <body>
@@ -100,6 +125,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
     </div>
     <div class="top-pills">
       <button class="pill-btn" id="langToggleBtn" type="button">🌐 தமிழ்</button>
+      <button class="pill-btn hide" id="enquiryTopBtn" type="button">💬 <span id="enquiryTopTxt">Enquiry</span> <span id="chatTopBadge" class="hide">0</span></button>
       <button class="pill-btn hide" id="notifTopBtn" type="button">🔔 <span id="notifBadge">0</span></button>
       <button class="pill-btn hide" id="logoutBtn" type="button">Logout</button>
     </div>
@@ -107,25 +133,99 @@ button:disabled{opacity:.5;cursor:not-allowed}
 </header>
 
 <main class="wrap">
-  <!-- FIRST-TIME LOGIN VIEW -->
+  <!-- PROGRESSIVE LOGIN & REGISTRATION VIEW -->
   <section id="loginView">
-    <div class="card">
-      <h2 style="margin:0 0 6px" id="loginHeading">Surveyor Login</h2>
-      <p style="margin:0 0 14px;color:var(--muted);font-size:13px" id="loginSub">பெயர் மற்றும் மொபைல் எண்ணை உள்ளிடவும்</p>
-      <div class="row" style="margin-bottom:12px">
-        <button class="btn-sm primary" id="roleSurveyorBtn" type="button">👷 Surveyor</button>
-        <button class="btn-sm" id="roleAdminBtn" type="button">🛡 Admin</button>
+    <div class="login-shell">
+      <div class="hero-wrap" aria-hidden="true">
+        <svg viewBox="0 0 210 124" width="210" height="122" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="105" cy="64" r="56" fill="#E0F0E4"/>
+          <line x1="46" y1="20" x2="46" y2="106" stroke="#6B8074" stroke-width="5" stroke-linecap="round"/>
+          <line x1="30" y1="32" x2="62" y2="32" stroke="#43584D" stroke-width="4" stroke-linecap="round"/>
+          <line x1="34" y1="44" x2="58" y2="44" stroke="#43584D" stroke-width="3" stroke-linecap="round"/>
+          <path d="M10 30 Q22 38 32 32 M60 32 Q74 40 84 35" fill="none" stroke="#7B8E83" stroke-width="2"/>
+          <rect x="82" y="18" width="46" height="88" rx="11" fill="#206B49"/>
+          <rect x="86" y="25" width="38" height="74" rx="8" fill="#FFFFFF"/>
+          <circle cx="105" cy="58" r="13" fill="#E0F0E4"/>
+          <circle cx="105" cy="55" r="7" fill="#206B49"/>
+          <circle cx="105" cy="55" r="2.5" fill="#FFFFFF"/>
+          <rect x="144" y="64" width="38" height="34" rx="6" fill="#E9BD5D"/>
+          <rect x="141" y="57" width="44" height="9" rx="4" fill="#D9A640"/>
+          <line x1="163" y1="57" x2="163" y2="98" stroke="#206B49" stroke-width="3.5"/>
+          <circle cx="180" cy="52" r="10" fill="#206B49"/>
+          <path d="M175.5 52 l3 3 l6 -6" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
       </div>
-      <div id="surveyorLoginFields">
-        <div class="field"><label for="loginEmail" id="lblLoginEmail">Phone Email (Optional)</label><input class="input" id="loginEmail" type="email" autocomplete="email" placeholder="name@gmail.com"></div>
-        <div class="field"><label for="loginName" id="lblLoginName">Surveyor Name</label><input class="input" id="loginName" placeholder="Kumar"></div>
-        <div class="field"><label for="loginPhone" id="lblLoginPhone">Mobile Number</label><input class="input" id="loginPhone" inputmode="numeric" maxlength="10" placeholder="9876543210"></div>
-        <div class="field"><label for="loginPin" id="lblLoginPin">4-Digit PIN</label><input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="1234"></div>
+
+      <h1 class="welcome-h" id="welcomeHeading">வணக்கம்!</h1>
+      <p class="welcome-sub" id="welcomeSub">மின்கம்பத்தை பதிவு செய்யுங்கள்.<br>பரிசுகளைப் பெறுங்கள்.</p>
+      <button class="voice-pill" id="voiceGuideBtn" type="button">🔊 குரல் உதவி</button>
+
+      <div style="width:100%">
+        <div style="font-size:14px;font-weight:800;margin-bottom:8px" id="whoAreYouLabel">நீங்கள் யார்?</div>
+        <div class="role-grid">
+          <button class="role-card active" id="roleSurveyorBtn" type="button">
+            <span class="role-check">✓</span>
+            <span style="font-size:24px">👷</span>
+            <span id="roleSurveyorTxt">கணக்கெடுப்பாளர்</span>
+          </button>
+          <button class="role-card" id="roleAdminBtn" type="button">
+            <span class="role-check">✓</span>
+            <span style="font-size:24px">🛡</span>
+            <span id="roleAdminTxt">நிர்வாகி</span>
+          </button>
+        </div>
       </div>
-      <div id="adminLoginFields" class="hide">
-        <div class="field"><label for="adminPinInput" id="lblAdminPin">Admin PIN</label><input class="input" id="adminPinInput" type="password" inputmode="numeric" placeholder="••••"></div>
+
+      <!-- STEP 1: MOBILE INPUT + GOOGLE -->
+      <div id="srvStepMobile" style="width:100%;display:flex;flex-direction:column;gap:10px">
+        <label for="loginPhone" id="lblYourMobile" style="font-size:14px;font-weight:800;color:var(--primary)">உங்கள் கைபேசி எண்</label>
+        <div class="phone-box">
+          <span style="font-size:18px">📞</span>
+          <span style="font-weight:900;font-size:16px">+91</span>
+          <span style="width:1px;height:22px;background:var(--line)"></span>
+          <input id="loginPhone" inputmode="numeric" maxlength="10" placeholder="98765 43210">
+        </div>
+        <button class="big-btn" id="mobileContinueBtn" type="button" style="min-height:60px;font-size:17px" disabled>தொடரவும் →</button>
+        <div class="or-line" id="orDivider">அல்லது</div>
+        <button class="google-btn" id="googleLoginBtn" type="button">
+          <svg width="20" height="20" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.4 3.6 1.5 7.4l3.6 2.8C6 7.2 8.7 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.1 14.8c-.2-.8-.4-1.8-.4-2.8s.2-2 .4-2.8L1.5 6.4C.5 8.1 0 10 0 12s.5 3.9 1.5 5.6l3.6-2.8z"/><path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.3 0-6-2.2-7-5.2l-3.6 2.8C3.4 20.4 7.4 23 12 23z"/></svg>
+          <span id="googleBtnTxt">Google மூலம் நுழைய</span>
+        </button>
       </div>
-      <button class="big-btn" id="loginSubmitBtn" type="button">Continue →</button>
+
+      <!-- STEP 2: PIN OR NEW USER REGISTRATION -->
+      <div id="srvStepPin" class="card hide" style="width:100%;text-align:center;margin-bottom:0">
+        <div style="font-size:28px;margin-bottom:4px" id="stepPinIcon">🔒</div>
+        <h3 style="margin:0 0 4px" id="stepPinTitle">உங்கள் ரகசிய எண்</h3>
+        <div id="stepPinSub" style="font-size:13px;color:var(--muted);font-weight:700;margin-bottom:12px">+91 9876543210</div>
+        <div class="field hide" id="regNameField" style="text-align:left">
+          <label for="loginName" id="lblLoginName">முழு பெயர்</label>
+          <input class="input" id="loginName" placeholder="">
+        </div>
+        <div class="field" style="text-align:left">
+          <label for="loginPin" id="lblLoginPin">4 இலக்க PIN எண்</label>
+          <input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="••••">
+        </div>
+        <button class="big-btn" id="loginSubmitBtn" type="button" style="min-height:60px;font-size:17px">உள்ளே செல்லவும்</button>
+        <button class="text-link-btn" id="changeMobileBtn" type="button" style="margin-top:8px">கைபேசி எண்ணை மாற்ற</button>
+      </div>
+
+      <!-- ADMIN ENV AUTH CARD -->
+      <div id="adminLoginFields" class="card hide" style="width:100%;text-align:center;margin-bottom:0">
+        <div style="font-size:28px;margin-bottom:4px">🛡</div>
+        <h3 style="margin:0 0 10px" id="lblAdminPin">நிர்வாகி உள்நுழைவு</h3>
+        <div class="field" style="text-align:left">
+          <label for="adminIdentifierInput" id="lblAdminIdentifier">கைபேசி எண் அல்லது மின்னஞ்சல்</label>
+          <input class="input" id="adminIdentifierInput" type="text" autocomplete="username" placeholder="9876543210 / admin@mail.com">
+        </div>
+        <div class="field" style="text-align:left">
+          <label for="adminPinInput" id="lblAdminPassword">நிர்வாகி கடவுச்சொல்</label>
+          <input class="input" id="adminPinInput" type="password" autocomplete="current-password" placeholder="••••">
+        </div>
+        <button class="big-btn" id="adminSubmitBtn" type="button" style="min-height:60px;font-size:17px">உள்ளே செல்லவும்</button>
+      </div>
+
+      <button class="help-link" id="loginHelpBtn" type="button">🎧 உதவி வேண்டுமா?</button>
     </div>
   </section>
 
@@ -147,6 +247,10 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <div class="dup-banner ok hide" id="webUpdateBanner" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--yellow);color:#755400">
       <span id="webUpdateText">🚀 App Update Available!</span>
       <a class="btn-sm primary" id="webUpdateLink" href="#" target="_blank" rel="noopener noreferrer" style="white-space:nowrap">Install APK</a>
+    </div>
+    <div class="dup-banner blocked hide" id="blockedBanner" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <span id="blockedBannerText">🚫 Account blocked by Admin.</span>
+      <button class="btn-sm primary" id="blockedEnquiryBtn" type="button">💬 Enquiry</button>
     </div>
     <!-- PAGE 1: QUICK SURVEY -->
     <div id="srvPage1">
@@ -203,6 +307,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
           <button class="btn-sm soft" id="openSalarySheetBtn" type="button">💰 Salary Details</button>
           <button class="btn-sm" id="openHistorySheetBtn" type="button">📜 Survey History</button>
           <button class="btn-sm" id="openNotifSheetBtn" type="button">🔔 <span id="lblNotifsBtn">Notifications</span> (<span id="notifInlineCount">0</span>)</button>
+          <button class="btn-sm primary" id="openEnquirySheetBtn" type="button">💬 <span id="lblEnquiryBtn">Enquiry</span> (<span id="chatInlineCount">0</span>)</button>
         </div>
       </div>
 
@@ -241,6 +346,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
         </div>
         <div class="row" style="margin-top:10px;align-items:center">
           <button class="btn-sm primary" id="admSendNotifBtn" type="button">📣 Notify Surveyors</button>
+          <button class="btn-sm primary" id="admEnquiriesBtn" type="button">💬 <span id="lblAdmEnquiriesBtn">Enquiries</span> (<span id="admChatBadge">0</span>)</button>
+          <button class="btn-sm soft" id="admDevicesBtn" type="button">📱 <span id="lblAdmDevicesBtn">Devices</span> (<span id="admDevCount">0/3</span>)</button>
           <button class="btn-sm soft" id="admAppControlBtn" type="button">⚙ Publish &amp; APK Update</button>
           <span class="chip-pill" id="admPublishBadge">LIVE</span>
         </div>
@@ -411,12 +518,14 @@ async function apiGet(path, params = {}) {
     // Fallback direct call in standalone Apps Script
     const actionMap = {
       '/app-status': 'appStatus',
+      '/check-account': 'checkAccount',
       '/extract-product': 'extractProduct',
       '/next-pole': 'nextPoleNumber',
       '/nearby-poles': 'nearbyPoles',
       '/map-poles': 'mapPoles',
       '/dashboard': 'surveyorDashboard',
       '/notifications': 'notifications',
+      '/chat': 'chatMessages',
       '/admin/overview': 'adminOverview',
       '/admin/orders': 'adminGiftOrders'
     };
@@ -427,9 +536,15 @@ async function apiGet(path, params = {}) {
   const j = await r.json();
   if (j && j.unpublished) {
     handleUnpublishedState(j);
-    throw new Error(j.error || 'App paused by Admin');
+    const err = new Error(j.error || 'App paused by Admin');
+    err.payload = j;
+    throw err;
   }
-  if (!r.ok || !j.ok) throw new Error(j.error || 'Request failed');
+  if (!r.ok || !j.ok) {
+    const err = new Error(j.error || 'Request failed');
+    err.payload = j;
+    throw err;
+  }
   return j;
 }
 
@@ -438,6 +553,11 @@ async function apiPost(path, body = {}) {
     const actionMap = {
       '/login': 'loginSurveyor',
       '/admin/login': 'loginAdmin',
+      '/admin/logout': 'logoutAdmin',
+      '/admin/remove-device': 'adminRemoveDevice',
+      '/admin/toggle-surveyor': 'adminToggleSurveyor',
+      '/chat/send': 'sendChatMessage',
+      '/chat/read': 'markChatRead',
       '/gift/order': 'placeGiftOrder',
       '/gift/cancel': 'cancelGiftOrder',
       '/notifications/read': 'markNotificationsRead',
@@ -488,7 +608,23 @@ const STR = {
     lblLoginName: 'Full Name',
     lblLoginPhone: 'Mobile Number',
     lblLoginPin: '4-Digit PIN',
-    lblAdminPin: 'Admin PIN',
+    lblAdminPin: 'Admin Login',
+    lblAdminIdentifier: 'Admin Phone or Email',
+    lblAdminPassword: 'Admin Password',
+    enquiryBtn: 'Enquiry',
+    enquiriesBtn: 'Enquiries',
+    devicesBtn: 'Devices',
+    blockBtn: '🚫 Block',
+    unblockBtn: '✓ Unblock',
+    blockedTag: 'BLOCKED',
+    blockedAccountMsg: '🚫 Your account has been blocked by Admin.',
+    chatPlaceholder: 'Type message to Admin…',
+    chatAdminPlaceholder: 'Type reply to Surveyor…',
+    sendBtn: 'Send',
+    noMessagesYet: 'No enquiry messages yet. Send a message below.',
+    noThreadsYet: 'No surveyor enquiries yet.',
+    adminDevicesTitle: 'Active Admin Devices',
+    removeDeviceBtn: 'Remove',
     continueBtn: 'Continue →',
     pausedHeading: 'App Paused by Admin',
     retryBtn: '↻ Check Again',
@@ -565,7 +701,28 @@ const STR = {
     liveTag: 'LIVE',
     pausedTag: 'PAUSED',
     fullViewBtn: '⛶ Full View',
-    minimizeBtn: '✕ Minimize'
+    minimizeBtn: '✕ Minimize',
+    welcomeHeading: 'Welcome!',
+    welcomeLine1: 'Record electric poles.',
+    welcomeLine2: 'Earn gift rewards.',
+    whoAreYouLabel: 'Who are you?',
+    roleSurveyorOnly: 'Surveyor',
+    roleAdminOnly: 'Admin',
+    yourMobileLabel: 'Your Mobile Number',
+    orWord: 'OR',
+    googleBtnTxt: 'Continue with Google',
+    pinStepTitle: 'Your Secret PIN',
+    newUserTitle: 'New Registration',
+    pinPlaceholderLabel: '4-Digit PIN',
+    signInBtn: 'Sign In',
+    registerSignInBtn: 'Register & Sign In',
+    changeMobileBtn: 'Change mobile number',
+    voiceGuideBtn: '🔊 Voice Guide',
+    needHelpBtn: '🎧 Need help?',
+    helpBodyHtml: '<div class="list-item">1. Pick Surveyor or Admin.<br>2. Enter your 10-digit mobile number and tap Continue.<br>3. Existing users enter 4-digit PIN; new users enter Full Name + PIN, or sign in with Google.</div>',
+    voiceMobile: 'Please enter your 10 digit mobile number and tap Continue.',
+    voicePin: 'Please enter your 4 digit PIN to sign in.',
+    voiceReg: 'New user. Please enter your full name and set a 4 digit PIN.'
   },
   ta: {
     appTitle: 'நெல்டெக் மின்கம்பம்',
@@ -580,7 +737,23 @@ const STR = {
     lblLoginName: 'முழு பெயர்',
     lblLoginPhone: 'கைபேசி எண்',
     lblLoginPin: '4-இலக்க பின் எண்',
-    lblAdminPin: 'நிர்வாகி பின் எண்',
+    lblAdminPin: 'நிர்வாகி உள்நுழைவு',
+    lblAdminIdentifier: 'கைபேசி எண் அல்லது மின்னஞ்சல்',
+    lblAdminPassword: 'நிர்வாகி கடவுச்சொல்',
+    enquiryBtn: 'விசாரணை',
+    enquiriesBtn: 'விசாரணைகள்',
+    devicesBtn: 'சாதனங்கள்',
+    blockBtn: '🚫 முடக்கு',
+    unblockBtn: '✓ இயக்கு',
+    blockedTag: 'முடக்கப்பட்டது',
+    blockedAccountMsg: '🚫 உங்கள் கணக்கை நிர்வாகி முடக்கியுள்ளார்.',
+    chatPlaceholder: 'நிர்வாகிக்கு செய்தி அனுப்பவும்…',
+    chatAdminPlaceholder: 'கணக்கெடுப்பாளருக்கு பதில் அனுப்பவும்…',
+    sendBtn: 'அனுப்பு',
+    noMessagesYet: 'இதுவரை செய்திகள் இல்லை. கீழே செய்தி அனுப்பவும்.',
+    noThreadsYet: 'இதுவரை விசாரணைகள் இல்லை.',
+    adminDevicesTitle: 'உள்நுழைந்த நிர்வாகி சாதனங்கள்',
+    removeDeviceBtn: 'நீக்கு',
     continueBtn: 'தொடரவும் →',
     pausedHeading: 'நிர்வாகியால் செயலி நிறுத்தப்பட்டுள்ளது',
     retryBtn: '↻ மீண்டும் சரிபார்',
@@ -657,7 +830,28 @@ const STR = {
     liveTag: 'செயலில்',
     pausedTag: 'நிறுத்தம்',
     fullViewBtn: '⛶ முழு திரை',
-    minimizeBtn: '✕ சுருக்கு'
+    minimizeBtn: '✕ சுருக்கு',
+    welcomeHeading: 'வணக்கம்!',
+    welcomeLine1: 'மின்கம்பத்தை பதிவு செய்யுங்கள்.',
+    welcomeLine2: 'பரிசுகளைப் பெறுங்கள்.',
+    whoAreYouLabel: 'நீங்கள் யார்?',
+    roleSurveyorOnly: 'கணக்கெடுப்பாளர்',
+    roleAdminOnly: 'நிர்வாகி',
+    yourMobileLabel: 'உங்கள் கைபேசி எண்',
+    orWord: 'அல்லது',
+    googleBtnTxt: 'Google மூலம் நுழைய',
+    pinStepTitle: 'உங்கள் ரகசிய எண்',
+    newUserTitle: 'புதிய பதிவு',
+    pinPlaceholderLabel: '4 இலக்க PIN எண்',
+    signInBtn: 'உள்ளே செல்லவும்',
+    registerSignInBtn: 'பதிவு செய்து நுழையவும்',
+    changeMobileBtn: 'கைபேசி எண்ணை மாற்ற',
+    voiceGuideBtn: '🔊 குரல் உதவி',
+    needHelpBtn: '🎧 உதவி வேண்டுமா?',
+    helpBodyHtml: '<div class="list-item">1. கணக்கெடுப்பாளர் அல்லது நிர்வாகி என்பதைத் தேர்ந்தெடுக்கவும்.<br>2. உங்கள் 10 இலக்க கைபேசி எண்ணை உள்ளிட்டு தொடரவும் என்பதைத் தட்டவும்.<br>3. பழைய பயனர் 4 இலக்க PIN கொடுக்கவும்; புதிய பயனர் பெயர் மற்றும் PIN கொடுக்கவும்.</div>',
+    voiceMobile: 'உங்கள் 10 இலக்க கைபேசி எண்ணை உள்ளிடுங்கள்.',
+    voicePin: 'உங்கள் 4 இலக்க ரகசிய PIN எண்ணை உள்ளிடுங்கள்.',
+    voiceReg: 'புதிய பயனர். உங்கள் முழு பெயர் மற்றும் 4 இலக்க PIN எண்ணை உள்ளிடுங்கள்.'
   }
 };
 function tr(k) { return (STR[lang] || STR.en)[k] || STR.en[k] || k; }
@@ -682,22 +876,49 @@ function trPlatform(p) {
   return 'அமேசான்';
 }
 
+function speakGuidance(txt) {
+  try {
+    if (!window.speechSynthesis || !txt) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(txt);
+    u.lang = lang === 'ta' ? 'ta-IN' : 'en-IN';
+    u.rate = 0.92;
+    window.speechSynthesis.speak(u);
+  } catch {}
+}
+
 function applyLanguage() {
   document.documentElement.lang = lang === 'ta' ? 'ta' : 'en';
   $('#appTitle').textContent = tr('appTitle');
   $('#appSub').textContent = tr('appSub');
   $('#langToggleBtn').textContent = tr('langBadge');
   $('#logoutBtn').textContent = tr('logout');
-  $('#loginHeading').textContent = tr('loginHeading');
-  $('#loginSub').textContent = tr('loginSub');
-  $('#roleSurveyorBtn').textContent = tr('roleSurveyor');
-  $('#roleAdminBtn').textContent = tr('roleAdmin');
-  $('#lblLoginEmail').textContent = tr('lblLoginEmail');
+  $('#welcomeHeading').textContent = tr('welcomeHeading');
+  $('#welcomeSub').innerHTML = tr('welcomeLine1') + '<br>' + tr('welcomeLine2');
+  $('#voiceGuideBtn').textContent = tr('voiceGuideBtn');
+  $('#whoAreYouLabel').textContent = tr('whoAreYouLabel');
+  $('#roleSurveyorTxt').textContent = tr('roleSurveyorOnly');
+  $('#roleAdminTxt').textContent = tr('roleAdminOnly');
+  $('#lblYourMobile').textContent = tr('yourMobileLabel');
+  $('#mobileContinueBtn').textContent = tr('continueBtn');
+  $('#orDivider').textContent = tr('orWord');
+  $('#googleBtnTxt').textContent = tr('googleBtnTxt');
+  $('#stepPinTitle').textContent = isNewWebRegistration ? tr('newUserTitle') : tr('pinStepTitle');
   $('#lblLoginName').textContent = tr('lblLoginName');
-  $('#lblLoginPhone').textContent = tr('lblLoginPhone');
-  $('#lblLoginPin').textContent = tr('lblLoginPin');
+  $('#lblLoginPin').textContent = tr('pinPlaceholderLabel');
+  $('#loginSubmitBtn').textContent = isNewWebRegistration ? tr('registerSignInBtn') : tr('signInBtn');
+  $('#changeMobileBtn').textContent = tr('changeMobileBtn');
   $('#lblAdminPin').textContent = tr('lblAdminPin');
-  $('#loginSubmitBtn').textContent = tr('continueBtn');
+  $('#lblAdminIdentifier').textContent = tr('lblAdminIdentifier');
+  $('#lblAdminPassword').textContent = tr('lblAdminPassword');
+  $('#adminSubmitBtn').textContent = tr('signInBtn');
+  $('#enquiryTopTxt').textContent = tr('enquiryBtn');
+  $('#lblEnquiryBtn').textContent = tr('enquiryBtn');
+  $('#lblAdmEnquiriesBtn').textContent = tr('enquiriesBtn');
+  $('#lblAdmDevicesBtn').textContent = tr('devicesBtn');
+  $('#blockedBannerText').textContent = tr('blockedAccountMsg');
+  $('#blockedEnquiryBtn').textContent = '💬 ' + tr('enquiryBtn');
+  $('#loginHelpBtn').textContent = tr('needHelpBtn');
   $('#pausedHeading').textContent = tr('pausedHeading');
   $('#retryAppStatusBtn').textContent = tr('retryBtn');
   $('#switchAdminFromPausedBtn').textContent = tr('adminLoginBtn');
@@ -758,57 +979,140 @@ $('#langToggleBtn').onclick = () => {
   applyLanguage();
 };
 
-/* ==================== LOGIN FLOW ==================== */
+/* ==================== PROGRESSIVE LOGIN FLOW ==================== */
 
 let loginRole = 'SURVEYOR';
+let webLoginStep = 0; // 0 = Mobile Input, 1 = PIN Verify, 2 = New Registration
+let isNewWebRegistration = false;
+let webExistingNameHint = '';
+
+function renderWebLoginState() {
+  $('#roleSurveyorBtn').classList.toggle('active', loginRole === 'SURVEYOR');
+  $('#roleAdminBtn').classList.toggle('active', loginRole === 'ADMIN');
+  if (loginRole === 'ADMIN') {
+    $('#srvStepMobile').classList.add('hide');
+    $('#srvStepPin').classList.add('hide');
+    $('#adminLoginFields').classList.remove('hide');
+  } else {
+    $('#adminLoginFields').classList.add('hide');
+    $('#srvStepMobile').classList.toggle('hide', webLoginStep !== 0);
+    $('#srvStepPin').classList.toggle('hide', webLoginStep === 0);
+    isNewWebRegistration = webLoginStep === 2;
+    $('#regNameField').classList.toggle('hide', !isNewWebRegistration);
+    $('#stepPinIcon').textContent = isNewWebRegistration ? '📝' : '🔒';
+    $('#stepPinTitle').textContent = isNewWebRegistration ? tr('newUserTitle') : tr('pinStepTitle');
+    const cleanP = ($('#loginPhone').value || '').replace(/\D+/g, '').slice(-10);
+    $('#stepPinSub').textContent = '+91 ' + cleanP + (!isNewWebRegistration && webExistingNameHint ? ' · ' + webExistingNameHint : '');
+    $('#loginSubmitBtn').textContent = isNewWebRegistration ? tr('registerSignInBtn') : tr('signInBtn');
+  }
+}
+
 $('#roleSurveyorBtn').onclick = () => {
   loginRole = 'SURVEYOR';
-  $('#roleSurveyorBtn').classList.add('primary');
-  $('#roleAdminBtn').classList.remove('primary');
-  $('#surveyorLoginFields').classList.remove('hide');
-  $('#adminLoginFields').classList.add('hide');
+  webLoginStep = 0;
+  renderWebLoginState();
 };
 $('#roleAdminBtn').onclick = () => {
   loginRole = 'ADMIN';
-  $('#roleAdminBtn').classList.add('primary');
-  $('#roleSurveyorBtn').classList.remove('primary');
-  $('#adminLoginFields').classList.remove('hide');
-  $('#surveyorLoginFields').classList.add('hide');
+  renderWebLoginState();
 };
+$('#loginPhone').addEventListener('input', () => {
+  const digits = ($('#loginPhone').value || '').replace(/\D+/g, '').slice(0, 10);
+  $('#loginPhone').value = digits;
+  $('#mobileContinueBtn').disabled = digits.length < 10;
+});
 
-$('#loginSubmitBtn').onclick = async () => {
-  const btn = $('#loginSubmitBtn');
+$('#mobileContinueBtn').onclick = async () => {
+  const phone = ($('#loginPhone').value || '').replace(/\D+/g, '').slice(-10);
+  if (phone.length < 10) return toast(tr('voiceMobile'));
+  const btn = $('#mobileContinueBtn');
   btn.disabled = true;
   try {
-    if (loginRole === 'ADMIN') {
-      const adminPin = $('#adminPinInput').value.trim();
-      if (!adminPin) return toast('Enter Admin PIN');
-      const res = await apiPost('/admin/login', { adminPin });
-      if (!res.ok) throw new Error(res.error || 'Invalid PIN');
-      session = { role: 'ADMIN', name: 'Admin', adminPin };
-      writeJson(KEYS.SESSION, session);
-      bootSession();
-    } else {
-      const email = $('#loginEmail').value.trim().toLowerCase();
-      const rawName = $('#loginName').value.trim();
-      const name = rawName || (email ? email.split('@')[0] : '');
-      const phone = $('#loginPhone').value.trim();
-      const pin = $('#loginPin').value.trim();
-      if (!name) return toast('Enter your name or email');
-      const dev = getWebDeviceTelemetry();
-      let res;
-      try {
-        res = await apiPost('/login', { name, email, phone, pin, ...dev });
-        if (res.unpublished) return;
-        if (!res.ok) throw new Error(res.error || 'Login failed');
-      } catch (e) {
-        if (navigator.onLine && /PIN|deactivated|paused/i.test(e.message)) throw e;
-        res = { surveyorId: '', name, email, phone };
-      }
-      session = { role: 'SURVEYOR', surveyorId: res.surveyorId || '', name: res.name || name, email: res.email || email, phone: res.phone || phone };
-      writeJson(KEYS.SESSION, session);
-      bootSession();
+    let lookup = { exists: true, name: '', active: true };
+    try {
+      lookup = await apiGet('/check-account', { phone });
+    } catch (e) {
+      if (navigator.onLine && /paused|deactivated/i.test(e.message)) throw e;
     }
+    if (!lookup.active) return toast(lang === 'ta' ? 'நிர்வாகியால் கணக்கு முடக்கப்பட்டுள்ளது' : 'Account deactivated by Admin');
+    webExistingNameHint = lookup.name || '';
+    webLoginStep = lookup.exists ? 1 : 2;
+    renderWebLoginState();
+    speakGuidance(isNewWebRegistration ? tr('voiceReg') : tr('voicePin'));
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = ($('#loginPhone').value || '').length < 10;
+  }
+};
+
+$('#changeMobileBtn').onclick = () => {
+  webLoginStep = 0;
+  $('#loginPin').value = '';
+  $('#loginName').value = '';
+  renderWebLoginState();
+};
+
+$('#voiceGuideBtn').onclick = () => {
+  const msg = loginRole === 'ADMIN'
+    ? tr('lblAdminPin')
+    : (webLoginStep === 1 ? tr('voicePin') : (webLoginStep === 2 ? tr('voiceReg') : tr('voiceMobile')));
+  speakGuidance(msg);
+};
+
+$('#loginHelpBtn').onclick = () => {
+  speakGuidance(lang === 'ta' ? 'உங்கள் 10 இலக்க கைபேசி எண்ணை உள்ளிட்டு தொடரவும்.' : 'Enter your 10 digit mobile number and tap Continue.');
+  openSheet(tr('needHelpBtn'), tr('helpBodyHtml'));
+};
+
+$('#googleLoginBtn').onclick = () => {
+  openSheet(tr('googleBtnTxt'),
+    '<div class="field"><label>Google Email</label><input class="input" id="modalGoogleEmail" type="email" autocomplete="email" placeholder="name@gmail.com"></div>' +
+    '<button class="big-btn" id="modalGoogleGoBtn" type="button">' + tr('continueBtn') + '</button>'
+  );
+  $('#modalGoogleGoBtn').onclick = async () => {
+    const email = ($('#modalGoogleEmail').value || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) return toast(lang === 'ta' ? 'சரியான மின்னஞ்சலை உள்ளிடவும்' : 'Enter a valid email');
+    const name = email.split('@')[0];
+    const dev = getWebDeviceTelemetry();
+    try {
+      const res = await apiPost('/login', { name, email, phone: '', pin: '', ...dev });
+      if (res.unpublished) { closeSheet(); return; }
+      if (!res.ok) throw new Error(res.error || 'Login failed');
+      session = { role: 'SURVEYOR', surveyorId: res.surveyorId || '', name: res.name || name, email: res.email || email, phone: res.phone || '' };
+      writeJson(KEYS.SESSION, session);
+      closeSheet();
+      bootSession();
+    } catch (err) {
+      toast(err.message);
+    }
+  };
+};
+
+$('#adminSubmitBtn').onclick = async () => {
+  const btn = $('#adminSubmitBtn');
+  btn.disabled = true;
+  try {
+    const identifier = ($('#adminIdentifierInput').value || '').trim();
+    const adminPin = $('#adminPinInput').value.trim();
+    if (!adminPin) return toast(tr('lblAdminPassword'));
+    const dev = getWebDeviceTelemetry();
+    const res = await apiPost('/admin/login', {
+      identifier,
+      adminPin,
+      adminPassword: adminPin,
+      ...dev
+    });
+    if (!res.ok) throw new Error(res.error || 'Admin login failed');
+    session = {
+      role: 'ADMIN',
+      name: res.name || 'Admin',
+      adminPin,
+      identifier,
+      deviceId: res.deviceId || dev.deviceId
+    };
+    writeJson(KEYS.SESSION, session);
+    bootSession();
   } catch (err) {
     toast(err.message);
   } finally {
@@ -816,9 +1120,44 @@ $('#loginSubmitBtn').onclick = async () => {
   }
 };
 
-$('#logoutBtn').onclick = () => {
+$('#loginSubmitBtn').onclick = async () => {
+  const btn = $('#loginSubmitBtn');
+  btn.disabled = true;
+  try {
+    const phone = ($('#loginPhone').value || '').replace(/\D+/g, '').slice(-10);
+    const pin = $('#loginPin').value.trim();
+    const rawName = $('#loginName').value.trim();
+    const name = rawName || webExistingNameHint;
+    if (isNewWebRegistration && !rawName) return toast(tr('lblLoginName'));
+    if (pin.length < 4) return toast(tr('pinPlaceholderLabel'));
+    const dev = getWebDeviceTelemetry();
+    let res;
+    try {
+      res = await apiPost('/login', { name, email: '', phone, pin, ...dev });
+      if (res.unpublished) return;
+      if (!res.ok) throw new Error(res.error || 'Login failed');
+    } catch (e) {
+      if (navigator.onLine && /PIN|deactivated|paused|register/i.test(e.message)) throw e;
+      res = { surveyorId: '', name: name || ('Surveyor ' + phone.slice(-4)), phone };
+    }
+    session = { role: 'SURVEYOR', surveyorId: res.surveyorId || '', name: res.name || name, email: res.email || '', phone: res.phone || phone };
+    writeJson(KEYS.SESSION, session);
+    webLoginStep = 0;
+    bootSession();
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$('#logoutBtn').onclick = async () => {
+  const prev = session;
   session = null;
   localStorage.removeItem(KEYS.SESSION);
+  if (prev && prev.role === 'ADMIN' && prev.deviceId) {
+    await apiPost('/admin/logout', { deviceId: prev.deviceId }).catch(() => {});
+  }
   location.reload();
 };
 
@@ -881,12 +1220,14 @@ function bootSession() {
     $('#surveyorBottomNav').classList.add('hide');
     $('#adminBottomNav').classList.add('hide');
     $('#notifTopBtn').classList.add('hide');
+    $('#enquiryTopBtn').classList.add('hide');
     $('#logoutBtn').classList.add('hide');
     checkAppStatus(false);
     return;
   }
   $('#loginView').classList.add('hide');
   $('#logoutBtn').classList.remove('hide');
+  $('#enquiryTopBtn').classList.remove('hide');
 
   if (session.role === 'ADMIN') {
     $('#surveyorApp').classList.add('hide');
@@ -1333,6 +1674,7 @@ async function loadSurveyorDashboard(silent = false) {
     const res = await apiGet('/dashboard', { surveyorId: session.surveyorId || '', surveyor: session.name });
     if (res.ok) {
       dashboardData = res;
+      $('#blockedBanner').classList.add('hide');
       if (res.surveyor?.surveyorId && !session.surveyorId) {
         session.surveyorId = res.surveyor.surveyorId;
         writeJson(KEYS.SESSION, session);
@@ -1340,6 +1682,19 @@ async function loadSurveyorDashboard(silent = false) {
       writeJson(KEYS.DASH_CACHE, res);
     }
   } catch (e) {
+    if (e.payload && e.payload.blocked) {
+      $('#blockedBanner').classList.remove('hide');
+      const unreadChat = e.payload.unreadChatCount || 0;
+      $('#chatInlineCount').textContent = unreadChat;
+      if (unreadChat > 0) {
+        $('#chatTopBadge').textContent = unreadChat;
+        $('#chatTopBadge').classList.remove('hide');
+      } else {
+        $('#chatTopBadge').classList.add('hide');
+      }
+      toast(e.message);
+      return;
+    }
     if (!silent) toast('Offline — showing cached dashboard');
   }
   renderSurveyorDashboard();
@@ -1348,6 +1703,7 @@ async function loadSurveyorDashboard(silent = false) {
 function renderSurveyorDashboard() {
   const d = dashboardData;
   if (!d) return;
+  $('#blockedBanner').classList.toggle('hide', !(d.surveyor && d.surveyor.active === false));
   if (d.appConfig) {
     currentAppConfig = d.appConfig;
     renderWebUpdateBanner(d.appConfig);
@@ -1368,6 +1724,10 @@ function renderSurveyorDashboard() {
   const unread = d.unreadNotifications || 0;
   $('#notifBadge').textContent = unread;
   $('#notifInlineCount').textContent = unread;
+  const unreadChat = d.unreadChatCount || 0;
+  $('#chatInlineCount').textContent = unreadChat;
+  $('#chatTopBadge').textContent = unreadChat;
+  $('#chatTopBadge').classList.toggle('hide', unreadChat <= 0);
 }
 
 $('#refreshDashBtn').onclick = () => loadSurveyorDashboard(false);
@@ -1587,6 +1947,12 @@ function renderAdminOverview() {
   $('#admSurveyorsStat').textContent = t.totalSurveyors || 0;
   $('#admSalaryStat').textContent = '₹' + Number(t.pendingSalaryTotal || 0).toFixed(0);
   $('#admOrdersStat').textContent = t.pendingGiftOrders || 0;
+  const admDevs = adminData.adminDevices || [];
+  $('#admDevCount').textContent = admDevs.length + '/' + (adminData.maxAdminDevices || 3);
+  const admUnreadChat = adminData.unreadChatCount || 0;
+  $('#admChatBadge').textContent = admUnreadChat;
+  $('#chatTopBadge').textContent = admUnreadChat;
+  $('#chatTopBadge').classList.toggle('hide', admUnreadChat <= 0);
   if (adminData.appConfig) {
     currentAppConfig = adminData.appConfig;
     const badge = $('#admPublishBadge');
@@ -1610,15 +1976,50 @@ function renderAdminOverview() {
     const row = document.createElement('div');
     row.className = 'list-item';
     const devLine = [s.email, s.deviceModel, s.deviceOs, s.appVersion ? ('v' + s.appVersion) : ''].filter(Boolean).join(' · ');
-    row.innerHTML = '<div class="row" style="justify-content:space-between"><strong>' + s.name + ' (' + s.poleCount + ' poles)</strong><span>Gift: ₹' + Number(s.giftBalance || 0).toFixed(2) + '</span></div>' +
+    const isBlocked = s.active === false;
+    row.innerHTML = '<div class="row" style="justify-content:space-between"><strong>' + s.name + ' (' + s.poleCount + ' poles)' +
+      (isBlocked ? ' <span class="chip-pill err" style="padding:2px 8px;font-size:10px">' + tr('blockedTag') + '</span>' : '') +
+      '</strong><span>Gift: ₹' + Number(s.giftBalance || 0).toFixed(2) + '</span></div>' +
       (devLine ? '<div style="font-size:11px;color:var(--primary);margin-top:2px">📱 ' + devLine + '</div>' : '') +
       '<div style="font-size:12px;color:var(--muted);margin-top:2px">Monthly: ₹' + s.monthlySalary + ' | Paid: ₹' + s.paidSalary + ' | Pending: ₹' + s.pendingSalary + '</div>';
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'row';
+    btnRow.style.marginTop = '8px';
+
     const editBtn = document.createElement('button');
     editBtn.className = 'btn-sm soft';
-    editBtn.style.marginTop = '8px';
-    editBtn.textContent = '💰 Update Salary';
+    editBtn.textContent = '💰 ' + tr('salaryDetailsBtn').replace(/^💰\s*/, '');
     editBtn.onclick = () => openAdminSalaryModal(s);
-    row.append(editBtn);
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.className = 'btn-sm';
+    toggleBtn.style.borderColor = isBlocked ? 'var(--primary)' : '#F2BFBA';
+    toggleBtn.style.color = isBlocked ? 'var(--primary)' : 'var(--err)';
+    toggleBtn.textContent = isBlocked ? tr('unblockBtn') : tr('blockBtn');
+    toggleBtn.onclick = async () => {
+      toggleBtn.disabled = true;
+      try {
+        const res = await apiPost('/admin/toggle-surveyor', {
+          adminPin: session.adminPin,
+          surveyorId: s.surveyorId,
+          surveyorName: s.name,
+          active: isBlocked
+        });
+        if (!res.ok) throw new Error(res.error || 'Failed');
+        adminData = res;
+        renderAdminOverview();
+        toast(isBlocked ? 'Surveyor unblocked' : 'Surveyor blocked');
+      } catch (e) { toast(e.message); }
+    };
+
+    const chatBtn = document.createElement('button');
+    chatBtn.className = 'btn-sm primary';
+    chatBtn.textContent = '💬 ' + tr('enquiryBtn');
+    chatBtn.onclick = () => openEnquiryChatSheet(s.surveyorId, s.name);
+
+    btnRow.append(editBtn, toggleBtn, chatBtn);
+    row.append(btnRow);
     list.append(row);
   });
 }
@@ -1785,12 +2186,139 @@ $('#admSendNotifBtn').onclick = () => {
 
 /* ==================== BOTTOM SHEET HELPERS ==================== */
 
+let chatPollTimer = null;
+
+function openAdminDevicesSheet() {
+  const devs = adminData?.adminDevices || [];
+  const maxD = adminData?.maxAdminDevices || 3;
+  const html = '<div style="font-size:13px;color:var(--muted);margin-bottom:10px">' + devs.length + ' / ' + maxD + ' active slots used</div>' +
+    (devs.length
+      ? devs.map(d => '<div class="list-item"><div class="row" style="justify-content:space-between"><strong>📱 ' + (d.deviceModel || 'Device') + (d.deviceId === session?.deviceId ? ' (This)' : '') + '</strong>' +
+        '<button class="btn-sm" data-remdev="' + d.deviceId + '">' + tr('removeDeviceBtn') + '</button></div>' +
+        '<div style="font-size:11px;color:var(--muted);margin-top:4px">' + (d.identifier || '') + ' · ' + (d.deviceOs || '') + '<br>' + (d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString() : '') + '</div></div>').join('')
+      : '<p>No active devices logged in.</p>');
+  openSheet(tr('adminDevicesTitle'), html);
+  $('#sheetBody').querySelectorAll('[data-remdev]').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        const res = await apiPost('/admin/remove-device', {
+          adminPin: session.adminPin,
+          targetDeviceId: btn.getAttribute('data-remdev')
+        });
+        if (!res.ok) throw new Error(res.error || 'Failed');
+        adminData.adminDevices = res.adminDevices || [];
+        renderAdminOverview();
+        openAdminDevicesSheet();
+        toast('Device removed');
+      } catch (e) { toast(e.message); }
+    };
+  });
+}
+
+function openAdminEnquiryInbox() {
+  const threads = adminData?.chatThreads || [];
+  const html = threads.length
+    ? threads.map(t => '<div class="list-item" style="cursor:pointer" data-thid="' + (t.surveyorId || '') + '" data-thname="' + (t.surveyorName || '') + '">' +
+        '<div class="row" style="justify-content:space-between"><strong>' + (t.surveyorName || 'Surveyor') + '</strong>' +
+        (t.unreadCount > 0 ? '<span class="chip-pill err">' + t.unreadCount + '</span>' : '') + '</div>' +
+        '<div style="font-size:12px;color:var(--muted);margin-top:4px">' + (t.lastSenderRole === 'ADMIN' ? 'You: ' : '') + (t.lastMessage || '') + '</div></div>').join('')
+    : '<p>' + tr('noThreadsYet') + '</p>';
+  openSheet('💬 ' + tr('enquiriesBtn'), html);
+  $('#sheetBody').querySelectorAll('[data-thname]').forEach(el => {
+    el.onclick = () => openEnquiryChatSheet(el.getAttribute('data-thid'), el.getAttribute('data-thname'));
+  });
+}
+
+async function openEnquiryChatSheet(targetSurveyorId, targetSurveyorName) {
+  const isAdm = session?.role === 'ADMIN';
+  const sId = isAdm ? (targetSurveyorId || '') : (session?.surveyorId || '');
+  const sName = isAdm ? (targetSurveyorName || 'Surveyor') : (session?.name || 'Surveyor');
+  const title = isAdm ? ('💬 ' + sName) : ('💬 ' + tr('enquiryBtn'));
+  openSheet(title,
+    '<div class="chat-thread" id="chatThreadBox">Loading…</div>' +
+    '<div class="chat-composer"><input class="input" id="chatMsgInput" placeholder="' + (isAdm ? tr('chatAdminPlaceholder') : tr('chatPlaceholder')) + '">' +
+    '<button class="btn-sm primary" id="chatSendBtn" type="button" style="min-height:48px">' + tr('sendBtn') + '</button></div>'
+  );
+
+  const renderMsgs = (msgs) => {
+    const box = $('#chatThreadBox');
+    if (!box) return;
+    if (!msgs || !msgs.length) {
+      box.innerHTML = '<div style="text-align:center;color:var(--muted);padding:20px 8px">' + tr('noMessagesYet') + '</div>';
+      return;
+    }
+    box.innerHTML = msgs.map(m => {
+      const mine = (isAdm && m.senderRole === 'ADMIN') || (!isAdm && m.senderRole === 'SURVEYOR');
+      return '<div class="chat-msg ' + (mine ? 'chat-me' : 'chat-them') + '">' +
+        '<div>' + String(m.message || '').replace(/</g, '&lt;') + '</div>' +
+        '<span class="chat-meta">' + (m.senderName || m.senderRole) + ' · ' + (m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '') + '</span></div>';
+    }).join('');
+    box.scrollTop = box.scrollHeight;
+  };
+
+  const refreshThread = async () => {
+    if (!$('#chatThreadBox')) {
+      clearInterval(chatPollTimer);
+      return;
+    }
+    try {
+      const res = await apiGet('/chat', {
+        role: isAdm ? 'ADMIN' : 'SURVEYOR',
+        adminPin: isAdm ? session.adminPin : '',
+        surveyorId: sId,
+        surveyor: sName
+      });
+      renderMsgs(res.messages || []);
+      await apiPost('/chat/read', {
+        role: isAdm ? 'ADMIN' : 'SURVEYOR',
+        adminPin: isAdm ? session.adminPin : '',
+        surveyorId: sId,
+        surveyorName: sName
+      }).catch(() => {});
+    } catch {}
+  };
+
+  await refreshThread();
+  clearInterval(chatPollTimer);
+  chatPollTimer = setInterval(refreshThread, 6000);
+
+  $('#chatSendBtn').onclick = async () => {
+    const input = $('#chatMsgInput');
+    const txt = (input.value || '').trim();
+    if (!txt) return;
+    $('#chatSendBtn').disabled = true;
+    try {
+      const res = await apiPost('/chat/send', {
+        senderRole: isAdm ? 'ADMIN' : 'SURVEYOR',
+        adminPin: isAdm ? session.adminPin : '',
+        surveyorId: sId,
+        surveyorName: sName,
+        senderName: isAdm ? (session.name || 'NelTech Admin') : sName,
+        message: txt
+      });
+      if (!res.ok) throw new Error(res.error || 'Send failed');
+      input.value = '';
+      renderMsgs(res.messages || []);
+    } catch (e) { toast(e.message); }
+    finally { $('#chatSendBtn').disabled = false; }
+  };
+}
+
+$('#openEnquirySheetBtn').onclick = () => openEnquiryChatSheet('', '');
+$('#blockedEnquiryBtn').onclick = () => openEnquiryChatSheet('', '');
+$('#admEnquiriesBtn').onclick = openAdminEnquiryInbox;
+$('#admDevicesBtn').onclick = openAdminDevicesSheet;
+$('#enquiryTopBtn').onclick = () => session?.role === 'ADMIN' ? openAdminEnquiryInbox() : openEnquiryChatSheet('', '');
+
 function openSheet(title, bodyHtml) {
   $('#sheetTitle').textContent = title;
   $('#sheetBody').innerHTML = bodyHtml;
   $('#sheetBackdrop').classList.add('open');
 }
-function closeSheet() { $('#sheetBackdrop').classList.remove('open'); }
+function closeSheet() {
+  clearInterval(chatPollTimer);
+  $('#sheetBackdrop').classList.remove('open');
+}
 $('#sheetCloseBtn').onclick = closeSheet;
 $('#sheetBackdrop').onclick = e => { if (e.target === $('#sheetBackdrop')) closeSheet(); };
 

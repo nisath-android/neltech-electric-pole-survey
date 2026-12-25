@@ -8,8 +8,8 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
 :root{
-  --primary:#26734D;--pastel:#E5F4E9;--yellow:#FFF1BD;--bg:#F7F9F5;--ink:#182B22;--muted:#5E7267;
-  --line:#DDE8E0;--err:#D64545;--errbg:#FFF0EE;--card:#FFFFFF;--shadow:0 8px 24px rgba(24,43,34,.06);
+  --primary:#206B49;--pastel:#E0F0E4;--yellow:#FFF1BD;--gold:#E9BD5D;--bg:#F8FAF5;--ink:#182B22;--muted:#5E7267;
+  --line:#D9E6DC;--err:#D64545;--errbg:#FFF0EE;--card:#FFFFFF;--shadow:0 8px 24px rgba(24,43,34,.06);
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:Roboto,"Noto Sans Tamil","Nirmala UI",Arial,sans-serif;font-size:15px;line-height:1.45}
@@ -86,6 +86,31 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .pole-pin{background:#26734D;color:#fff;border:2px solid #fff;border-radius:999px;width:26px;height:26px;display:grid;place-items:center;font-size:13px;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 .pole-pin.pending{background:#E2A900;color:#182B22}
 .pole-pin.me{background:#1D70B8}
+.login-shell{display:flex;flex-direction:column;align-items:center;gap:12px;padding:4px 0}
+.hero-wrap{width:210px;height:122px;display:grid;place-items:center}
+.welcome-h{margin:0;font-size:26px;font-weight:900;color:var(--primary);text-align:center}
+.welcome-sub{margin:0;font-size:15px;color:var(--muted);text-align:center;line-height:1.45}
+.voice-pill{border:1px solid var(--line);background:var(--pastel);color:var(--primary);border-radius:999px;padding:5px 13px;font-size:12px;font-weight:800}
+.role-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.role-card{position:relative;border:1.5px solid var(--line);background:#fff;border-radius:20px;padding:14px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;font-weight:800;font-size:13px;color:var(--ink)}
+.role-card.active{background:var(--pastel);border:2px solid var(--primary);color:var(--primary)}
+.role-check{position:absolute;top:9px;right:9px;width:20px;height:20px;border-radius:999px;background:#DCE5DF;color:#fff;font-size:11px;display:grid;place-items:center}
+.role-card.active .role-check{background:var(--primary)}
+.phone-box{display:flex;align-items:center;gap:10px;background:#fff;border:1.5px solid var(--line);border-radius:18px;padding:10px 14px;width:100%;min-height:58px}
+.phone-box:focus-within{border-color:var(--primary)}
+.phone-box input{border:0;outline:0;background:transparent;width:100%;font-size:18px;font-weight:800;color:var(--ink)}
+.or-line{display:flex;align-items:center;gap:10px;width:100%;color:var(--muted);font-size:12px;font-weight:800;margin:2px 0}
+.or-line::before,.or-line::after{content:"";flex:1;height:1px;background:var(--line)}
+.google-btn{width:100%;min-height:56px;border-radius:18px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:15px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 14px}
+.text-link-btn{background:none;border:0;color:var(--primary);font-weight:800;font-size:14px;padding:6px 10px}
+.help-link{background:none;border:0;color:var(--muted);font-weight:700;font-size:14px;padding:6px 10px}
+.chat-thread{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow-y:auto;padding:4px 2px 10px}
+.chat-msg{max-width:84%;padding:10px 12px;border-radius:16px;font-size:14px;line-height:1.4;word-break:break-word}
+.chat-me{align-self:flex-end;background:var(--primary);color:#fff;border-bottom-right-radius:4px}
+.chat-them{align-self:flex-start;background:var(--pastel);color:var(--ink);border-bottom-left-radius:4px}
+.chat-meta{font-size:10px;opacity:.75;margin-top:3px;display:block}
+.chat-composer{display:flex;gap:8px;align-items:center;margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+.chat-composer input{flex:1;margin-top:0}
 </style>
 </head>
 <body>
@@ -100,6 +125,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
     </div>
     <div class="top-pills">
       <button class="pill-btn" id="langToggleBtn" type="button">🌐 தமிழ்</button>
+      <button class="pill-btn hide" id="enquiryTopBtn" type="button">💬 <span id="enquiryTopTxt">Enquiry</span> <span id="chatTopBadge" class="hide">0</span></button>
       <button class="pill-btn hide" id="notifTopBtn" type="button">🔔 <span id="notifBadge">0</span></button>
       <button class="pill-btn hide" id="logoutBtn" type="button">Logout</button>
     </div>
@@ -107,25 +133,99 @@ button:disabled{opacity:.5;cursor:not-allowed}
 </header>
 
 <main class="wrap">
-  <!-- FIRST-TIME LOGIN VIEW -->
+  <!-- PROGRESSIVE LOGIN & REGISTRATION VIEW -->
   <section id="loginView">
-    <div class="card">
-      <h2 style="margin:0 0 6px" id="loginHeading">Surveyor Login</h2>
-      <p style="margin:0 0 14px;color:var(--muted);font-size:13px" id="loginSub">பெயர் மற்றும் மொபைல் எண்ணை உள்ளிடவும்</p>
-      <div class="row" style="margin-bottom:12px">
-        <button class="btn-sm primary" id="roleSurveyorBtn" type="button">👷 Surveyor</button>
-        <button class="btn-sm" id="roleAdminBtn" type="button">🛡 Admin</button>
+    <div class="login-shell">
+      <div class="hero-wrap" aria-hidden="true">
+        <svg viewBox="0 0 210 124" width="210" height="122" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="105" cy="64" r="56" fill="#E0F0E4"/>
+          <line x1="46" y1="20" x2="46" y2="106" stroke="#6B8074" stroke-width="5" stroke-linecap="round"/>
+          <line x1="30" y1="32" x2="62" y2="32" stroke="#43584D" stroke-width="4" stroke-linecap="round"/>
+          <line x1="34" y1="44" x2="58" y2="44" stroke="#43584D" stroke-width="3" stroke-linecap="round"/>
+          <path d="M10 30 Q22 38 32 32 M60 32 Q74 40 84 35" fill="none" stroke="#7B8E83" stroke-width="2"/>
+          <rect x="82" y="18" width="46" height="88" rx="11" fill="#206B49"/>
+          <rect x="86" y="25" width="38" height="74" rx="8" fill="#FFFFFF"/>
+          <circle cx="105" cy="58" r="13" fill="#E0F0E4"/>
+          <circle cx="105" cy="55" r="7" fill="#206B49"/>
+          <circle cx="105" cy="55" r="2.5" fill="#FFFFFF"/>
+          <rect x="144" y="64" width="38" height="34" rx="6" fill="#E9BD5D"/>
+          <rect x="141" y="57" width="44" height="9" rx="4" fill="#D9A640"/>
+          <line x1="163" y1="57" x2="163" y2="98" stroke="#206B49" stroke-width="3.5"/>
+          <circle cx="180" cy="52" r="10" fill="#206B49"/>
+          <path d="M175.5 52 l3 3 l6 -6" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
       </div>
-      <div id="surveyorLoginFields">
-        <div class="field"><label for="loginEmail" id="lblLoginEmail">Phone Email (Optional)</label><input class="input" id="loginEmail" type="email" autocomplete="email" placeholder="name@gmail.com"></div>
-        <div class="field"><label for="loginName" id="lblLoginName">Surveyor Name</label><input class="input" id="loginName" placeholder="Kumar"></div>
-        <div class="field"><label for="loginPhone" id="lblLoginPhone">Mobile Number</label><input class="input" id="loginPhone" inputmode="numeric" maxlength="10" placeholder="9876543210"></div>
-        <div class="field"><label for="loginPin" id="lblLoginPin">4-Digit PIN</label><input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="1234"></div>
+
+      <h1 class="welcome-h" id="welcomeHeading">வணக்கம்!</h1>
+      <p class="welcome-sub" id="welcomeSub">மின்கம்பத்தை பதிவு செய்யுங்கள்.<br>பரிசுகளைப் பெறுங்கள்.</p>
+      <button class="voice-pill" id="voiceGuideBtn" type="button">🔊 குரல் உதவி</button>
+
+      <div style="width:100%">
+        <div style="font-size:14px;font-weight:800;margin-bottom:8px" id="whoAreYouLabel">நீங்கள் யார்?</div>
+        <div class="role-grid">
+          <button class="role-card active" id="roleSurveyorBtn" type="button">
+            <span class="role-check">✓</span>
+            <span style="font-size:24px">👷</span>
+            <span id="roleSurveyorTxt">கணக்கெடுப்பாளர்</span>
+          </button>
+          <button class="role-card" id="roleAdminBtn" type="button">
+            <span class="role-check">✓</span>
+            <span style="font-size:24px">🛡</span>
+            <span id="roleAdminTxt">நிர்வாகி</span>
+          </button>
+        </div>
       </div>
-      <div id="adminLoginFields" class="hide">
-        <div class="field"><label for="adminPinInput" id="lblAdminPin">Admin PIN</label><input class="input" id="adminPinInput" type="password" inputmode="numeric" placeholder="••••"></div>
+
+      <!-- STEP 1: MOBILE INPUT + GOOGLE -->
+      <div id="srvStepMobile" style="width:100%;display:flex;flex-direction:column;gap:10px">
+        <label for="loginPhone" id="lblYourMobile" style="font-size:14px;font-weight:800;color:var(--primary)">உங்கள் கைபேசி எண்</label>
+        <div class="phone-box">
+          <span style="font-size:18px">📞</span>
+          <span style="font-weight:900;font-size:16px">+91</span>
+          <span style="width:1px;height:22px;background:var(--line)"></span>
+          <input id="loginPhone" inputmode="numeric" maxlength="10" placeholder="98765 43210">
+        </div>
+        <button class="big-btn" id="mobileContinueBtn" type="button" style="min-height:60px;font-size:17px" disabled>தொடரவும் →</button>
+        <div class="or-line" id="orDivider">அல்லது</div>
+        <button class="google-btn" id="googleLoginBtn" type="button">
+          <svg width="20" height="20" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.4 3.6 1.5 7.4l3.6 2.8C6 7.2 8.7 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.1 14.8c-.2-.8-.4-1.8-.4-2.8s.2-2 .4-2.8L1.5 6.4C.5 8.1 0 10 0 12s.5 3.9 1.5 5.6l3.6-2.8z"/><path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.3 0-6-2.2-7-5.2l-3.6 2.8C3.4 20.4 7.4 23 12 23z"/></svg>
+          <span id="googleBtnTxt">Google மூலம் நுழைய</span>
+        </button>
       </div>
-      <button class="big-btn" id="loginSubmitBtn" type="button">Continue →</button>
+
+      <!-- STEP 2: PIN OR NEW USER REGISTRATION -->
+      <div id="srvStepPin" class="card hide" style="width:100%;text-align:center;margin-bottom:0">
+        <div style="font-size:28px;margin-bottom:4px" id="stepPinIcon">🔒</div>
+        <h3 style="margin:0 0 4px" id="stepPinTitle">உங்கள் ரகசிய எண்</h3>
+        <div id="stepPinSub" style="font-size:13px;color:var(--muted);font-weight:700;margin-bottom:12px">+91 9876543210</div>
+        <div class="field hide" id="regNameField" style="text-align:left">
+          <label for="loginName" id="lblLoginName">முழு பெயர்</label>
+          <input class="input" id="loginName" placeholder="">
+        </div>
+        <div class="field" style="text-align:left">
+          <label for="loginPin" id="lblLoginPin">4 இலக்க PIN எண்</label>
+          <input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="••••">
+        </div>
+        <button class="big-btn" id="loginSubmitBtn" type="button" style="min-height:60px;font-size:17px">உள்ளே செல்லவும்</button>
+        <button class="text-link-btn" id="changeMobileBtn" type="button" style="margin-top:8px">கைபேசி எண்ணை மாற்ற</button>
+      </div>
+
+      <!-- ADMIN ENV AUTH CARD -->
+      <div id="adminLoginFields" class="card hide" style="width:100%;text-align:center;margin-bottom:0">
+        <div style="font-size:28px;margin-bottom:4px">🛡</div>
+        <h3 style="margin:0 0 10px" id="lblAdminPin">நிர்வாகி உள்நுழைவு</h3>
+        <div class="field" style="text-align:left">
+          <label for="adminIdentifierInput" id="lblAdminIdentifier">கைபேசி எண் அல்லது மின்னஞ்சல்</label>
+          <input class="input" id="adminIdentifierInput" type="text" autocomplete="username" placeholder="9876543210 / admin@mail.com">
+        </div>
+        <div class="field" style="text-align:left">
+          <label for="adminPinInput" id="lblAdminPassword">நிர்வாகி கடவுச்சொல்</label>
+          <input class="input" id="adminPinInput" type="password" autocomplete="current-password" placeholder="••••">
+        </div>
+        <button class="big-btn" id="adminSubmitBtn" type="button" style="min-height:60px;font-size:17px">உள்ளே செல்லவும்</button>
+      </div>
+
+      <button class="help-link" id="loginHelpBtn" type="button">🎧 உதவி வேண்டுமா?</button>
     </div>
   </section>
 
@@ -147,6 +247,10 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <div class="dup-banner ok hide" id="webUpdateBanner" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--yellow);color:#755400">
       <span id="webUpdateText">🚀 App Update Available!</span>
       <a class="btn-sm primary" id="webUpdateLink" href="#" target="_blank" rel="noopener noreferrer" style="white-space:nowrap">Install APK</a>
+    </div>
+    <div class="dup-banner blocked hide" id="blockedBanner" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <span id="blockedBannerText">🚫 Account blocked by Admin.</span>
+      <button class="btn-sm primary" id="blockedEnquiryBtn" type="button">💬 Enquiry</button>
     </div>
     <!-- PAGE 1: QUICK SURVEY -->
     <div id="srvPage1">
@@ -203,6 +307,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
           <button class="btn-sm soft" id="openSalarySheetBtn" type="button">💰 Salary Details</button>
           <button class="btn-sm" id="openHistorySheetBtn" type="button">📜 Survey History</button>
           <button class="btn-sm" id="openNotifSheetBtn" type="button">🔔 <span id="lblNotifsBtn">Notifications</span> (<span id="notifInlineCount">0</span>)</button>
+          <button class="btn-sm primary" id="openEnquirySheetBtn" type="button">💬 <span id="lblEnquiryBtn">Enquiry</span> (<span id="chatInlineCount">0</span>)</button>
         </div>
       </div>
 
@@ -241,6 +346,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
         </div>
         <div class="row" style="margin-top:10px;align-items:center">
           <button class="btn-sm primary" id="admSendNotifBtn" type="button">📣 Notify Surveyors</button>
+          <button class="btn-sm primary" id="admEnquiriesBtn" type="button">💬 <span id="lblAdmEnquiriesBtn">Enquiries</span> (<span id="admChatBadge">0</span>)</button>
+          <button class="btn-sm soft" id="admDevicesBtn" type="button">📱 <span id="lblAdmDevicesBtn">Devices</span> (<span id="admDevCount">0/3</span>)</button>
           <button class="btn-sm soft" id="admAppControlBtn" type="button">⚙ Publish &amp; APK Update</button>
           <span class="chip-pill" id="admPublishBadge">LIVE</span>
         </div>

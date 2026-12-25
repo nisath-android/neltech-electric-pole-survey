@@ -18,6 +18,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +43,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,6 +66,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -73,11 +77,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,7 +104,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.neltech.polesurvey.BuildConfig
 import com.neltech.polesurvey.R
+import com.example.neltechpolesurvey.data.AdminDeviceInfo
 import com.example.neltechpolesurvey.data.AdminSurveyorSummary
+import com.example.neltechpolesurvey.data.ChatMessageItem
+import com.example.neltechpolesurvey.data.ChatThreadSummary
 import com.example.neltechpolesurvey.data.DeliveryAddressBook
 import com.example.neltechpolesurvey.data.FastLocationFetcher
 import com.example.neltechpolesurvey.data.GiftOrderItem
@@ -99,6 +116,7 @@ import com.example.neltechpolesurvey.data.PoleType
 import com.example.neltechpolesurvey.data.StepSensorTracker
 import com.example.neltechpolesurvey.data.SurveyRepository
 import com.example.neltechpolesurvey.ui.theme.NelBg
+import com.example.neltechpolesurvey.ui.theme.NelGoldAccent
 import com.example.neltechpolesurvey.ui.theme.NelGoldBg
 import com.example.neltechpolesurvey.ui.theme.NelGoldInk
 import com.example.neltechpolesurvey.ui.theme.NelGreen
@@ -140,15 +158,22 @@ fun MainScreen(
 
   // Live Step Sensor + Accelerometer tracker
   val stepTracker = remember { StepSensorTracker(context.applicationContext) }
+  val voiceHelper = remember { VoiceGuideHelper(context.applicationContext) }
   DisposableEffect(Unit) {
     stepTracker.start()
-    onDispose { stepTracker.stop() }
+    onDispose {
+      stepTracker.stop()
+      voiceHelper.shutdown()
+    }
   }
 
   val snackbarHostState = remember { SnackbarHostState() }
   LaunchedEffect(vm.toastMessage) {
     val msg = vm.toastMessage
     if (!msg.isNullOrBlank()) {
+      if (vm.session == null && vm.voiceGuidanceEnabled) {
+        voiceHelper.speak(msg, vm.lang)
+      }
       snackbarHostState.showSnackbar(msg)
       vm.dismissToast()
     }
@@ -165,6 +190,9 @@ fun MainScreen(
   var editOrderTarget by remember { mutableStateOf<GiftOrderItem?>(null) }
   var showAdminNotifySheet by remember { mutableStateOf(false) }
   var showAdminAppControlSheet by remember { mutableStateOf(false) }
+  var showEnquiryChatTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+  var showAdminInboxSheet by remember { mutableStateOf(false) }
+  var showAdminDevicesSheet by remember { mutableStateOf(false) }
 
   LaunchedEffect(triggerAppUpdate, vm.appConfig.updateApkUrl) {
     if (triggerAppUpdate && vm.appConfig.updateApkUrl.isNotBlank()) {
@@ -298,6 +326,28 @@ fun MainScreen(
             ) {
               Text("🌐 ${s.langBadge}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
             }
+            if (activeSession != null) {
+              Surface(
+                onClick = {
+                  if (activeSession.role == "ADMIN") {
+                    showAdminInboxSheet = true
+                  } else {
+                    showEnquiryChatTarget = activeSession.surveyorId to activeSession.name
+                  }
+                },
+                color = Color.White.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(999.dp)
+              ) {
+                Text(
+                  "💬 ${vm.unreadChatCount}",
+                  color = Color.White,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                  maxLines = 1
+                )
+              }
+            }
             if (activeSession?.role == "SURVEYOR") {
               val unread = vm.dashboardData?.unreadNotifications ?: 0
               Surface(
@@ -371,10 +421,9 @@ fun MainScreen(
         )
       } else if (activeSession == null) {
         LoginView(
+          vm = vm,
           s = s,
-          isLoading = vm.isLoggingIn,
-          onSurveyorLogin = vm::loginSurveyor,
-          onAdminLogin = vm::loginAdmin
+          voiceHelper = voiceHelper
         )
       } else if (activeSession.role == "ADMIN") {
         if (vm.adminPage == 0) {
@@ -386,7 +435,10 @@ fun MainScreen(
             onOpenAppControl = { showAdminAppControlSheet = true },
             onOpenNotificationAccess = {
               runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-            }
+            },
+            onOpenDevices = { showAdminDevicesSheet = true },
+            onOpenEnquiries = { showAdminInboxSheet = true },
+            onOpenSurveyorChat = { srv -> showEnquiryChatTarget = srv.surveyorId to srv.name }
           )
         } else {
           AdminGiftOrdersPage(
@@ -406,6 +458,9 @@ fun MainScreen(
             onOpenLocDetails = {
               vm.updateStepSnapshot(stepTracker.snapshot())
               showLocDetailsSheet = true
+            },
+            onOpenEnquiry = {
+              showEnquiryChatTarget = (activeSession.surveyorId) to (activeSession.name)
             }
           )
         } else {
@@ -417,6 +472,9 @@ fun MainScreen(
             onOpenNotifs = {
               showNotifSheet = true
               vm.markNotificationsRead()
+            },
+            onOpenEnquiry = {
+              showEnquiryChatTarget = (activeSession.surveyorId) to (activeSession.name)
             },
             onOpenGiftReq = { showGiftRequestSheet = true },
             onOpenMyOrders = { showMyOrdersSheet = true },
@@ -612,6 +670,44 @@ fun MainScreen(
       }
     )
   }
+
+  if (showAdminDevicesSheet) {
+    AdminDevicesSheet(
+      s = s,
+      devices = vm.adminData?.adminDevices ?: emptyList(),
+      maxDevices = vm.adminData?.maxAdminDevices ?: 3,
+      currentDeviceId = vm.session?.deviceId.orEmpty(),
+      onRemoveDevice = { vm.adminRemoveDevice(it) },
+      onDismiss = { showAdminDevicesSheet = false }
+    )
+  }
+
+  if (showAdminInboxSheet) {
+    AdminEnquiryInboxSheet(
+      s = s,
+      threads = vm.chatThreads,
+      onRefresh = { vm.loadChatMessages("", "") },
+      onSelectThread = { t ->
+        showAdminInboxSheet = false
+        showEnquiryChatTarget = t.surveyorId to t.surveyorName
+      },
+      onDismiss = { showAdminInboxSheet = false }
+    )
+  }
+
+  showEnquiryChatTarget?.let { (targetId, targetName) ->
+    EnquiryChatSheet(
+      s = s,
+      vm = vm,
+      targetSurveyorId = targetId,
+      targetSurveyorName = targetName,
+      onDismiss = {
+        showEnquiryChatTarget = null
+        if (vm.session?.role == "ADMIN") vm.refreshAdminOverview()
+        else vm.refreshSurveyorDashboard(silent = true)
+      }
+    )
+  }
 }
 
 /* ==================== UNPUBLISHED / PAUSED VIEW ==================== */
@@ -665,20 +761,21 @@ private fun UnpublishedMaintenanceView(
 
 /* ==================== LOGIN VIEW ==================== */
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LoginView(
+  vm: MainScreenViewModel,
   s: UiStrings,
-  isLoading: Boolean,
-  onSurveyorLogin: (String, String, String, String) -> Unit,
-  onAdminLogin: (String) -> Unit
+  voiceHelper: VoiceGuideHelper
 ) {
+  val haptic = LocalHapticFeedback.current
   var isAdmin by remember { mutableStateOf(false) }
-  var email by remember { mutableStateOf("") }
+  var phone by remember(vm.loginPhoneDraft) { mutableStateOf(vm.loginPhoneDraft) }
   var name by remember { mutableStateOf("") }
-  var phone by remember { mutableStateOf("") }
   var pin by remember { mutableStateOf("") }
+  var adminIdentifier by remember { mutableStateOf("") }
   var adminPin by remember { mutableStateOf("") }
+  var showHelpSheet by remember { mutableStateOf(false) }
 
   val googleAccountPicker = rememberLauncherForActivityResult(
     ActivityResultContracts.StartActivityForResult()
@@ -686,74 +783,475 @@ private fun LoginView(
     if (res.resultCode == Activity.RESULT_OK) {
       val chosen = res.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.trim().orEmpty()
       if (chosen.isNotBlank()) {
-        email = chosen
-        if (name.isBlank()) name = chosen.substringBefore("@")
-        onSurveyorLogin(name, phone, pin, chosen)
+        if (isAdmin) {
+          adminIdentifier = chosen
+          if (adminPin.isNotBlank()) {
+            vm.loginAdmin(adminPin, chosen, chosen)
+          }
+        } else {
+          val autoName = chosen.substringBefore("@")
+          vm.loginSurveyor(autoName, phone, pin, chosen)
+        }
       }
+    }
+  }
+
+  LaunchedEffect(vm.voicePromptTick, isAdmin, vm.loginFlowStep) {
+    if (vm.voiceGuidanceEnabled && vm.voicePromptTick > 0) {
+      val spoken = when {
+        isAdmin -> s.voiceAdminPinPrompt
+        vm.loginFlowStep == 1 -> s.voicePinPrompt
+        vm.loginFlowStep == 2 -> s.voiceNewRegPrompt
+        else -> s.voiceMobilePrompt
+      }
+      voiceHelper.speak(spoken, vm.lang)
     }
   }
 
   Column(
     modifier = Modifier
       .fillMaxSize()
+      .background(NelBg)
       .verticalScroll(rememberScrollState())
-      .padding(14.dp),
+      .padding(horizontal = 18.dp, vertical = 12.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
-    Card(
-      colors = CardDefaults.cardColors(containerColor = Color.White),
-      shape = RoundedCornerShape(22.dp),
-      border = BorderStroke(1.dp, NelLine)
-    ) {
-      Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(s.loginTitle, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = NelInk)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          val chipColors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = NelGreen,
-            selectedLabelColor = Color.White,
-            containerColor = Color.White,
-            labelColor = NelInk
-          )
-          FilterChip(selected = !isAdmin, onClick = { isAdmin = false }, colors = chipColors, label = { Text("👷 ${s.roleSurveyor}", fontSize = 13.sp, fontWeight = FontWeight.Bold) })
-          FilterChip(selected = isAdmin, onClick = { isAdmin = true }, colors = chipColors, label = { Text("🛡 ${s.roleAdmin}", fontSize = 13.sp, fontWeight = FontWeight.Bold) })
-        }
+    // Centered Hero Illustration (Pole + Phone Pin + Gift Check)
+    LoginHeroIllustration(modifier = Modifier.size(width = 210.dp, height = 124.dp))
 
-        if (!isAdmin) {
+    // Welcome Heading & Subtitle
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text(
+        text = s.welcomeHeading,
+        fontSize = 26.sp,
+        fontWeight = FontWeight.ExtraBold,
+        color = NelGreen,
+        textAlign = TextAlign.Center
+      )
+      Text(
+        text = "${s.welcomeLine1}\n${s.welcomeLine2}",
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+        color = NelMuted,
+        textAlign = TextAlign.Center
+      )
+      Surface(
+        onClick = {
+          haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          val textToSpeak = when {
+            isAdmin -> s.voiceAdminPinPrompt
+            vm.loginFlowStep == 1 -> s.voicePinPrompt
+            vm.loginFlowStep == 2 -> s.voiceNewRegPrompt
+            else -> s.voiceMobilePrompt
+          }
+          voiceHelper.speak(textToSpeak, vm.lang)
+        },
+        color = NelMint,
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, NelLine)
+      ) {
+        Text(
+          text = "🔊 ${s.voiceGuideBtn}",
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Bold,
+          color = NelGreen,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+        )
+      }
+    }
+
+    // Role Selection Cards (Surveyor | Admin)
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text(
+        text = s.whoAreYouLabel,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold,
+        color = NelInk
+      )
+      Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        RoleSelectCard(
+          icon = "👷",
+          title = s.roleSurveyor,
+          selected = !isAdmin,
+          onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            isAdmin = false
+            vm.resetLoginStep()
+          },
+          modifier = Modifier.weight(1f)
+        )
+        RoleSelectCard(
+          icon = "🛡",
+          title = s.roleAdmin,
+          selected = isAdmin,
+          onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            isAdmin = true
+            vm.resetLoginStep()
+          },
+          modifier = Modifier.weight(1f)
+        )
+      }
+    }
+
+    if (isAdmin) {
+      // Admin Role: Env Phone / Email + Password (validated against ScriptProperties)
+      Card(
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, NelLine),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(16.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Text("🛡", fontSize = 28.sp)
+          Text(s.adminPinLabel, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = NelInk)
+          OutlinedTextField(
+            value = adminIdentifier,
+            onValueChange = { adminIdentifier = it },
+            label = { Text(s.adminIdentifierLabel) },
+            placeholder = { Text("9876543210 / admin@mail.com") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+          )
+          OutlinedTextField(
+            value = adminPin,
+            onValueChange = { adminPin = it },
+            label = { Text(s.adminPasswordLabel) },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+          )
           Button(
             onClick = {
-              @Suppress("DEPRECATION")
-              val intent = AccountManager.newChooseAccountIntent(null, null, arrayOf("com.google"), null, null, null, null)
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              vm.loginAdmin(adminPin, adminIdentifier)
+            },
+            enabled = !vm.isLoggingIn && adminPin.isNotBlank(),
+            colors = ButtonDefaults.buttonColors(containerColor = NelGreen, contentColor = Color.White),
+            shape = RoundedCornerShape(18.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp)
+          ) {
+            if (vm.isLoggingIn) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp))
+            else Text(s.enterBtn, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+          }
+          OutlinedButton(
+            onClick = {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              val intent = AccountManager.newChooseAccountIntent(
+                null, null, arrayOf("com.google"), null, null, null, null
+              )
               googleAccountPicker.launch(intent)
             },
-            enabled = !isLoading,
-            colors = ButtonDefaults.buttonColors(containerColor = NelMint, contentColor = NelGreen),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
           ) {
-            Text("📧 ${s.oneTapGmailBtn}", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, textAlign = TextAlign.Center)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              GoogleGIcon(modifier = Modifier.size(18.dp))
+              Text(s.googleSignInBtn, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NelInk)
+            }
           }
-          OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text(s.phoneEmailLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-          OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(s.nameLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-          OutlinedTextField(value = phone, onValueChange = { phone = it.take(10) }, label = { Text(s.mobileLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-          OutlinedTextField(value = pin, onValueChange = { pin = it.take(6) }, label = { Text(s.pinLabel) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-        } else {
-          OutlinedTextField(value = adminPin, onValueChange = { adminPin = it }, label = { Text(s.adminPinLabel) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+      }
+    } else if (vm.loginFlowStep == 0) {
+      // State 1: Mobile Input -> Continue -> OR -> Google Login
+      Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = s.yourMobileLabel,
+          fontSize = 14.sp,
+          fontWeight = FontWeight.Bold,
+          color = NelGreen
+        )
+        Surface(
+          color = Color.White,
+          shape = RoundedCornerShape(18.dp),
+          border = BorderStroke(1.5.dp, if (phone.length == 10) NelGreen else NelLine),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            Text("📞", fontSize = 18.sp)
+            Text("+91", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = NelInk)
+            VerticalDivider(modifier = Modifier.height(22.dp), color = NelLine)
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+              if (phone.isEmpty()) {
+                Text("98765 43210", fontSize = 17.sp, color = NelMuted.copy(alpha = 0.6f))
+              }
+              BasicTextField(
+                value = phone,
+                onValueChange = { raw -> phone = raw.filter { it.isDigit() }.take(10) },
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = NelInk),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier.fillMaxWidth()
+              )
+            }
+          }
         }
 
+        Spacer(Modifier.height(4.dp))
+
         Button(
-          onClick = { if (isAdmin) onAdminLogin(adminPin) else onSurveyorLogin(name, phone, pin, email) },
-          enabled = !isLoading,
-          colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
-          shape = RoundedCornerShape(16.dp),
-          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-          modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+          onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            vm.beginSurveyorPhoneStep(phone)
+          },
+          enabled = !vm.isLoggingIn && phone.length == 10,
+          colors = ButtonDefaults.buttonColors(containerColor = NelGreen, contentColor = Color.White),
+          shape = RoundedCornerShape(18.dp),
+          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
         ) {
-          if (isLoading) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp))
-          else Text("${s.continueBtn} →", fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+          if (vm.isLoggingIn) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp))
+          else Text("${s.continueBtn} →", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          HorizontalDivider(modifier = Modifier.weight(1f), color = NelLine)
+          Text(s.orWord, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NelMuted)
+          HorizontalDivider(modifier = Modifier.weight(1f), color = NelLine)
+        }
+
+        OutlinedButton(
+          onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            @Suppress("DEPRECATION")
+            val intent = AccountManager.newChooseAccountIntent(null, null, arrayOf("com.google"), null, null, null, null)
+            googleAccountPicker.launch(intent)
+          },
+          enabled = !vm.isLoggingIn,
+          colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = NelInk),
+          border = BorderStroke(1.dp, NelLine),
+          shape = RoundedCornerShape(18.dp),
+          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp)
+        ) {
+          GoogleGIcon(modifier = Modifier.size(22.dp))
+          Spacer(Modifier.width(10.dp))
+          Text(s.googleSignInBtn, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        }
+      }
+    } else {
+      // State 2: Existing User PIN Verification OR New User Registration (Name + Set PIN)
+      val isNewUser = vm.loginFlowStep == 2
+      Card(
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, NelLine),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(16.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Text(if (isNewUser) "📝" else "🔒", fontSize = 28.sp)
+          Text(
+            text = if (isNewUser) s.newUserHeading else s.pinStepHeading,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = NelInk,
+            textAlign = TextAlign.Center
+          )
+          Text(
+            text = "+91 ${vm.loginPhoneDraft}" +
+              (if (!isNewUser && vm.loginExistingNameHint.isNotBlank()) " · ${vm.loginExistingNameHint}" else ""),
+            fontSize = 14.sp,
+            color = NelMuted,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+          )
+
+          if (isNewUser) {
+            OutlinedTextField(
+              value = name,
+              onValueChange = { name = it },
+              label = { Text(s.nameLabel) },
+              singleLine = true,
+              shape = RoundedCornerShape(16.dp),
+              modifier = Modifier.fillMaxWidth()
+            )
+          }
+
+          OutlinedTextField(
+            value = pin,
+            onValueChange = { raw -> pin = raw.filter { it.isDigit() }.take(6) },
+            label = { Text(s.pinPlaceholder) },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+          )
+
+          Button(
+            onClick = {
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              vm.loginSurveyor(name, vm.loginPhoneDraft, pin, "")
+            },
+            enabled = !vm.isLoggingIn && pin.length >= 4 && (!isNewUser || name.isNotBlank()),
+            colors = ButtonDefaults.buttonColors(containerColor = NelGreen, contentColor = Color.White),
+            shape = RoundedCornerShape(18.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
+          ) {
+            if (vm.isLoggingIn) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp))
+            else Text(if (isNewUser) s.registerAndEnterBtn else s.enterBtn, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+          }
+
+          TextButton(
+            onClick = {
+              pin = ""
+              name = ""
+              vm.resetLoginStep()
+            }
+          ) {
+            Text(s.changeMobileBtn, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NelGreen)
+          }
         }
       }
     }
+
+    // Footer Help Link
+    TextButton(
+      onClick = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        voiceHelper.speak(s.helpBody, vm.lang)
+        showHelpSheet = true
+      }
+    ) {
+      Text("🎧 ${s.needHelpLink}", fontSize = 14.sp, color = NelMuted, fontWeight = FontWeight.SemiBold)
+    }
+  }
+
+  if (showHelpSheet) {
+    ModalBottomSheet(onDismissRequest = { showHelpSheet = false }) {
+      Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("🎧 ${s.helpTitle}", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = NelGreen)
+        Text(s.helpBody, fontSize = 15.sp, lineHeight = 22.sp, color = NelInk)
+        Spacer(Modifier.height(14.dp))
+      }
+    }
+  }
+}
+
+@Composable
+private fun RoleSelectCard(
+  icon: String,
+  title: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  Surface(
+    onClick = onClick,
+    color = if (selected) NelMint else Color.White,
+    shape = RoundedCornerShape(20.dp),
+    border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) NelGreen else NelLine),
+    modifier = modifier.heightIn(min = 92.dp)
+  ) {
+    Box(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .size(20.dp)
+          .clip(CircleShape)
+          .background(if (selected) NelGreen else NelLine.copy(alpha = 0.6f)),
+        contentAlignment = Alignment.Center
+      ) {
+        if (selected) Text("✓", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+      }
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        Text(icon, fontSize = 24.sp)
+        Text(
+          text = title,
+          fontSize = 13.sp,
+          fontWeight = FontWeight.ExtraBold,
+          color = if (selected) NelGreen else NelInk,
+          textAlign = TextAlign.Center,
+          maxLines = 2
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun LoginHeroIllustration(modifier: Modifier = Modifier) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    // Pastel circle backdrop
+    drawCircle(color = NelMint, radius = h * 0.46f, center = Offset(w * 0.5f, h * 0.52f))
+
+    // Left: Electric Pole + Wires
+    val poleX = w * 0.22f
+    drawLine(Color(0xFF6B8074), Offset(poleX, h * 0.16f), Offset(poleX, h * 0.86f), strokeWidth = 6f, cap = StrokeCap.Round)
+    drawLine(Color(0xFF43584D), Offset(poleX - w * 0.08f, h * 0.26f), Offset(poleX + w * 0.08f, h * 0.26f), strokeWidth = 5f, cap = StrokeCap.Round)
+    drawLine(Color(0xFF43584D), Offset(poleX - w * 0.06f, h * 0.36f), Offset(poleX + w * 0.06f, h * 0.36f), strokeWidth = 4f, cap = StrokeCap.Round)
+    val wirePath = Path().apply {
+      moveTo(w * 0.04f, h * 0.24f)
+      quadraticTo(w * 0.13f, h * 0.30f, poleX - w * 0.07f, h * 0.26f)
+      moveTo(poleX + w * 0.07f, h * 0.26f)
+      quadraticTo(w * 0.34f, h * 0.32f, w * 0.41f, h * 0.29f)
+    }
+    drawPath(wirePath, Color(0xFF7B8E83), style = Stroke(width = 2.5f))
+
+    // Center: Dark green smartphone with white screen & map pin
+    val phoneW = w * 0.23f
+    val phoneH = h * 0.72f
+    val phoneLeft = w * 0.5f - phoneW / 2f
+    val phoneTop = h * 0.15f
+    drawRoundRect(NelGreen, Offset(phoneLeft, phoneTop), Size(phoneW, phoneH), CornerRadius(18f))
+    drawRoundRect(Color.White, Offset(phoneLeft + 5f, phoneTop + 10f), Size(phoneW - 10f, phoneH - 20f), CornerRadius(12f))
+    drawCircle(NelMint, radius = phoneW * 0.26f, center = Offset(w * 0.5f, phoneTop + phoneH * 0.45f))
+    drawCircle(NelGreen, radius = phoneW * 0.14f, center = Offset(w * 0.5f, phoneTop + phoneH * 0.42f))
+    drawCircle(Color.White, radius = phoneW * 0.05f, center = Offset(w * 0.5f, phoneTop + phoneH * 0.42f))
+
+    // Right: Gold gift box + green checkmark circle
+    val boxLeft = w * 0.69f
+    val boxTop = h * 0.52f
+    val boxW = w * 0.19f
+    val boxH = h * 0.28f
+    drawRoundRect(NelGoldAccent, Offset(boxLeft, boxTop), Size(boxW, boxH), CornerRadius(8f))
+    drawRoundRect(Color(0xFFD9A640), Offset(boxLeft - 3f, boxTop - 7f), Size(boxW + 6f, 10f), CornerRadius(5f))
+    drawLine(NelGreen, Offset(boxLeft + boxW / 2f, boxTop - 7f), Offset(boxLeft + boxW / 2f, boxTop + boxH), strokeWidth = 4f)
+    drawCircle(NelGreen, radius = 11f, center = Offset(boxLeft + boxW - 2f, boxTop - 10f))
+  }
+}
+
+@Composable
+private fun GoogleGIcon(modifier: Modifier = Modifier) {
+  Canvas(modifier = modifier) {
+    val stroke = Stroke(width = size.minDimension * 0.19f, cap = StrokeCap.Butt)
+    val pad = size.minDimension * 0.12f
+    val arcSize = Size(size.width - pad * 2, size.height - pad * 2)
+    val tl = Offset(pad, pad)
+    drawArc(Color(0xFFEA4335), startAngle = -145f, sweepAngle = 105f, useCenter = false, topLeft = tl, size = arcSize, style = stroke)
+    drawArc(Color(0xFFFBBC05), startAngle = 140f, sweepAngle = 75f, useCenter = false, topLeft = tl, size = arcSize, style = stroke)
+    drawArc(Color(0xFF34A853), startAngle = 45f, sweepAngle = 95f, useCenter = false, topLeft = tl, size = arcSize, style = stroke)
+    drawArc(Color(0xFF4285F4), startAngle = -10f, sweepAngle = 60f, useCenter = false, topLeft = tl, size = arcSize, style = stroke)
+    drawLine(Color(0xFF4285F4), Offset(size.width * 0.52f, size.height * 0.5f), Offset(size.width - pad, size.height * 0.5f), strokeWidth = size.minDimension * 0.18f)
   }
 }
 
@@ -765,7 +1263,8 @@ private fun SurveyorQuickSurveyPage(
   vm: MainScreenViewModel,
   s: UiStrings,
   onGetLocation: () -> Unit,
-  onOpenLocDetails: () -> Unit
+  onOpenLocDetails: () -> Unit,
+  onOpenEnquiry: () -> Unit
 ) {
   val dash = vm.dashboardData
   val pendingCount = vm.offlineQueue.size
@@ -778,6 +1277,9 @@ private fun SurveyorQuickSurveyPage(
       .padding(14.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
+    if (vm.isBlockedByAdmin) {
+      BlockedAccountBanner(s = s, onOpenEnquiry = onOpenEnquiry)
+    }
     if (vm.appConfig.updateApkUrl.isNotBlank() && vm.appConfig.latestVersionCode > BuildConfig.VERSION_CODE) {
       Card(
         colors = CardDefaults.cardColors(containerColor = NelGoldBg),
@@ -1030,6 +1532,7 @@ private fun SurveyorQuickSurveyPage(
 
 /* ==================== SURVEYOR PAGE 2: DASHBOARD ==================== */
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SurveyorDashboardPage(
   vm: MainScreenViewModel,
@@ -1037,6 +1540,7 @@ private fun SurveyorDashboardPage(
   onOpenSalary: () -> Unit,
   onOpenHistory: () -> Unit,
   onOpenNotifs: () -> Unit,
+  onOpenEnquiry: () -> Unit,
   onOpenGiftReq: () -> Unit,
   onOpenMyOrders: () -> Unit,
   onOpenShoppingApp: (String) -> Unit
@@ -1052,6 +1556,9 @@ private fun SurveyorDashboardPage(
       .padding(14.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
+    if (vm.isBlockedByAdmin) {
+      BlockedAccountBanner(s = s, onOpenEnquiry = onOpenEnquiry)
+    }
     // Salary Card
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, NelLine)) {
       Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1075,22 +1582,32 @@ private fun SurveyorDashboardPage(
           StatBox(s.pendingLabel, "₹${"%.0f".format(sal?.pendingSalary ?: 0.0)}", Modifier.weight(1f), NelGoldInk)
           StatBox(s.totalTodayPolesLabel, "${d?.totalPoles ?: 0} / ${d?.todayPoles ?: 0}", Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.fillMaxWidth()
+        ) {
           OutlinedButton(
             onClick = onOpenSalary,
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 42.dp)
           ) { Text("💰 ${s.salaryBtn}", fontSize = 11.sp, textAlign = TextAlign.Center) }
           OutlinedButton(
             onClick = onOpenHistory,
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 42.dp)
           ) { Text("📜 ${s.historyBtn}", fontSize = 11.sp, textAlign = TextAlign.Center) }
           OutlinedButton(
             onClick = onOpenNotifs,
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-            modifier = Modifier.weight(0.75f).heightIn(min = 42.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 42.dp)
           ) { Text("🔔 ${d?.unreadNotifications ?: 0}", fontSize = 11.sp, textAlign = TextAlign.Center) }
+          Button(
+            onClick = onOpenEnquiry,
+            colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 42.dp)
+          ) { Text("💬 ${s.enquiryBtn} (${vm.unreadChatCount})", fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center) }
         }
       }
     }
@@ -1152,7 +1669,10 @@ private fun AdminOverviewPage(
   onOpenSalaryEdit: (AdminSurveyorSummary) -> Unit,
   onOpenNotify: () -> Unit,
   onOpenAppControl: () -> Unit,
-  onOpenNotificationAccess: () -> Unit
+  onOpenNotificationAccess: () -> Unit,
+  onOpenDevices: () -> Unit,
+  onOpenEnquiries: () -> Unit,
+  onOpenSurveyorChat: (AdminSurveyorSummary) -> Unit
 ) {
   val adm = vm.adminData
   val cfg = adm?.appConfig ?: vm.appConfig
@@ -1188,26 +1708,45 @@ private fun AdminOverviewPage(
           StatBox(s.totalTodayPolesLabel, "${adm?.totalPoles ?: 0} / ${adm?.todayPoles ?: 0}", Modifier.weight(1f))
           StatBox(s.pendingSalaryLabel, "₹${"%.0f".format(adm?.pendingSalaryTotal ?: 0.0)}", Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.fillMaxWidth()
+        ) {
           Button(
             onClick = onOpenNotify,
             colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 42.dp)
           ) {
             Text("📣 ${s.notifyBtn}", fontSize = 11.sp, textAlign = TextAlign.Center)
           }
+          Button(
+            onClick = onOpenEnquiries,
+            colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 42.dp)
+          ) {
+            Text("💬 ${s.enquiriesBtn} (${adm?.unreadChatCount ?: 0})", fontSize = 11.sp, textAlign = TextAlign.Center)
+          }
+          OutlinedButton(
+            onClick = onOpenDevices,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 42.dp)
+          ) {
+            Text("📱 ${s.devicesBtn} (${adm?.adminDevices?.size ?: 0}/${adm?.maxAdminDevices ?: 3})", fontSize = 11.sp, textAlign = TextAlign.Center)
+          }
           OutlinedButton(
             onClick = onOpenAppControl,
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 42.dp)
           ) {
             Text("⚙ ${s.publishApkBtn}", fontSize = 11.sp, textAlign = TextAlign.Center)
           }
           OutlinedButton(
             onClick = onOpenNotificationAccess,
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 42.dp)
           ) {
             Text("🔔 ${s.autoTrackBtn}", fontSize = 11.sp, textAlign = TextAlign.Center)
           }
@@ -1266,27 +1805,55 @@ private fun AdminOverviewPage(
         Text(s.surveyorsAndSalaryTitle, fontWeight = FontWeight.Bold)
         (adm?.surveyors ?: emptyList()).forEach { srv ->
           Surface(color = NelBg, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, NelLine)) {
-            Row(
+            Column(
               modifier = Modifier.fillMaxWidth().padding(12.dp),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
+              verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-              Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                Text("${srv.name} (${srv.poleCount} ${s.polesWord})", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                val deviceLine = listOfNotNull(
-                  srv.email.takeIf { it.isNotBlank() },
-                  srv.deviceModel.takeIf { it.isNotBlank() },
-                  srv.appVersion.takeIf { it.isNotBlank() }
-                ).joinToString(" · ")
-                if (deviceLine.isNotBlank()) {
-                  Text("📱 $deviceLine", fontSize = 11.sp, color = NelGreen)
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Text("${srv.name} (${srv.poleCount} ${s.polesWord})", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                if (!srv.active) {
+                  StatusPill(s.blockedTag, Color(0xFFFFE4E4), NelRed)
                 }
-                Text("${s.paidLabel}: ₹${"%.0f".format(srv.paidSalary)} | ${s.pendingLabel}: ₹${"%.0f".format(srv.pendingSalary)}", fontSize = 12.sp, color = NelMuted)
               }
-              OutlinedButton(
-                onClick = { onOpenSalaryEdit(srv) },
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-              ) { Text(s.editSalaryBtn, fontSize = 11.sp, textAlign = TextAlign.Center) }
+              val deviceLine = listOfNotNull(
+                srv.email.takeIf { it.isNotBlank() },
+                srv.deviceModel.takeIf { it.isNotBlank() },
+                srv.appVersion.takeIf { it.isNotBlank() }
+              ).joinToString(" · ")
+              if (deviceLine.isNotBlank()) {
+                Text("📱 $deviceLine", fontSize = 11.sp, color = NelGreen)
+              }
+              Text("${s.paidLabel}: ₹${"%.0f".format(srv.paidSalary)} | ${s.pendingLabel}: ₹${"%.0f".format(srv.pendingSalary)}", fontSize = 12.sp, color = NelMuted)
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                OutlinedButton(
+                  onClick = { onOpenSalaryEdit(srv) },
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) { Text("💰 ${s.editSalaryBtn}", fontSize = 11.sp, textAlign = TextAlign.Center) }
+                Button(
+                  onClick = { onOpenSurveyorChat(srv) },
+                  colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) { Text("💬 ${s.enquiryBtn}", fontSize = 11.sp, textAlign = TextAlign.Center) }
+                OutlinedButton(
+                  onClick = { vm.adminToggleSurveyor(srv.surveyorId, srv.name, !srv.active) },
+                  border = BorderStroke(1.dp, if (srv.active) NelRed else NelGreen),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                  Text(
+                    text = if (srv.active) "🚫 ${s.blockBtn}" else "✓ ${s.unblockBtn}",
+                    color = if (srv.active) NelRed else NelGreen,
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.Center
+                  )
+                }
+              }
             }
           }
         }
@@ -1792,6 +2359,232 @@ private fun OsmPoleMapView(
       map.invalidate()
     }
   )
+}
+
+@Composable
+private fun BlockedAccountBanner(s: UiStrings, onOpenEnquiry: () -> Unit) {
+  Card(
+    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEFEF)),
+    shape = RoundedCornerShape(18.dp),
+    border = BorderStroke(1.dp, Color(0xFFF2BFBA))
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(12.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Text(
+        text = "🚫 ${s.blockedAccountMsg}",
+        color = NelRed,
+        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
+        modifier = Modifier.weight(1f).padding(end = 8.dp)
+      )
+      Button(
+        onClick = onOpenEnquiry,
+        colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+      ) {
+        Text("💬 ${s.enquiryBtn}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdminDevicesSheet(
+  s: UiStrings,
+  devices: List<AdminDeviceInfo>,
+  maxDevices: Int,
+  currentDeviceId: String,
+  onRemoveDevice: (String) -> Unit,
+  onDismiss: () -> Unit
+) {
+  ModalBottomSheet(onDismissRequest = onDismiss) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      Text("📱 ${s.adminDevicesTitle} (${devices.size}/$maxDevices)", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+      devices.forEach { d ->
+        Surface(color = NelBg, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, NelLine)) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+              Text(
+                text = d.deviceModel.ifBlank { "Device" } + if (d.deviceId == currentDeviceId) " (This)" else "",
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp
+              )
+              val sub = listOfNotNull(d.identifier.takeIf { it.isNotBlank() }, d.deviceOs.takeIf { it.isNotBlank() }).joinToString(" · ")
+              if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, color = NelMuted)
+            }
+            OutlinedButton(
+              onClick = { onRemoveDevice(d.deviceId) },
+              border = BorderStroke(1.dp, NelRed),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+              Text(s.removeDeviceBtn, color = NelRed, fontSize = 11.sp)
+            }
+          }
+        }
+      }
+      Spacer(Modifier.height(16.dp))
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdminEnquiryInboxSheet(
+  s: UiStrings,
+  threads: List<ChatThreadSummary>,
+  onRefresh: () -> Unit,
+  onSelectThread: (ChatThreadSummary) -> Unit,
+  onDismiss: () -> Unit
+) {
+  LaunchedEffect(Unit) { onRefresh() }
+  ModalBottomSheet(onDismissRequest = onDismiss) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text("💬 ${s.enquiriesBtn}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        OutlinedButton(onClick = onRefresh, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+          Text("↻ ${s.refreshBtn}", fontSize = 12.sp)
+        }
+      }
+      if (threads.isEmpty()) {
+        Text(s.noThreadsYet, color = NelMuted, modifier = Modifier.padding(vertical = 12.dp))
+      } else {
+        threads.forEach { t ->
+          Surface(
+            onClick = { onSelectThread(t) },
+            color = NelBg,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, NelLine)
+          ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(t.surveyorName, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                if (t.unreadCount > 0) StatusPill("${t.unreadCount}", Color(0xFFFFE4E4), NelRed)
+              }
+              Text(t.lastMessage, fontSize = 12.sp, color = NelMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+          }
+        }
+      }
+      Spacer(Modifier.height(16.dp))
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EnquiryChatSheet(
+  s: UiStrings,
+  vm: MainScreenViewModel,
+  targetSurveyorId: String,
+  targetSurveyorName: String,
+  onDismiss: () -> Unit
+) {
+  val isAdmin = vm.session?.role == "ADMIN"
+  var draft by remember { mutableStateOf("") }
+
+  LaunchedEffect(targetSurveyorId, targetSurveyorName) {
+    while (true) {
+      vm.loadChatMessages(targetSurveyorId, targetSurveyorName)
+      delay(6000)
+    }
+  }
+
+  ModalBottomSheet(onDismissRequest = onDismiss) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          text = if (isAdmin) "💬 $targetSurveyorName" else "💬 ${s.enquiryBtn}",
+          fontWeight = FontWeight.Bold,
+          fontSize = 17.sp
+        )
+        OutlinedButton(
+          onClick = { vm.loadChatMessages(targetSurveyorId, targetSurveyorName) },
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+        ) { Text("↻ ${s.refreshBtn}", fontSize = 12.sp) }
+      }
+
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(min = 180.dp, max = 320.dp)
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        if (vm.chatMessages.isEmpty()) {
+          Text(s.noMessagesYet, color = NelMuted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 18.dp))
+        } else {
+          vm.chatMessages.forEach { m ->
+            val mine = (isAdmin && m.senderRole == "ADMIN") || (!isAdmin && m.senderRole == "SURVEYOR")
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
+            ) {
+              Surface(
+                color = if (mine) NelGreen else NelMint,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(0.84f)
+              ) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(m.message, color = if (mine) Color.White else NelInk, fontSize = 14.sp)
+                  Text(
+                    text = m.senderName.ifBlank { m.senderRole },
+                    color = if (mine) Color.White.copy(alpha = 0.78f) else NelMuted,
+                    fontSize = 10.sp
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        OutlinedTextField(
+          value = draft,
+          onValueChange = { draft = it },
+          placeholder = { Text(if (isAdmin) s.chatAdminPlaceholder else s.chatPlaceholder, fontSize = 13.sp) },
+          singleLine = false,
+          maxLines = 3,
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.weight(1f)
+        )
+        Button(
+          onClick = {
+            vm.sendChatMessage(draft, targetSurveyorId, targetSurveyorName) { draft = "" }
+          },
+          enabled = !vm.isSendingChat && draft.isNotBlank(),
+          colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+          shape = RoundedCornerShape(14.dp),
+          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+          modifier = Modifier.heightIn(min = 52.dp)
+        ) {
+          Text(s.sendBtn, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+      }
+      Spacer(Modifier.height(14.dp))
+    }
+  }
 }
 
 private fun rememberPinDrawable(context: Context, colorInt: Int): BitmapDrawable {

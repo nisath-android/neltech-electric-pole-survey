@@ -13,9 +13,12 @@ import androidx.core.app.NotificationCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.neltechpolesurvey.MainActivity
+import com.example.neltechpolesurvey.data.AdminDeviceInfo
 import com.example.neltechpolesurvey.data.AdminOverviewData
 import com.example.neltechpolesurvey.data.ApkUpdater
 import com.example.neltechpolesurvey.data.AppConfigInfo
+import com.example.neltechpolesurvey.data.ChatMessageItem
+import com.example.neltechpolesurvey.data.ChatThreadSummary
 import com.example.neltechpolesurvey.data.DeliveryAddressBook
 import com.neltech.polesurvey.BuildConfig
 import com.example.neltechpolesurvey.data.FastLocationFix
@@ -53,6 +56,22 @@ class MainScreenViewModel(
     private set
 
   var isLoggingIn by mutableStateOf(false)
+    private set
+
+  // 0 = Mobile/Role Input, 1 = PIN Verification (Existing), 2 = New Registration (Name + PIN)
+  var loginFlowStep by mutableStateOf(0)
+    private set
+
+  var loginPhoneDraft by mutableStateOf("")
+    private set
+
+  var loginExistingNameHint by mutableStateOf("")
+    private set
+
+  var voiceGuidanceEnabled by mutableStateOf(true)
+    private set
+
+  var voicePromptTick by mutableStateOf(0)
     private set
 
   var nextPoleSerial by mutableStateOf("ecpo-1")
@@ -108,6 +127,24 @@ class MainScreenViewModel(
   var isUnpublishedPaused by mutableStateOf(false)
     private set
 
+  var isBlockedByAdmin by mutableStateOf(false)
+    private set
+
+  var unreadChatCount by mutableStateOf(0)
+    private set
+
+  var chatMessages by mutableStateOf<List<ChatMessageItem>>(emptyList())
+    private set
+
+  var chatThreads by mutableStateOf<List<ChatThreadSummary>>(emptyList())
+    private set
+
+  var isLoadingChat by mutableStateOf(false)
+    private set
+
+  var isSendingChat by mutableStateOf(false)
+    private set
+
   var unpublishReason by mutableStateOf("")
     private set
 
@@ -152,27 +189,91 @@ class MainScreenViewModel(
   fun dismissToast() { toastMessage = null }
   fun showToast(msg: String) { toastMessage = msg }
 
+  fun resetLoginStep() {
+    loginFlowStep = 0
+    loginExistingNameHint = ""
+  }
+
+  fun toggleVoiceGuidance() {
+    voiceGuidanceEnabled = !voiceGuidanceEnabled
+    if (voiceGuidanceEnabled) voicePromptTick++
+  }
+
+  fun triggerVoicePrompt() {
+    if (voiceGuidanceEnabled) voicePromptTick++
+  }
+
+  fun beginSurveyorPhoneStep(phone: String) {
+    val cleanPhone = phone.filter { it.isDigit() }.takeLast(10)
+    if (cleanPhone.length < 10) {
+      toastMessage = t("Enter valid 10-digit mobile number", "சரியான 10 இலக்க கைபேசி எண்ணை உள்ளிடவும்")
+      return
+    }
+    loginPhoneDraft = cleanPhone
+    viewModelScope.launch {
+      isLoggingIn = true
+      try {
+        val lookup = runCatching { repo.checkSurveyorAccount(cleanPhone) }.getOrElse { err ->
+          if (err is SurveyRepository.AppUnpublishedException) throw err
+          // Offline fallback: let user enter PIN cleanly
+          SurveyRepository.AccountLookupResult(exists = true, name = "", active = true)
+        }
+        if (!lookup.active) {
+          toastMessage = t("Account deactivated by Admin.", "நிர்வாகியால் கணக்கு முடக்கப்பட்டுள்ளது.")
+          return@launch
+        }
+        if (lookup.exists) {
+          loginExistingNameHint = lookup.name
+          loginFlowStep = 1
+        } else {
+          loginExistingNameHint = ""
+          loginFlowStep = 2
+        }
+        triggerVoicePrompt()
+      } catch (u: SurveyRepository.AppUnpublishedException) {
+        appConfig = u.config
+        isUnpublishedPaused = true
+        unpublishReason = u.message ?: t("App paused by Admin", "நிர்வாகியால் செயலி நிறுத்தப்பட்டுள்ளது")
+      } catch (tErr: Throwable) {
+        toastMessage = tErr.message ?: t("Unable to verify mobile number", "கைபேசி எண்ணைச் சரிபார்க்க முடியவில்லை")
+      } finally {
+        isLoggingIn = false
+      }
+    }
+  }
+
   fun loginSurveyor(name: String, phone: String, pin: String, email: String = "") {
     val cleanEmail = email.trim().lowercase()
-    val cleanName = name.trim().ifBlank { cleanEmail.substringBefore("@").ifBlank { "" } }
-    if (cleanName.isBlank() && cleanEmail.isBlank()) {
-      toastMessage = t("Pick your phone email or enter your name", "மின்னஞ்சல் அல்லது பெயரை உள்ளிடவும்")
+    val cleanPhone = phone.filter { it.isDigit() }.takeLast(10)
+    val cleanPin = pin.trim()
+    val cleanName = name.trim().ifBlank { cleanEmail.substringBefore("@").ifBlank { loginExistingNameHint } }
+    if (cleanEmail.isBlank() && cleanPhone.length < 10 && cleanName.isBlank()) {
+      toastMessage = t("Enter your mobile number or sign in with Google", "கைபேசி எண் அல்லது Google மூலம் நுழையவும்")
+      return
+    }
+    if (cleanEmail.isBlank() && cleanPin.length < 4) {
+      toastMessage = t("Enter 4-digit PIN", "4 இலக்க PIN எண்ணை உள்ளிடவும்")
       return
     }
     viewModelScope.launch {
       isLoggingIn = true
       try {
         val dev = repo.deviceTelemetry()
-        val s = runCatching { repo.loginSurveyor(cleanName, phone.trim(), pin.trim(), cleanEmail) }
+        val s = runCatching { repo.loginSurveyor(cleanName, cleanPhone, cleanPin, cleanEmail) }
           .getOrElse { err ->
             if (err is SurveyRepository.AppUnpublishedException) throw err
-            if (err.message?.contains("PIN", ignoreCase = true) == true || err.message?.contains("deactivated", ignoreCase = true) == true) {
+            if (err is SurveyRepository.SurveyorBlockedException) throw err
+            if (err.message?.contains("PIN", ignoreCase = true) == true ||
+              err.message?.contains("deactivated", ignoreCase = true) == true ||
+              err.message?.contains("blocked", ignoreCase = true) == true ||
+              err.message?.contains("register", ignoreCase = true) == true
+            ) {
               throw err
             }
             UserSession(
               role = "SURVEYOR",
-              name = cleanName,
-              phone = phone.trim(),
+              name = cleanName.ifBlank { t("Surveyor", "கணக்கெடுப்பாளர்") },
+              phone = cleanPhone,
               email = cleanEmail,
               deviceModel = dev["deviceModel"].orEmpty(),
               deviceOs = dev["deviceOs"].orEmpty(),
@@ -180,36 +281,45 @@ class MainScreenViewModel(
             )
           }
         isUnpublishedPaused = false
+        isBlockedByAdmin = false
+        loginFlowStep = 0
         repo.saveSession(s)
         session = s
         refreshAfterSession()
+      } catch (b: SurveyRepository.SurveyorBlockedException) {
+        toastMessage = t("Your account is blocked by Admin.", "உங்கள் கணக்கு நிர்வாகியால் முடக்கப்பட்டுள்ளது.")
       } catch (u: SurveyRepository.AppUnpublishedException) {
         appConfig = u.config
         isUnpublishedPaused = true
         unpublishReason = u.message ?: t("App paused by Admin", "நிர்வாகியால் செயலி நிறுத்தப்பட்டுள்ளது")
       } catch (tErr: Throwable) {
-        toastMessage = tErr.message ?: t("Login failed", "உள்நுழைவு தோல்வியடைந்தது")
+        toastMessage = if (tErr.message?.contains("Incorrect PIN", ignoreCase = true) == true) {
+          t("Incorrect PIN. Please try again.", "தவறான PIN எண். மீண்டும் முயற்சிக்கவும்.")
+        } else {
+          tErr.message ?: t("Login failed", "உள்நுழைவு தோல்வியடைந்தது")
+        }
       } finally {
         isLoggingIn = false
       }
     }
   }
 
-  fun loginAdmin(adminPin: String) {
+  fun loginAdmin(adminPin: String, identifier: String = "", email: String = "") {
     if (adminPin.isBlank()) {
-      toastMessage = t("Enter Admin PIN", "நிர்வாகி பின் எண்ணை உள்ளிடவும்")
+      toastMessage = t("Enter Admin Password", "நிர்வாகி கடவுச்சொல்லை உள்ளிடவும்")
       return
     }
     viewModelScope.launch {
       isLoggingIn = true
       try {
-        val s = repo.loginAdmin(adminPin.trim())
+        val s = repo.loginAdmin(adminPin.trim(), identifier.trim(), email.trim().lowercase())
         isUnpublishedPaused = false
+        isBlockedByAdmin = false
         repo.saveSession(s)
         session = s
         refreshAfterSession()
       } catch (tErr: Throwable) {
-        toastMessage = tErr.message ?: t("Invalid Admin PIN", "தவறான நிர்வாகி பின்")
+        toastMessage = tErr.message ?: t("Invalid Admin credentials", "தவறான நிர்வாகி விவரங்கள்")
       } finally {
         isLoggingIn = false
       }
@@ -280,14 +390,22 @@ class MainScreenViewModel(
   }
 
   fun logout() {
+    val prev = session
     repo.saveSession(null)
     session = null
     dashboardData = null
     adminData = null
+    isBlockedByAdmin = false
+    unreadChatCount = 0
+    chatMessages = emptyList()
+    chatThreads = emptyList()
     currentFix = null
     detectedAddress = ""
     duplicateMatch = null
     selectedPoleType = null
+    if (prev?.role == "ADMIN" && prev.deviceId.isNotBlank()) {
+      viewModelScope.launch { repo.logoutAdmin(prev.deviceId) }
+    }
   }
 
   private fun refreshAfterSession() {
@@ -484,6 +602,8 @@ class MainScreenViewModel(
       try {
         val data = repo.fetchSurveyorDashboard(s)
         dashboardData = data
+        isBlockedByAdmin = !data.active
+        unreadChatCount = data.unreadChatCount
         applyAppConfig(data.appConfig)
         val seen = repo.getSeenNotifIds()
         val unseen = data.notifications.filter { !it.isRead && !seen.contains(it.id) }
@@ -493,6 +613,9 @@ class MainScreenViewModel(
           }
           repo.markNotifIdsSeen(unseen.map { it.id })
         }
+      } catch (b: SurveyRepository.SurveyorBlockedException) {
+        isBlockedByAdmin = true
+        unreadChatCount = b.unreadChatCount
       } catch (u: SurveyRepository.AppUnpublishedException) {
         appConfig = u.config
         isUnpublishedPaused = true
@@ -567,8 +690,95 @@ class MainScreenViewModel(
         val data = repo.fetchAdminOverview(s.adminPin)
         adminData = data
         appConfig = data.appConfig
+        unreadChatCount = data.unreadChatCount
+        chatThreads = data.chatThreads
       } catch (t: Throwable) {
         toastMessage = t.message ?: "Admin refresh failed"
+      }
+    }
+  }
+
+  fun adminToggleSurveyor(surveyorId: String, surveyorName: String, active: Boolean) {
+    val pin = session?.adminPin ?: return
+    viewModelScope.launch {
+      try {
+        repo.adminToggleSurveyor(pin, surveyorId, surveyorName, active)
+        toastMessage = if (active) {
+          t("Surveyor unblocked", "கணக்கெடுப்பாளர் இயக்கப்பட்டார்")
+        } else {
+          t("Surveyor blocked", "கணக்கெடுப்பாளர் முடக்கப்பட்டார்")
+        }
+        refreshAdminOverview()
+      } catch (tErr: Throwable) {
+        toastMessage = tErr.message ?: "Action failed"
+      }
+    }
+  }
+
+  fun adminRemoveDevice(targetDeviceId: String) {
+    val pin = session?.adminPin ?: return
+    viewModelScope.launch {
+      try {
+        val nextDevices = repo.adminRemoveDevice(pin, targetDeviceId)
+        adminData = adminData?.copy(adminDevices = nextDevices)
+        toastMessage = t("Device slot cleared", "சாதனம் நீக்கப்பட்டது")
+      } catch (tErr: Throwable) {
+        toastMessage = tErr.message ?: "Remove device failed"
+      }
+    }
+  }
+
+  fun loadChatMessages(targetSurveyorId: String = "", targetSurveyorName: String = "") {
+    val s = session ?: return
+    viewModelScope.launch {
+      isLoadingChat = true
+      try {
+        val isAdm = s.role == "ADMIN"
+        val sId = if (isAdm) targetSurveyorId else s.surveyorId
+        val sName = if (isAdm) targetSurveyorName else s.name
+        val res = repo.fetchChatMessages(s.role, if (isAdm) s.adminPin else "", sId, sName)
+        chatMessages = res.messages
+        if (isAdm) chatThreads = res.threads
+        if (!isAdm || sName.isNotBlank()) {
+          repo.markChatRead(s.role, if (isAdm) s.adminPin else "", sId, sName)
+          if (!isAdm) unreadChatCount = 0
+        }
+      } catch (_: Throwable) {
+      } finally {
+        isLoadingChat = false
+      }
+    }
+  }
+
+  fun sendChatMessage(
+    message: String,
+    targetSurveyorId: String = "",
+    targetSurveyorName: String = "",
+    onSent: () -> Unit = {}
+  ) {
+    val s = session ?: return
+    val clean = message.trim()
+    if (clean.isBlank()) return
+    viewModelScope.launch {
+      isSendingChat = true
+      try {
+        val isAdm = s.role == "ADMIN"
+        val sId = if (isAdm) targetSurveyorId else s.surveyorId
+        val sName = if (isAdm) targetSurveyorName else s.name
+        val updated = repo.sendChatMessage(
+          senderRole = s.role,
+          adminPin = if (isAdm) s.adminPin else "",
+          surveyorId = sId,
+          surveyorName = sName,
+          senderName = if (isAdm) s.name.ifBlank { "NelTech Admin" } else s.name,
+          message = clean
+        )
+        chatMessages = updated
+        onSent()
+      } catch (tErr: Throwable) {
+        toastMessage = tErr.message ?: t("Message failed", "செய்தி அனுப்ப முடியவில்லை")
+      } finally {
+        isSendingChat = false
       }
     }
   }

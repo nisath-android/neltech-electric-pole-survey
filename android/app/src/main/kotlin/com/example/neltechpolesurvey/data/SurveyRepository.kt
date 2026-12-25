@@ -37,7 +37,8 @@ class SurveyRepository(private val context: Context) {
         deviceModel = j.optString("deviceModel"),
         deviceOs = j.optString("deviceOs"),
         appVersion = j.optString("appVersion"),
-        adminPin = j.optString("adminPin")
+        adminPin = j.optString("adminPin"),
+        deviceId = j.optString("deviceId")
       )
     }.getOrNull()
   }
@@ -56,6 +57,7 @@ class SurveyRepository(private val context: Context) {
         put("deviceOs", s.deviceOs)
         put("appVersion", s.appVersion)
         put("adminPin", s.adminPin)
+        put("deviceId", s.deviceId)
       }
       prefs.edit().putString("session", j.toString()).apply()
     }
@@ -206,6 +208,7 @@ class SurveyRepository(private val context: Context) {
   }
 
   class AppUnpublishedException(val config: AppConfigInfo, message: String) : IllegalStateException(message)
+  class SurveyorBlockedException(val unreadChatCount: Int = 0, message: String) : IllegalStateException(message)
 
   private fun parseAppConfig(obj: JSONObject?): AppConfigInfo {
     if (obj == null) return AppConfigInfo()
@@ -224,6 +227,28 @@ class SurveyRepository(private val context: Context) {
     parseAppConfig(json)
   }
 
+  data class AccountLookupResult(
+    val exists: Boolean = false,
+    val name: String = "",
+    val active: Boolean = true
+  )
+
+  suspend fun checkSurveyorAccount(phone: String): AccountLookupResult = withContext(Dispatchers.IO) {
+    val clean = phone.filter { it.isDigit() }.takeLast(10)
+    val text = httpGet("$apiBase/check-account?phone=${enc(clean)}")
+    val json = JSONObject(text)
+    if (json.optBoolean("unpublished", false)) {
+      val cfg = parseAppConfig(json.optJSONObject("appConfig"))
+      throw AppUnpublishedException(cfg, json.optString("error", cfg.unpublishMsg.ifBlank { "App paused by Admin" }))
+    }
+    if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Account lookup failed"))
+    AccountLookupResult(
+      exists = json.optBoolean("exists", false),
+      name = json.optString("name"),
+      active = json.optBoolean("active", true)
+    )
+  }
+
   suspend fun loginSurveyor(name: String, phone: String, pin: String, email: String = ""): UserSession = withContext(Dispatchers.IO) {
     val dev = deviceTelemetry()
     val body = JSONObject().apply {
@@ -238,6 +263,9 @@ class SurveyRepository(private val context: Context) {
       val cfg = parseAppConfig(json.optJSONObject("appConfig"))
       throw AppUnpublishedException(cfg, json.optString("error", cfg.unpublishMsg.ifBlank { "App paused by Admin" }))
     }
+    if (json.optBoolean("blocked", false)) {
+      throw SurveyorBlockedException(0, json.optString("error", "Your account has been blocked by Admin."))
+    }
     if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Login failed"))
     UserSession(
       role = "SURVEYOR",
@@ -251,11 +279,37 @@ class SurveyRepository(private val context: Context) {
     )
   }
 
-  suspend fun loginAdmin(adminPin: String): UserSession = withContext(Dispatchers.IO) {
-    val body = JSONObject().apply { put("adminPin", adminPin) }
+  suspend fun loginAdmin(adminPin: String, identifier: String = "", email: String = ""): UserSession = withContext(Dispatchers.IO) {
+    val dev = deviceTelemetry()
+    val body = JSONObject().apply {
+      put("adminPin", adminPin)
+      put("adminPassword", adminPin)
+      put("identifier", identifier)
+      put("email", email)
+      dev.forEach { (k, v) -> put(k, v) }
+    }
     val json = JSONObject(httpPost("$apiBase/admin/login", body.toString()))
-    if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Invalid Admin PIN"))
-    UserSession(role = "ADMIN", name = "Admin", adminPin = adminPin)
+    if (!json.optBoolean("ok", false)) {
+      throw IllegalStateException(json.optString("error", "Invalid Admin credentials"))
+    }
+    UserSession(
+      role = "ADMIN",
+      name = json.optString("name", "Admin"),
+      email = email,
+      deviceModel = dev["deviceModel"].orEmpty(),
+      deviceOs = dev["deviceOs"].orEmpty(),
+      appVersion = dev["appVersion"].orEmpty(),
+      adminPin = adminPin,
+      deviceId = json.optString("deviceId", dev["deviceId"].orEmpty())
+    )
+  }
+
+  suspend fun logoutAdmin(deviceId: String) = withContext(Dispatchers.IO) {
+    if (deviceId.isBlank()) return@withContext
+    runCatching {
+      val body = JSONObject().apply { put("deviceId", deviceId) }
+      httpPost("$apiBase/admin/logout", body.toString())
+    }
   }
 
   suspend fun fetchNextPoleCode(): String = withContext(Dispatchers.IO) {
@@ -444,6 +498,9 @@ class SurveyRepository(private val context: Context) {
       val cfg = parseAppConfig(json.optJSONObject("appConfig"))
       throw AppUnpublishedException(cfg, json.optString("error", cfg.unpublishMsg.ifBlank { "App paused by Admin" }))
     }
+    if (json.optBoolean("blocked", false)) {
+      throw SurveyorBlockedException(json.optInt("unreadChatCount", 0), json.optString("error", "Account blocked by Admin"))
+    }
     if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Dashboard error"))
     prefs.edit().putString("dash_cache_${session.name}", text).apply()
     parseDashboard(json)
@@ -519,6 +576,8 @@ class SurveyRepository(private val context: Context) {
       orders = orders,
       notifications = notifs,
       unreadNotifications = json.optInt("unreadNotifications", 0),
+      unreadChatCount = json.optInt("unreadChatCount", 0),
+      active = json.optJSONObject("surveyor")?.optBoolean("active", true) ?: true,
       history = history,
       appConfig = parseAppConfig(json.optJSONObject("appConfig"))
     )
@@ -752,12 +811,46 @@ class SurveyRepository(private val context: Context) {
             deviceModel = s.optString("deviceModel"),
             deviceOs = s.optString("deviceOs"),
             appVersion = s.optString("appVersion"),
+            active = s.optBoolean("active", true),
             poleCount = s.optInt("poleCount", 0),
             monthlySalary = s.optDouble("monthlySalary", 0.0),
             paidSalary = s.optDouble("paidSalary", 0.0),
             pendingSalary = s.optDouble("pendingSalary", 0.0),
             salaryNote = s.optString("salaryNote"),
             giftBalance = s.optDouble("giftBalance", 0.0)
+          )
+        )
+      }
+    }
+    val devArr = json.optJSONArray("adminDevices") ?: JSONArray()
+    val devices = buildList {
+      for (i in 0 until devArr.length()) {
+        val d = devArr.getJSONObject(i)
+        add(
+          AdminDeviceInfo(
+            deviceId = d.optString("deviceId"),
+            deviceModel = d.optString("deviceModel"),
+            deviceOs = d.optString("deviceOs"),
+            identifier = d.optString("identifier"),
+            loginAt = d.optString("loginAt"),
+            lastSeenAt = d.optString("lastSeenAt")
+          )
+        )
+      }
+    }
+    val thArr = json.optJSONArray("chatThreads") ?: JSONArray()
+    val threads = buildList {
+      for (i in 0 until thArr.length()) {
+        val t = thArr.getJSONObject(i)
+        add(
+          ChatThreadSummary(
+            threadId = t.optString("threadId"),
+            surveyorId = t.optString("surveyorId"),
+            surveyorName = t.optString("surveyorName"),
+            lastMessage = t.optString("lastMessage"),
+            lastSenderRole = t.optString("lastSenderRole"),
+            lastAt = t.optString("lastAt"),
+            unreadCount = t.optInt("unreadCount", 0)
           )
         )
       }
@@ -777,6 +870,10 @@ class SurveyRepository(private val context: Context) {
       totalSurveyors = totals.optInt("totalSurveyors", 0),
       pendingSalaryTotal = totals.optDouble("pendingSalaryTotal", 0.0),
       pendingGiftOrders = totals.optInt("pendingGiftOrders", 0),
+      maxAdminDevices = json.optInt("maxAdminDevices", 3),
+      adminDevices = devices,
+      unreadChatCount = json.optInt("unreadChatCount", 0),
+      chatThreads = threads,
       surveyors = surveyors,
       markers = markers,
       orders = parseOrders(json.optJSONArray("orders") ?: JSONArray()),
@@ -881,6 +978,134 @@ class SurveyRepository(private val context: Context) {
     val json = JSONObject(httpPost("$apiBase/admin/poll-emails", body.toString()))
     if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Gmail scan failed"))
     json.optInt("ordersUpdated", 0)
+  }
+
+  suspend fun adminRemoveDevice(adminPin: String, targetDeviceId: String): List<AdminDeviceInfo> = withContext(Dispatchers.IO) {
+    val body = JSONObject().apply {
+      put("adminPin", adminPin)
+      put("targetDeviceId", targetDeviceId)
+    }
+    val json = JSONObject(httpPost("$apiBase/admin/remove-device", body.toString()))
+    if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Remove device failed"))
+    val arr = json.optJSONArray("adminDevices") ?: JSONArray()
+    buildList {
+      for (i in 0 until arr.length()) {
+        val d = arr.getJSONObject(i)
+        add(AdminDeviceInfo(d.optString("deviceId"), d.optString("deviceModel"), d.optString("deviceOs"), d.optString("identifier"), d.optString("loginAt"), d.optString("lastSeenAt")))
+      }
+    }
+  }
+
+  suspend fun adminToggleSurveyor(adminPin: String, surveyorId: String, surveyorName: String, active: Boolean) = withContext(Dispatchers.IO) {
+    val body = JSONObject().apply {
+      put("adminPin", adminPin)
+      put("surveyorId", surveyorId)
+      put("surveyorName", surveyorName)
+      put("active", active)
+    }
+    val json = JSONObject(httpPost("$apiBase/admin/toggle-surveyor", body.toString()))
+    if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Update surveyor status failed"))
+  }
+
+  data class ChatFetchResult(
+    val messages: List<ChatMessageItem>,
+    val threads: List<ChatThreadSummary>,
+    val unreadCount: Int
+  )
+
+  private fun parseChatMessages(arr: JSONArray): List<ChatMessageItem> = buildList {
+    for (i in 0 until arr.length()) {
+      val m = arr.getJSONObject(i)
+      add(
+        ChatMessageItem(
+          id = m.optString("id"),
+          threadId = m.optString("threadId"),
+          surveyorId = m.optString("surveyorId"),
+          surveyorName = m.optString("surveyorName"),
+          senderRole = m.optString("senderRole"),
+          senderName = m.optString("senderName"),
+          message = m.optString("message"),
+          isRead = m.optBoolean("isRead", false),
+          createdAt = m.optString("createdAt")
+        )
+      )
+    }
+  }
+
+  suspend fun fetchChatMessages(
+    role: String,
+    adminPin: String = "",
+    surveyorId: String = "",
+    surveyorName: String = ""
+  ): ChatFetchResult = withContext(Dispatchers.IO) {
+    val params = buildString {
+      append("role=").append(enc(role))
+      if (adminPin.isNotBlank()) append("&adminPin=").append(enc(adminPin))
+      if (surveyorId.isNotBlank()) append("&surveyorId=").append(enc(surveyorId))
+      if (surveyorName.isNotBlank()) append("&surveyor=").append(enc(surveyorName))
+    }
+    val json = JSONObject(httpGet("$apiBase/chat?$params"))
+    if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Chat load failed"))
+    val thArr = json.optJSONArray("threads") ?: JSONArray()
+    val threads = buildList {
+      for (i in 0 until thArr.length()) {
+        val t = thArr.getJSONObject(i)
+        add(
+          ChatThreadSummary(
+            threadId = t.optString("threadId"),
+            surveyorId = t.optString("surveyorId"),
+            surveyorName = t.optString("surveyorName"),
+            lastMessage = t.optString("lastMessage"),
+            lastSenderRole = t.optString("lastSenderRole"),
+            lastAt = t.optString("lastAt"),
+            unreadCount = t.optInt("unreadCount", 0)
+          )
+        )
+      }
+    }
+    ChatFetchResult(
+      messages = parseChatMessages(json.optJSONArray("messages") ?: JSONArray()),
+      threads = threads,
+      unreadCount = json.optInt("unreadCount", 0)
+    )
+  }
+
+  suspend fun sendChatMessage(
+    senderRole: String,
+    adminPin: String = "",
+    surveyorId: String,
+    surveyorName: String,
+    senderName: String,
+    message: String
+  ): List<ChatMessageItem> = withContext(Dispatchers.IO) {
+    val body = JSONObject().apply {
+      put("senderRole", senderRole)
+      if (adminPin.isNotBlank()) put("adminPin", adminPin)
+      put("surveyorId", surveyorId)
+      put("surveyorName", surveyorName)
+      put("senderName", senderName)
+      put("message", message)
+    }
+    val json = JSONObject(httpPost("$apiBase/chat/send", body.toString()))
+    if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Send failed"))
+    parseChatMessages(json.optJSONArray("messages") ?: JSONArray())
+  }
+
+  suspend fun markChatRead(
+    role: String,
+    adminPin: String = "",
+    surveyorId: String = "",
+    surveyorName: String = ""
+  ) = withContext(Dispatchers.IO) {
+    runCatching {
+      val body = JSONObject().apply {
+        put("role", role)
+        if (adminPin.isNotBlank()) put("adminPin", adminPin)
+        put("surveyorId", surveyorId)
+        put("surveyorName", surveyorName)
+      }
+      httpPost("$apiBase/chat/read", body.toString())
+    }
   }
 
   private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")

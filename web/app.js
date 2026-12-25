@@ -101,12 +101,14 @@ async function apiGet(path, params = {}) {
     // Fallback direct call in standalone Apps Script
     const actionMap = {
       '/app-status': 'appStatus',
+      '/check-account': 'checkAccount',
       '/extract-product': 'extractProduct',
       '/next-pole': 'nextPoleNumber',
       '/nearby-poles': 'nearbyPoles',
       '/map-poles': 'mapPoles',
       '/dashboard': 'surveyorDashboard',
       '/notifications': 'notifications',
+      '/chat': 'chatMessages',
       '/admin/overview': 'adminOverview',
       '/admin/orders': 'adminGiftOrders'
     };
@@ -117,9 +119,15 @@ async function apiGet(path, params = {}) {
   const j = await r.json();
   if (j && j.unpublished) {
     handleUnpublishedState(j);
-    throw new Error(j.error || 'App paused by Admin');
+    const err = new Error(j.error || 'App paused by Admin');
+    err.payload = j;
+    throw err;
   }
-  if (!r.ok || !j.ok) throw new Error(j.error || 'Request failed');
+  if (!r.ok || !j.ok) {
+    const err = new Error(j.error || 'Request failed');
+    err.payload = j;
+    throw err;
+  }
   return j;
 }
 
@@ -128,6 +136,11 @@ async function apiPost(path, body = {}) {
     const actionMap = {
       '/login': 'loginSurveyor',
       '/admin/login': 'loginAdmin',
+      '/admin/logout': 'logoutAdmin',
+      '/admin/remove-device': 'adminRemoveDevice',
+      '/admin/toggle-surveyor': 'adminToggleSurveyor',
+      '/chat/send': 'sendChatMessage',
+      '/chat/read': 'markChatRead',
       '/gift/order': 'placeGiftOrder',
       '/gift/cancel': 'cancelGiftOrder',
       '/notifications/read': 'markNotificationsRead',
@@ -178,7 +191,23 @@ const STR = {
     lblLoginName: 'Full Name',
     lblLoginPhone: 'Mobile Number',
     lblLoginPin: '4-Digit PIN',
-    lblAdminPin: 'Admin PIN',
+    lblAdminPin: 'Admin Login',
+    lblAdminIdentifier: 'Admin Phone or Email',
+    lblAdminPassword: 'Admin Password',
+    enquiryBtn: 'Enquiry',
+    enquiriesBtn: 'Enquiries',
+    devicesBtn: 'Devices',
+    blockBtn: '🚫 Block',
+    unblockBtn: '✓ Unblock',
+    blockedTag: 'BLOCKED',
+    blockedAccountMsg: '🚫 Your account has been blocked by Admin.',
+    chatPlaceholder: 'Type message to Admin…',
+    chatAdminPlaceholder: 'Type reply to Surveyor…',
+    sendBtn: 'Send',
+    noMessagesYet: 'No enquiry messages yet. Send a message below.',
+    noThreadsYet: 'No surveyor enquiries yet.',
+    adminDevicesTitle: 'Active Admin Devices',
+    removeDeviceBtn: 'Remove',
     continueBtn: 'Continue →',
     pausedHeading: 'App Paused by Admin',
     retryBtn: '↻ Check Again',
@@ -255,7 +284,28 @@ const STR = {
     liveTag: 'LIVE',
     pausedTag: 'PAUSED',
     fullViewBtn: '⛶ Full View',
-    minimizeBtn: '✕ Minimize'
+    minimizeBtn: '✕ Minimize',
+    welcomeHeading: 'Welcome!',
+    welcomeLine1: 'Record electric poles.',
+    welcomeLine2: 'Earn gift rewards.',
+    whoAreYouLabel: 'Who are you?',
+    roleSurveyorOnly: 'Surveyor',
+    roleAdminOnly: 'Admin',
+    yourMobileLabel: 'Your Mobile Number',
+    orWord: 'OR',
+    googleBtnTxt: 'Continue with Google',
+    pinStepTitle: 'Your Secret PIN',
+    newUserTitle: 'New Registration',
+    pinPlaceholderLabel: '4-Digit PIN',
+    signInBtn: 'Sign In',
+    registerSignInBtn: 'Register & Sign In',
+    changeMobileBtn: 'Change mobile number',
+    voiceGuideBtn: '🔊 Voice Guide',
+    needHelpBtn: '🎧 Need help?',
+    helpBodyHtml: '<div class="list-item">1. Pick Surveyor or Admin.<br>2. Enter your 10-digit mobile number and tap Continue.<br>3. Existing users enter 4-digit PIN; new users enter Full Name + PIN, or sign in with Google.</div>',
+    voiceMobile: 'Please enter your 10 digit mobile number and tap Continue.',
+    voicePin: 'Please enter your 4 digit PIN to sign in.',
+    voiceReg: 'New user. Please enter your full name and set a 4 digit PIN.'
   },
   ta: {
     appTitle: 'நெல்டெக் மின்கம்பம்',
@@ -270,7 +320,23 @@ const STR = {
     lblLoginName: 'முழு பெயர்',
     lblLoginPhone: 'கைபேசி எண்',
     lblLoginPin: '4-இலக்க பின் எண்',
-    lblAdminPin: 'நிர்வாகி பின் எண்',
+    lblAdminPin: 'நிர்வாகி உள்நுழைவு',
+    lblAdminIdentifier: 'கைபேசி எண் அல்லது மின்னஞ்சல்',
+    lblAdminPassword: 'நிர்வாகி கடவுச்சொல்',
+    enquiryBtn: 'விசாரணை',
+    enquiriesBtn: 'விசாரணைகள்',
+    devicesBtn: 'சாதனங்கள்',
+    blockBtn: '🚫 முடக்கு',
+    unblockBtn: '✓ இயக்கு',
+    blockedTag: 'முடக்கப்பட்டது',
+    blockedAccountMsg: '🚫 உங்கள் கணக்கை நிர்வாகி முடக்கியுள்ளார்.',
+    chatPlaceholder: 'நிர்வாகிக்கு செய்தி அனுப்பவும்…',
+    chatAdminPlaceholder: 'கணக்கெடுப்பாளருக்கு பதில் அனுப்பவும்…',
+    sendBtn: 'அனுப்பு',
+    noMessagesYet: 'இதுவரை செய்திகள் இல்லை. கீழே செய்தி அனுப்பவும்.',
+    noThreadsYet: 'இதுவரை விசாரணைகள் இல்லை.',
+    adminDevicesTitle: 'உள்நுழைந்த நிர்வாகி சாதனங்கள்',
+    removeDeviceBtn: 'நீக்கு',
     continueBtn: 'தொடரவும் →',
     pausedHeading: 'நிர்வாகியால் செயலி நிறுத்தப்பட்டுள்ளது',
     retryBtn: '↻ மீண்டும் சரிபார்',
@@ -347,7 +413,28 @@ const STR = {
     liveTag: 'செயலில்',
     pausedTag: 'நிறுத்தம்',
     fullViewBtn: '⛶ முழு திரை',
-    minimizeBtn: '✕ சுருக்கு'
+    minimizeBtn: '✕ சுருக்கு',
+    welcomeHeading: 'வணக்கம்!',
+    welcomeLine1: 'மின்கம்பத்தை பதிவு செய்யுங்கள்.',
+    welcomeLine2: 'பரிசுகளைப் பெறுங்கள்.',
+    whoAreYouLabel: 'நீங்கள் யார்?',
+    roleSurveyorOnly: 'கணக்கெடுப்பாளர்',
+    roleAdminOnly: 'நிர்வாகி',
+    yourMobileLabel: 'உங்கள் கைபேசி எண்',
+    orWord: 'அல்லது',
+    googleBtnTxt: 'Google மூலம் நுழைய',
+    pinStepTitle: 'உங்கள் ரகசிய எண்',
+    newUserTitle: 'புதிய பதிவு',
+    pinPlaceholderLabel: '4 இலக்க PIN எண்',
+    signInBtn: 'உள்ளே செல்லவும்',
+    registerSignInBtn: 'பதிவு செய்து நுழையவும்',
+    changeMobileBtn: 'கைபேசி எண்ணை மாற்ற',
+    voiceGuideBtn: '🔊 குரல் உதவி',
+    needHelpBtn: '🎧 உதவி வேண்டுமா?',
+    helpBodyHtml: '<div class="list-item">1. கணக்கெடுப்பாளர் அல்லது நிர்வாகி என்பதைத் தேர்ந்தெடுக்கவும்.<br>2. உங்கள் 10 இலக்க கைபேசி எண்ணை உள்ளிட்டு தொடரவும் என்பதைத் தட்டவும்.<br>3. பழைய பயனர் 4 இலக்க PIN கொடுக்கவும்; புதிய பயனர் பெயர் மற்றும் PIN கொடுக்கவும்.</div>',
+    voiceMobile: 'உங்கள் 10 இலக்க கைபேசி எண்ணை உள்ளிடுங்கள்.',
+    voicePin: 'உங்கள் 4 இலக்க ரகசிய PIN எண்ணை உள்ளிடுங்கள்.',
+    voiceReg: 'புதிய பயனர். உங்கள் முழு பெயர் மற்றும் 4 இலக்க PIN எண்ணை உள்ளிடுங்கள்.'
   }
 };
 function tr(k) { return (STR[lang] || STR.en)[k] || STR.en[k] || k; }
@@ -372,22 +459,49 @@ function trPlatform(p) {
   return 'அமேசான்';
 }
 
+function speakGuidance(txt) {
+  try {
+    if (!window.speechSynthesis || !txt) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(txt);
+    u.lang = lang === 'ta' ? 'ta-IN' : 'en-IN';
+    u.rate = 0.92;
+    window.speechSynthesis.speak(u);
+  } catch {}
+}
+
 function applyLanguage() {
   document.documentElement.lang = lang === 'ta' ? 'ta' : 'en';
   $('#appTitle').textContent = tr('appTitle');
   $('#appSub').textContent = tr('appSub');
   $('#langToggleBtn').textContent = tr('langBadge');
   $('#logoutBtn').textContent = tr('logout');
-  $('#loginHeading').textContent = tr('loginHeading');
-  $('#loginSub').textContent = tr('loginSub');
-  $('#roleSurveyorBtn').textContent = tr('roleSurveyor');
-  $('#roleAdminBtn').textContent = tr('roleAdmin');
-  $('#lblLoginEmail').textContent = tr('lblLoginEmail');
+  $('#welcomeHeading').textContent = tr('welcomeHeading');
+  $('#welcomeSub').innerHTML = tr('welcomeLine1') + '<br>' + tr('welcomeLine2');
+  $('#voiceGuideBtn').textContent = tr('voiceGuideBtn');
+  $('#whoAreYouLabel').textContent = tr('whoAreYouLabel');
+  $('#roleSurveyorTxt').textContent = tr('roleSurveyorOnly');
+  $('#roleAdminTxt').textContent = tr('roleAdminOnly');
+  $('#lblYourMobile').textContent = tr('yourMobileLabel');
+  $('#mobileContinueBtn').textContent = tr('continueBtn');
+  $('#orDivider').textContent = tr('orWord');
+  $('#googleBtnTxt').textContent = tr('googleBtnTxt');
+  $('#stepPinTitle').textContent = isNewWebRegistration ? tr('newUserTitle') : tr('pinStepTitle');
   $('#lblLoginName').textContent = tr('lblLoginName');
-  $('#lblLoginPhone').textContent = tr('lblLoginPhone');
-  $('#lblLoginPin').textContent = tr('lblLoginPin');
+  $('#lblLoginPin').textContent = tr('pinPlaceholderLabel');
+  $('#loginSubmitBtn').textContent = isNewWebRegistration ? tr('registerSignInBtn') : tr('signInBtn');
+  $('#changeMobileBtn').textContent = tr('changeMobileBtn');
   $('#lblAdminPin').textContent = tr('lblAdminPin');
-  $('#loginSubmitBtn').textContent = tr('continueBtn');
+  $('#lblAdminIdentifier').textContent = tr('lblAdminIdentifier');
+  $('#lblAdminPassword').textContent = tr('lblAdminPassword');
+  $('#adminSubmitBtn').textContent = tr('signInBtn');
+  $('#enquiryTopTxt').textContent = tr('enquiryBtn');
+  $('#lblEnquiryBtn').textContent = tr('enquiryBtn');
+  $('#lblAdmEnquiriesBtn').textContent = tr('enquiriesBtn');
+  $('#lblAdmDevicesBtn').textContent = tr('devicesBtn');
+  $('#blockedBannerText').textContent = tr('blockedAccountMsg');
+  $('#blockedEnquiryBtn').textContent = '💬 ' + tr('enquiryBtn');
+  $('#loginHelpBtn').textContent = tr('needHelpBtn');
   $('#pausedHeading').textContent = tr('pausedHeading');
   $('#retryAppStatusBtn').textContent = tr('retryBtn');
   $('#switchAdminFromPausedBtn').textContent = tr('adminLoginBtn');
@@ -448,57 +562,140 @@ $('#langToggleBtn').onclick = () => {
   applyLanguage();
 };
 
-/* ==================== LOGIN FLOW ==================== */
+/* ==================== PROGRESSIVE LOGIN FLOW ==================== */
 
 let loginRole = 'SURVEYOR';
+let webLoginStep = 0; // 0 = Mobile Input, 1 = PIN Verify, 2 = New Registration
+let isNewWebRegistration = false;
+let webExistingNameHint = '';
+
+function renderWebLoginState() {
+  $('#roleSurveyorBtn').classList.toggle('active', loginRole === 'SURVEYOR');
+  $('#roleAdminBtn').classList.toggle('active', loginRole === 'ADMIN');
+  if (loginRole === 'ADMIN') {
+    $('#srvStepMobile').classList.add('hide');
+    $('#srvStepPin').classList.add('hide');
+    $('#adminLoginFields').classList.remove('hide');
+  } else {
+    $('#adminLoginFields').classList.add('hide');
+    $('#srvStepMobile').classList.toggle('hide', webLoginStep !== 0);
+    $('#srvStepPin').classList.toggle('hide', webLoginStep === 0);
+    isNewWebRegistration = webLoginStep === 2;
+    $('#regNameField').classList.toggle('hide', !isNewWebRegistration);
+    $('#stepPinIcon').textContent = isNewWebRegistration ? '📝' : '🔒';
+    $('#stepPinTitle').textContent = isNewWebRegistration ? tr('newUserTitle') : tr('pinStepTitle');
+    const cleanP = ($('#loginPhone').value || '').replace(/\D+/g, '').slice(-10);
+    $('#stepPinSub').textContent = '+91 ' + cleanP + (!isNewWebRegistration && webExistingNameHint ? ' · ' + webExistingNameHint : '');
+    $('#loginSubmitBtn').textContent = isNewWebRegistration ? tr('registerSignInBtn') : tr('signInBtn');
+  }
+}
+
 $('#roleSurveyorBtn').onclick = () => {
   loginRole = 'SURVEYOR';
-  $('#roleSurveyorBtn').classList.add('primary');
-  $('#roleAdminBtn').classList.remove('primary');
-  $('#surveyorLoginFields').classList.remove('hide');
-  $('#adminLoginFields').classList.add('hide');
+  webLoginStep = 0;
+  renderWebLoginState();
 };
 $('#roleAdminBtn').onclick = () => {
   loginRole = 'ADMIN';
-  $('#roleAdminBtn').classList.add('primary');
-  $('#roleSurveyorBtn').classList.remove('primary');
-  $('#adminLoginFields').classList.remove('hide');
-  $('#surveyorLoginFields').classList.add('hide');
+  renderWebLoginState();
 };
+$('#loginPhone').addEventListener('input', () => {
+  const digits = ($('#loginPhone').value || '').replace(/\D+/g, '').slice(0, 10);
+  $('#loginPhone').value = digits;
+  $('#mobileContinueBtn').disabled = digits.length < 10;
+});
 
-$('#loginSubmitBtn').onclick = async () => {
-  const btn = $('#loginSubmitBtn');
+$('#mobileContinueBtn').onclick = async () => {
+  const phone = ($('#loginPhone').value || '').replace(/\D+/g, '').slice(-10);
+  if (phone.length < 10) return toast(tr('voiceMobile'));
+  const btn = $('#mobileContinueBtn');
   btn.disabled = true;
   try {
-    if (loginRole === 'ADMIN') {
-      const adminPin = $('#adminPinInput').value.trim();
-      if (!adminPin) return toast('Enter Admin PIN');
-      const res = await apiPost('/admin/login', { adminPin });
-      if (!res.ok) throw new Error(res.error || 'Invalid PIN');
-      session = { role: 'ADMIN', name: 'Admin', adminPin };
-      writeJson(KEYS.SESSION, session);
-      bootSession();
-    } else {
-      const email = $('#loginEmail').value.trim().toLowerCase();
-      const rawName = $('#loginName').value.trim();
-      const name = rawName || (email ? email.split('@')[0] : '');
-      const phone = $('#loginPhone').value.trim();
-      const pin = $('#loginPin').value.trim();
-      if (!name) return toast('Enter your name or email');
-      const dev = getWebDeviceTelemetry();
-      let res;
-      try {
-        res = await apiPost('/login', { name, email, phone, pin, ...dev });
-        if (res.unpublished) return;
-        if (!res.ok) throw new Error(res.error || 'Login failed');
-      } catch (e) {
-        if (navigator.onLine && /PIN|deactivated|paused/i.test(e.message)) throw e;
-        res = { surveyorId: '', name, email, phone };
-      }
-      session = { role: 'SURVEYOR', surveyorId: res.surveyorId || '', name: res.name || name, email: res.email || email, phone: res.phone || phone };
-      writeJson(KEYS.SESSION, session);
-      bootSession();
+    let lookup = { exists: true, name: '', active: true };
+    try {
+      lookup = await apiGet('/check-account', { phone });
+    } catch (e) {
+      if (navigator.onLine && /paused|deactivated/i.test(e.message)) throw e;
     }
+    if (!lookup.active) return toast(lang === 'ta' ? 'நிர்வாகியால் கணக்கு முடக்கப்பட்டுள்ளது' : 'Account deactivated by Admin');
+    webExistingNameHint = lookup.name || '';
+    webLoginStep = lookup.exists ? 1 : 2;
+    renderWebLoginState();
+    speakGuidance(isNewWebRegistration ? tr('voiceReg') : tr('voicePin'));
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = ($('#loginPhone').value || '').length < 10;
+  }
+};
+
+$('#changeMobileBtn').onclick = () => {
+  webLoginStep = 0;
+  $('#loginPin').value = '';
+  $('#loginName').value = '';
+  renderWebLoginState();
+};
+
+$('#voiceGuideBtn').onclick = () => {
+  const msg = loginRole === 'ADMIN'
+    ? tr('lblAdminPin')
+    : (webLoginStep === 1 ? tr('voicePin') : (webLoginStep === 2 ? tr('voiceReg') : tr('voiceMobile')));
+  speakGuidance(msg);
+};
+
+$('#loginHelpBtn').onclick = () => {
+  speakGuidance(lang === 'ta' ? 'உங்கள் 10 இலக்க கைபேசி எண்ணை உள்ளிட்டு தொடரவும்.' : 'Enter your 10 digit mobile number and tap Continue.');
+  openSheet(tr('needHelpBtn'), tr('helpBodyHtml'));
+};
+
+$('#googleLoginBtn').onclick = () => {
+  openSheet(tr('googleBtnTxt'),
+    '<div class="field"><label>Google Email</label><input class="input" id="modalGoogleEmail" type="email" autocomplete="email" placeholder="name@gmail.com"></div>' +
+    '<button class="big-btn" id="modalGoogleGoBtn" type="button">' + tr('continueBtn') + '</button>'
+  );
+  $('#modalGoogleGoBtn').onclick = async () => {
+    const email = ($('#modalGoogleEmail').value || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) return toast(lang === 'ta' ? 'சரியான மின்னஞ்சலை உள்ளிடவும்' : 'Enter a valid email');
+    const name = email.split('@')[0];
+    const dev = getWebDeviceTelemetry();
+    try {
+      const res = await apiPost('/login', { name, email, phone: '', pin: '', ...dev });
+      if (res.unpublished) { closeSheet(); return; }
+      if (!res.ok) throw new Error(res.error || 'Login failed');
+      session = { role: 'SURVEYOR', surveyorId: res.surveyorId || '', name: res.name || name, email: res.email || email, phone: res.phone || '' };
+      writeJson(KEYS.SESSION, session);
+      closeSheet();
+      bootSession();
+    } catch (err) {
+      toast(err.message);
+    }
+  };
+};
+
+$('#adminSubmitBtn').onclick = async () => {
+  const btn = $('#adminSubmitBtn');
+  btn.disabled = true;
+  try {
+    const identifier = ($('#adminIdentifierInput').value || '').trim();
+    const adminPin = $('#adminPinInput').value.trim();
+    if (!adminPin) return toast(tr('lblAdminPassword'));
+    const dev = getWebDeviceTelemetry();
+    const res = await apiPost('/admin/login', {
+      identifier,
+      adminPin,
+      adminPassword: adminPin,
+      ...dev
+    });
+    if (!res.ok) throw new Error(res.error || 'Admin login failed');
+    session = {
+      role: 'ADMIN',
+      name: res.name || 'Admin',
+      adminPin,
+      identifier,
+      deviceId: res.deviceId || dev.deviceId
+    };
+    writeJson(KEYS.SESSION, session);
+    bootSession();
   } catch (err) {
     toast(err.message);
   } finally {
@@ -506,9 +703,44 @@ $('#loginSubmitBtn').onclick = async () => {
   }
 };
 
-$('#logoutBtn').onclick = () => {
+$('#loginSubmitBtn').onclick = async () => {
+  const btn = $('#loginSubmitBtn');
+  btn.disabled = true;
+  try {
+    const phone = ($('#loginPhone').value || '').replace(/\D+/g, '').slice(-10);
+    const pin = $('#loginPin').value.trim();
+    const rawName = $('#loginName').value.trim();
+    const name = rawName || webExistingNameHint;
+    if (isNewWebRegistration && !rawName) return toast(tr('lblLoginName'));
+    if (pin.length < 4) return toast(tr('pinPlaceholderLabel'));
+    const dev = getWebDeviceTelemetry();
+    let res;
+    try {
+      res = await apiPost('/login', { name, email: '', phone, pin, ...dev });
+      if (res.unpublished) return;
+      if (!res.ok) throw new Error(res.error || 'Login failed');
+    } catch (e) {
+      if (navigator.onLine && /PIN|deactivated|paused|register/i.test(e.message)) throw e;
+      res = { surveyorId: '', name: name || ('Surveyor ' + phone.slice(-4)), phone };
+    }
+    session = { role: 'SURVEYOR', surveyorId: res.surveyorId || '', name: res.name || name, email: res.email || '', phone: res.phone || phone };
+    writeJson(KEYS.SESSION, session);
+    webLoginStep = 0;
+    bootSession();
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$('#logoutBtn').onclick = async () => {
+  const prev = session;
   session = null;
   localStorage.removeItem(KEYS.SESSION);
+  if (prev && prev.role === 'ADMIN' && prev.deviceId) {
+    await apiPost('/admin/logout', { deviceId: prev.deviceId }).catch(() => {});
+  }
   location.reload();
 };
 
@@ -571,12 +803,14 @@ function bootSession() {
     $('#surveyorBottomNav').classList.add('hide');
     $('#adminBottomNav').classList.add('hide');
     $('#notifTopBtn').classList.add('hide');
+    $('#enquiryTopBtn').classList.add('hide');
     $('#logoutBtn').classList.add('hide');
     checkAppStatus(false);
     return;
   }
   $('#loginView').classList.add('hide');
   $('#logoutBtn').classList.remove('hide');
+  $('#enquiryTopBtn').classList.remove('hide');
 
   if (session.role === 'ADMIN') {
     $('#surveyorApp').classList.add('hide');
@@ -1023,6 +1257,7 @@ async function loadSurveyorDashboard(silent = false) {
     const res = await apiGet('/dashboard', { surveyorId: session.surveyorId || '', surveyor: session.name });
     if (res.ok) {
       dashboardData = res;
+      $('#blockedBanner').classList.add('hide');
       if (res.surveyor?.surveyorId && !session.surveyorId) {
         session.surveyorId = res.surveyor.surveyorId;
         writeJson(KEYS.SESSION, session);
@@ -1030,6 +1265,19 @@ async function loadSurveyorDashboard(silent = false) {
       writeJson(KEYS.DASH_CACHE, res);
     }
   } catch (e) {
+    if (e.payload && e.payload.blocked) {
+      $('#blockedBanner').classList.remove('hide');
+      const unreadChat = e.payload.unreadChatCount || 0;
+      $('#chatInlineCount').textContent = unreadChat;
+      if (unreadChat > 0) {
+        $('#chatTopBadge').textContent = unreadChat;
+        $('#chatTopBadge').classList.remove('hide');
+      } else {
+        $('#chatTopBadge').classList.add('hide');
+      }
+      toast(e.message);
+      return;
+    }
     if (!silent) toast('Offline — showing cached dashboard');
   }
   renderSurveyorDashboard();
@@ -1038,6 +1286,7 @@ async function loadSurveyorDashboard(silent = false) {
 function renderSurveyorDashboard() {
   const d = dashboardData;
   if (!d) return;
+  $('#blockedBanner').classList.toggle('hide', !(d.surveyor && d.surveyor.active === false));
   if (d.appConfig) {
     currentAppConfig = d.appConfig;
     renderWebUpdateBanner(d.appConfig);
@@ -1058,6 +1307,10 @@ function renderSurveyorDashboard() {
   const unread = d.unreadNotifications || 0;
   $('#notifBadge').textContent = unread;
   $('#notifInlineCount').textContent = unread;
+  const unreadChat = d.unreadChatCount || 0;
+  $('#chatInlineCount').textContent = unreadChat;
+  $('#chatTopBadge').textContent = unreadChat;
+  $('#chatTopBadge').classList.toggle('hide', unreadChat <= 0);
 }
 
 $('#refreshDashBtn').onclick = () => loadSurveyorDashboard(false);
@@ -1277,6 +1530,12 @@ function renderAdminOverview() {
   $('#admSurveyorsStat').textContent = t.totalSurveyors || 0;
   $('#admSalaryStat').textContent = '₹' + Number(t.pendingSalaryTotal || 0).toFixed(0);
   $('#admOrdersStat').textContent = t.pendingGiftOrders || 0;
+  const admDevs = adminData.adminDevices || [];
+  $('#admDevCount').textContent = admDevs.length + '/' + (adminData.maxAdminDevices || 3);
+  const admUnreadChat = adminData.unreadChatCount || 0;
+  $('#admChatBadge').textContent = admUnreadChat;
+  $('#chatTopBadge').textContent = admUnreadChat;
+  $('#chatTopBadge').classList.toggle('hide', admUnreadChat <= 0);
   if (adminData.appConfig) {
     currentAppConfig = adminData.appConfig;
     const badge = $('#admPublishBadge');
@@ -1300,15 +1559,50 @@ function renderAdminOverview() {
     const row = document.createElement('div');
     row.className = 'list-item';
     const devLine = [s.email, s.deviceModel, s.deviceOs, s.appVersion ? ('v' + s.appVersion) : ''].filter(Boolean).join(' · ');
-    row.innerHTML = '<div class="row" style="justify-content:space-between"><strong>' + s.name + ' (' + s.poleCount + ' poles)</strong><span>Gift: ₹' + Number(s.giftBalance || 0).toFixed(2) + '</span></div>' +
+    const isBlocked = s.active === false;
+    row.innerHTML = '<div class="row" style="justify-content:space-between"><strong>' + s.name + ' (' + s.poleCount + ' poles)' +
+      (isBlocked ? ' <span class="chip-pill err" style="padding:2px 8px;font-size:10px">' + tr('blockedTag') + '</span>' : '') +
+      '</strong><span>Gift: ₹' + Number(s.giftBalance || 0).toFixed(2) + '</span></div>' +
       (devLine ? '<div style="font-size:11px;color:var(--primary);margin-top:2px">📱 ' + devLine + '</div>' : '') +
       '<div style="font-size:12px;color:var(--muted);margin-top:2px">Monthly: ₹' + s.monthlySalary + ' | Paid: ₹' + s.paidSalary + ' | Pending: ₹' + s.pendingSalary + '</div>';
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'row';
+    btnRow.style.marginTop = '8px';
+
     const editBtn = document.createElement('button');
     editBtn.className = 'btn-sm soft';
-    editBtn.style.marginTop = '8px';
-    editBtn.textContent = '💰 Update Salary';
+    editBtn.textContent = '💰 ' + tr('salaryDetailsBtn').replace(/^💰\s*/, '');
     editBtn.onclick = () => openAdminSalaryModal(s);
-    row.append(editBtn);
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.className = 'btn-sm';
+    toggleBtn.style.borderColor = isBlocked ? 'var(--primary)' : '#F2BFBA';
+    toggleBtn.style.color = isBlocked ? 'var(--primary)' : 'var(--err)';
+    toggleBtn.textContent = isBlocked ? tr('unblockBtn') : tr('blockBtn');
+    toggleBtn.onclick = async () => {
+      toggleBtn.disabled = true;
+      try {
+        const res = await apiPost('/admin/toggle-surveyor', {
+          adminPin: session.adminPin,
+          surveyorId: s.surveyorId,
+          surveyorName: s.name,
+          active: isBlocked
+        });
+        if (!res.ok) throw new Error(res.error || 'Failed');
+        adminData = res;
+        renderAdminOverview();
+        toast(isBlocked ? 'Surveyor unblocked' : 'Surveyor blocked');
+      } catch (e) { toast(e.message); }
+    };
+
+    const chatBtn = document.createElement('button');
+    chatBtn.className = 'btn-sm primary';
+    chatBtn.textContent = '💬 ' + tr('enquiryBtn');
+    chatBtn.onclick = () => openEnquiryChatSheet(s.surveyorId, s.name);
+
+    btnRow.append(editBtn, toggleBtn, chatBtn);
+    row.append(btnRow);
     list.append(row);
   });
 }
@@ -1475,12 +1769,139 @@ $('#admSendNotifBtn').onclick = () => {
 
 /* ==================== BOTTOM SHEET HELPERS ==================== */
 
+let chatPollTimer = null;
+
+function openAdminDevicesSheet() {
+  const devs = adminData?.adminDevices || [];
+  const maxD = adminData?.maxAdminDevices || 3;
+  const html = '<div style="font-size:13px;color:var(--muted);margin-bottom:10px">' + devs.length + ' / ' + maxD + ' active slots used</div>' +
+    (devs.length
+      ? devs.map(d => '<div class="list-item"><div class="row" style="justify-content:space-between"><strong>📱 ' + (d.deviceModel || 'Device') + (d.deviceId === session?.deviceId ? ' (This)' : '') + '</strong>' +
+        '<button class="btn-sm" data-remdev="' + d.deviceId + '">' + tr('removeDeviceBtn') + '</button></div>' +
+        '<div style="font-size:11px;color:var(--muted);margin-top:4px">' + (d.identifier || '') + ' · ' + (d.deviceOs || '') + '<br>' + (d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString() : '') + '</div></div>').join('')
+      : '<p>No active devices logged in.</p>');
+  openSheet(tr('adminDevicesTitle'), html);
+  $('#sheetBody').querySelectorAll('[data-remdev]').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        const res = await apiPost('/admin/remove-device', {
+          adminPin: session.adminPin,
+          targetDeviceId: btn.getAttribute('data-remdev')
+        });
+        if (!res.ok) throw new Error(res.error || 'Failed');
+        adminData.adminDevices = res.adminDevices || [];
+        renderAdminOverview();
+        openAdminDevicesSheet();
+        toast('Device removed');
+      } catch (e) { toast(e.message); }
+    };
+  });
+}
+
+function openAdminEnquiryInbox() {
+  const threads = adminData?.chatThreads || [];
+  const html = threads.length
+    ? threads.map(t => '<div class="list-item" style="cursor:pointer" data-thid="' + (t.surveyorId || '') + '" data-thname="' + (t.surveyorName || '') + '">' +
+        '<div class="row" style="justify-content:space-between"><strong>' + (t.surveyorName || 'Surveyor') + '</strong>' +
+        (t.unreadCount > 0 ? '<span class="chip-pill err">' + t.unreadCount + '</span>' : '') + '</div>' +
+        '<div style="font-size:12px;color:var(--muted);margin-top:4px">' + (t.lastSenderRole === 'ADMIN' ? 'You: ' : '') + (t.lastMessage || '') + '</div></div>').join('')
+    : '<p>' + tr('noThreadsYet') + '</p>';
+  openSheet('💬 ' + tr('enquiriesBtn'), html);
+  $('#sheetBody').querySelectorAll('[data-thname]').forEach(el => {
+    el.onclick = () => openEnquiryChatSheet(el.getAttribute('data-thid'), el.getAttribute('data-thname'));
+  });
+}
+
+async function openEnquiryChatSheet(targetSurveyorId, targetSurveyorName) {
+  const isAdm = session?.role === 'ADMIN';
+  const sId = isAdm ? (targetSurveyorId || '') : (session?.surveyorId || '');
+  const sName = isAdm ? (targetSurveyorName || 'Surveyor') : (session?.name || 'Surveyor');
+  const title = isAdm ? ('💬 ' + sName) : ('💬 ' + tr('enquiryBtn'));
+  openSheet(title,
+    '<div class="chat-thread" id="chatThreadBox">Loading…</div>' +
+    '<div class="chat-composer"><input class="input" id="chatMsgInput" placeholder="' + (isAdm ? tr('chatAdminPlaceholder') : tr('chatPlaceholder')) + '">' +
+    '<button class="btn-sm primary" id="chatSendBtn" type="button" style="min-height:48px">' + tr('sendBtn') + '</button></div>'
+  );
+
+  const renderMsgs = (msgs) => {
+    const box = $('#chatThreadBox');
+    if (!box) return;
+    if (!msgs || !msgs.length) {
+      box.innerHTML = '<div style="text-align:center;color:var(--muted);padding:20px 8px">' + tr('noMessagesYet') + '</div>';
+      return;
+    }
+    box.innerHTML = msgs.map(m => {
+      const mine = (isAdm && m.senderRole === 'ADMIN') || (!isAdm && m.senderRole === 'SURVEYOR');
+      return '<div class="chat-msg ' + (mine ? 'chat-me' : 'chat-them') + '">' +
+        '<div>' + String(m.message || '').replace(/</g, '&lt;') + '</div>' +
+        '<span class="chat-meta">' + (m.senderName || m.senderRole) + ' · ' + (m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '') + '</span></div>';
+    }).join('');
+    box.scrollTop = box.scrollHeight;
+  };
+
+  const refreshThread = async () => {
+    if (!$('#chatThreadBox')) {
+      clearInterval(chatPollTimer);
+      return;
+    }
+    try {
+      const res = await apiGet('/chat', {
+        role: isAdm ? 'ADMIN' : 'SURVEYOR',
+        adminPin: isAdm ? session.adminPin : '',
+        surveyorId: sId,
+        surveyor: sName
+      });
+      renderMsgs(res.messages || []);
+      await apiPost('/chat/read', {
+        role: isAdm ? 'ADMIN' : 'SURVEYOR',
+        adminPin: isAdm ? session.adminPin : '',
+        surveyorId: sId,
+        surveyorName: sName
+      }).catch(() => {});
+    } catch {}
+  };
+
+  await refreshThread();
+  clearInterval(chatPollTimer);
+  chatPollTimer = setInterval(refreshThread, 6000);
+
+  $('#chatSendBtn').onclick = async () => {
+    const input = $('#chatMsgInput');
+    const txt = (input.value || '').trim();
+    if (!txt) return;
+    $('#chatSendBtn').disabled = true;
+    try {
+      const res = await apiPost('/chat/send', {
+        senderRole: isAdm ? 'ADMIN' : 'SURVEYOR',
+        adminPin: isAdm ? session.adminPin : '',
+        surveyorId: sId,
+        surveyorName: sName,
+        senderName: isAdm ? (session.name || 'NelTech Admin') : sName,
+        message: txt
+      });
+      if (!res.ok) throw new Error(res.error || 'Send failed');
+      input.value = '';
+      renderMsgs(res.messages || []);
+    } catch (e) { toast(e.message); }
+    finally { $('#chatSendBtn').disabled = false; }
+  };
+}
+
+$('#openEnquirySheetBtn').onclick = () => openEnquiryChatSheet('', '');
+$('#blockedEnquiryBtn').onclick = () => openEnquiryChatSheet('', '');
+$('#admEnquiriesBtn').onclick = openAdminEnquiryInbox;
+$('#admDevicesBtn').onclick = openAdminDevicesSheet;
+$('#enquiryTopBtn').onclick = () => session?.role === 'ADMIN' ? openAdminEnquiryInbox() : openEnquiryChatSheet('', '');
+
 function openSheet(title, bodyHtml) {
   $('#sheetTitle').textContent = title;
   $('#sheetBody').innerHTML = bodyHtml;
   $('#sheetBackdrop').classList.add('open');
 }
-function closeSheet() { $('#sheetBackdrop').classList.remove('open'); }
+function closeSheet() {
+  clearInterval(chatPollTimer);
+  $('#sheetBackdrop').classList.remove('open');
+}
 $('#sheetCloseBtn').onclick = closeSheet;
 $('#sheetBackdrop').onclick = e => { if (e.target === $('#sheetBackdrop')) closeSheet(); };
 
