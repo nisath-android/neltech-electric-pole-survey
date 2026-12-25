@@ -101,6 +101,7 @@ async function apiGet(path, params = {}) {
     // Fallback direct call in standalone Apps Script
     const actionMap = {
       '/app-status': 'appStatus',
+      '/extract-product': 'extractProduct',
       '/next-pole': 'nextPoleNumber',
       '/nearby-poles': 'nearbyPoles',
       '/map-poles': 'mapPoles',
@@ -163,13 +164,277 @@ function haversineMeters(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+const STR = {
+  en: {
+    appTitle: 'NelTech Pole Survey',
+    appSub: 'Field Survey & Rewards',
+    langBadge: '🌐 EN',
+    logout: 'Logout',
+    loginHeading: 'Surveyor Login',
+    loginSub: 'Enter your phone email, name, or mobile to start',
+    roleSurveyor: '👷 Surveyor',
+    roleAdmin: '🛡 Admin',
+    lblLoginEmail: 'Phone Email (Optional)',
+    lblLoginName: 'Full Name',
+    lblLoginPhone: 'Mobile Number',
+    lblLoginPin: '4-Digit PIN',
+    lblAdminPin: 'Admin PIN',
+    continueBtn: 'Continue →',
+    pausedHeading: 'App Paused by Admin',
+    retryBtn: '↻ Check Again',
+    adminLoginBtn: '🛡 Admin Login',
+    legendPole: '🟢 Pole',
+    legendPending: '🟡 Pending',
+    legendMe: '🔵 Me',
+    accStepsBtn: '📊 Accuracy & Steps',
+    getLocBtn: '📍 Get Current Location',
+    refreshLocBtn: '📍 Refresh Current Location',
+    retryLocBtn: '📍 Retry Current Location',
+    gettingGps: '⏳ Getting fast GPS…',
+    addrLabel: 'Detected Address',
+    tapLocHint: 'Tap "Get Current Location" above',
+    selectPoleLabel: 'Select Electric Pole Type',
+    submitPoleBtn: '✓ Submit Survey',
+    savingBtn: '⏳ Saving…',
+    navSurvey: '⚡ Survey',
+    navDash: '💰 Dashboard',
+    admNavOverview: '📊 Overview',
+    admNavOrders: '🎁 Gift Orders',
+    sheetClose: 'Close',
+    salaryOverviewHeading: 'SALARY OVERVIEW',
+    refreshBtn: '↻ Refresh',
+    lblSalMonthly: 'Monthly Salary',
+    lblSalPaid: 'Paid',
+    lblSalPending: 'Pending',
+    lblPoleCounts: 'Total / Today Poles',
+    salaryDetailsBtn: '💰 Salary Details',
+    historyBtn: '📜 Survey History',
+    notifsBtn: 'Notifications',
+    giftWalletHeading: 'GIFT WALLET & ORDERS',
+    lblGiftAvail: 'Available Gift',
+    lblGiftResSpent: 'Reserved / Spent',
+    amazon: '🛒 Amazon',
+    flipkart: '🛍 Flipkart',
+    meesho: '🎁 Meesho',
+    reqGiftBtn: '🎁 Request Gift Order',
+    myGiftsBtn: 'My Gifts',
+    admOverviewHeading: '🛡 ADMIN OVERVIEW',
+    lblAdmPoles: 'Total / Today Poles',
+    lblAdmSurveyors: 'Surveyors',
+    lblAdmSalary: 'Pending Salary',
+    lblAdmOrders: 'Gift Requests',
+    admSendNotifBtn: '📣 Notify Surveyors',
+    admAppControlBtn: '⚙ Publish & APK Update',
+    admSurveyorsHeading: 'Surveyors & Salary',
+    admOrdersHeading: '🎁 GIFT ORDERS & TRACKING',
+    admPollGmailBtn: '✉ Sync Gmail',
+    todayPrefix: 'Today',
+    giftPrefix: 'Gift',
+    serialPrefix: 'Serial',
+    pendingSyncTap: 'Pending — Tap Sync',
+    locVerified: '✅ Location Verified — Ready to select pole type & submit',
+    alreadySurveyed: '🚫 Already Surveyed!',
+    awaySuffix: 'm away. Re-survey not allowed.',
+    extractingProduct: '⏳ Extracting product name & price…',
+    reqGiftModalTitle: '🎁 Request Gift Order',
+    availBalLabel: 'Available Gift Balance',
+    platformLabel: 'Platform',
+    productUrlLabel: 'Paste Gift Product Link',
+    productNameLabel: 'Product Name',
+    productPriceLabel: 'Product Price (INR)',
+    recNameLabel: 'Receiver Name',
+    recMobileLabel: '10-Digit Mobile',
+    delAddrLabel: 'Delivery Address (Home / Not Pole Location)',
+    delPinLabel: '6-Digit Pincode',
+    submitOrderBtn: 'Submit Order Request →',
+    orderSentToast: '✓ Gift Order Request sent to Admin!',
+    noOrdersYet: 'No gift orders yet.',
+    noSurveysYet: 'No surveys yet.',
+    noNotifsYet: 'No notifications yet.',
+    installApk: 'Install APK',
+    liveTag: 'LIVE',
+    pausedTag: 'PAUSED'
+  },
+  ta: {
+    appTitle: 'நெல்டெக் மின்கம்பம்',
+    appSub: 'கள கணக்கெடுப்பு & பரிசுகள்',
+    langBadge: '🌐 தமிழ்',
+    logout: 'வெளியேறு',
+    loginHeading: 'உள்நுழைவு',
+    loginSub: 'மின்னஞ்சல், பெயர் அல்லது கைபேசி எண்ணை உள்ளிடவும்',
+    roleSurveyor: '👷 கணக்கெடுப்பாளர்',
+    roleAdmin: '🛡 நிர்வாகி',
+    lblLoginEmail: 'போன் மின்னஞ்சல் (விருப்பம்)',
+    lblLoginName: 'முழு பெயர்',
+    lblLoginPhone: 'கைபேசி எண்',
+    lblLoginPin: '4-இலக்க பின் எண்',
+    lblAdminPin: 'நிர்வாகி பின் எண்',
+    continueBtn: 'தொடரவும் →',
+    pausedHeading: 'நிர்வாகியால் செயலி நிறுத்தப்பட்டுள்ளது',
+    retryBtn: '↻ மீண்டும் சரிபார்',
+    adminLoginBtn: '🛡 நிர்வாகி உள்நுழைவு',
+    legendPole: '🟢 கம்பம்',
+    legendPending: '🟡 நிலுவை',
+    legendMe: '🔵 நான்',
+    accStepsBtn: '📊 துல்லியம் & நடை',
+    getLocBtn: '📍 தற்போதைய இடம் எடு',
+    refreshLocBtn: '📍 இடத்தை புதுப்பி',
+    retryLocBtn: '📍 மீண்டும் இடம் எடு',
+    gettingGps: '⏳ வேகமாக இடம் தேடுகிறது…',
+    addrLabel: 'கண்டறியப்பட்ட முகவரி',
+    tapLocHint: 'மேலே உள்ள "தற்போதைய இடம் எடு" பொத்தானைத் தட்டவும்',
+    selectPoleLabel: 'மின்கம்ப வகையைத் தேர்வு செய்யவும்',
+    submitPoleBtn: '✓ கணக்கெடுப்பைச் சேமி',
+    savingBtn: '⏳ சேமிக்கிறது…',
+    navSurvey: '⚡ கணக்கெடுப்பு',
+    navDash: '💰 முகப்பு',
+    admNavOverview: '📊 மேலோட்டம்',
+    admNavOrders: '🎁 ஆர்டர்கள்',
+    sheetClose: 'மூடு',
+    salaryOverviewHeading: 'சம்பள விவரம்',
+    refreshBtn: '↻ புதுப்பி',
+    lblSalMonthly: 'மாதச் சம்பளம்',
+    lblSalPaid: 'வழங்கியது',
+    lblSalPending: 'நிலுவை',
+    lblPoleCounts: 'மொத்தம் / இன்று',
+    salaryDetailsBtn: '💰 சம்பள விவரம்',
+    historyBtn: '📜 கணக்கெடுப்பு வரலாறு',
+    notifsBtn: 'அறிவிப்புகள்',
+    giftWalletHeading: 'பரிசுப் பணம் & ஆர்டர்கள்',
+    lblGiftAvail: 'கிடைக்கும் பரிசுத் தொகை',
+    lblGiftResSpent: 'முன்பதிவு / செலவு',
+    amazon: '🛒 அமேசான்',
+    flipkart: '🛍 பிளிப்கார்ட்',
+    meesho: '🎁 மீஷோ',
+    reqGiftBtn: '🎁 பரிசு ஆர்டர் கோரிக்கை',
+    myGiftsBtn: 'என் பரிசுகள்',
+    admOverviewHeading: '🛡 நிர்வாகி மேலோட்டம்',
+    lblAdmPoles: 'மொத்தம் / இன்று',
+    lblAdmSurveyors: 'கணக்கெடுப்பாளர்கள்',
+    lblAdmSalary: 'நிலுவை சம்பளம்',
+    lblAdmOrders: 'பரிசு கோரிக்கைகள்',
+    admSendNotifBtn: '📣 அறிவிப்பு அனுப்பு',
+    admAppControlBtn: '⚙ வெளியீடு & பதிப்பு',
+    admSurveyorsHeading: 'கணக்கெடுப்பாளர்கள் & சம்பளம்',
+    admOrdersHeading: '🎁 பரிசு ஆர்டர்கள் & கண்காணிப்பு',
+    admPollGmailBtn: '✉ மின்னஞ்சல் இணை',
+    todayPrefix: 'இன்று',
+    giftPrefix: 'பரிசு',
+    serialPrefix: 'வ.எண்',
+    pendingSyncTap: 'நிலுவை — இணைக்க தட்டவும்',
+    locVerified: '✅ இடம் உறுதிசெய்யப்பட்டது — கம்ப வகையைத் தேர்ந்தெடுத்து சேமிக்கவும்',
+    alreadySurveyed: '🚫 ஏற்கனவே கணக்கெடுக்கப்பட்டது!',
+    awaySuffix: ' மீ தூரத்தில் உள்ளது. மீண்டும் எடுக்க முடியாது.',
+    extractingProduct: '⏳ பொருளின் பெயர் மற்றும் விலை எடுக்கப்படுகிறது…',
+    reqGiftModalTitle: '🎁 பரிசு ஆர்டர் கோரிக்கை',
+    availBalLabel: 'கிடைக்கும் பரிசு இருப்பு',
+    platformLabel: 'தளம்',
+    productUrlLabel: 'பரிசு இணைய இணைப்பை ஒட்டவும்',
+    productNameLabel: 'பொருளின் பெயர்',
+    productPriceLabel: 'பொருளின் விலை (₹)',
+    recNameLabel: 'பெறுநர் பெயர்',
+    recMobileLabel: '10-இலக்க கைபேசி எண்',
+    delAddrLabel: 'டெலிவரி முகவரி (மின்கம்ப இடம் அல்ல)',
+    delPinLabel: '6-இலக்க அஞ்சல் குறியீடு',
+    submitOrderBtn: 'ஆர்டர் கோரிக்கை அனுப்பு →',
+    orderSentToast: '✓ பரிசு ஆர்டர் கோரிக்கை நிர்வாகிக்கு அனுப்பப்பட்டது!',
+    noOrdersYet: 'பரிசு ஆர்டர்கள் இல்லை.',
+    noSurveysYet: 'இதுவரை கம்பங்கள் கணக்கெடுக்கப்படவில்லை.',
+    noNotifsYet: 'அறிவிப்புகள் இல்லை.',
+    installApk: 'நிறுவுக',
+    liveTag: 'செயலில்',
+    pausedTag: 'நிறுத்தம்'
+  }
+};
+function tr(k) { return (STR[lang] || STR.en)[k] || STR.en[k] || k; }
+function trStage(st) {
+  if (lang !== 'ta') return String(st || '').replace(/_/g, ' ');
+  const m = {
+    REQUEST_RECEIVED: 'கோரிக்கை பெறப்பட்டது',
+    APPROVED: 'ஏற்கப்பட்டது',
+    ORDER_PLACED: 'ஆர்டர் செய்யப்பட்டது',
+    SHIPPED: 'அனுப்பப்பட்டது',
+    OUT_FOR_DELIVERY: 'டெலிவரிக்கு புறப்பட்டது',
+    DELIVERED: 'வழங்கப்பட்டது',
+    REJECTED: 'நிராகரிக்கப்பட்டது',
+    CANCELLED: 'ரத்து செய்யப்பட்டது'
+  };
+  return m[String(st || '').toUpperCase()] || st;
+}
+function trPlatform(p) {
+  if (lang !== 'ta') return p;
+  if (/flipkart/i.test(p)) return 'பிளிப்கார்ட்';
+  if (/meesho/i.test(p)) return 'மீஷோ';
+  return 'அமேசான்';
+}
+
 function applyLanguage() {
-  const ta = lang === 'ta';
-  $('#appSub').textContent = ta ? 'மின்கம்பம் கணக்கெடுப்பு' : 'Electric Pole Survey';
-  $('#getLocBtn').textContent = ta ? '📍 இடம் எடு (Get Current Location)' : '📍 Get Current Location';
-  $('#selectPoleLabel').textContent = ta ? 'கம்பத்தின் வகையைத் தேர்வு செய்யவும்' : 'Select Electric Pole Type';
-  $('#submitPoleBtn').textContent = ta ? '✓ சேமி (Submit Survey)' : '✓ Submit Survey';
+  document.documentElement.lang = lang === 'ta' ? 'ta' : 'en';
+  $('#appTitle').textContent = tr('appTitle');
+  $('#appSub').textContent = tr('appSub');
+  $('#langToggleBtn').textContent = tr('langBadge');
+  $('#logoutBtn').textContent = tr('logout');
+  $('#loginHeading').textContent = tr('loginHeading');
+  $('#loginSub').textContent = tr('loginSub');
+  $('#roleSurveyorBtn').textContent = tr('roleSurveyor');
+  $('#roleAdminBtn').textContent = tr('roleAdmin');
+  $('#lblLoginEmail').textContent = tr('lblLoginEmail');
+  $('#lblLoginName').textContent = tr('lblLoginName');
+  $('#lblLoginPhone').textContent = tr('lblLoginPhone');
+  $('#lblLoginPin').textContent = tr('lblLoginPin');
+  $('#lblAdminPin').textContent = tr('lblAdminPin');
+  $('#loginSubmitBtn').textContent = tr('continueBtn');
+  $('#pausedHeading').textContent = tr('pausedHeading');
+  $('#retryAppStatusBtn').textContent = tr('retryBtn');
+  $('#switchAdminFromPausedBtn').textContent = tr('adminLoginBtn');
+  $('#legendPole').textContent = tr('legendPole');
+  $('#legendPending').textContent = tr('legendPending');
+  $('#legendMe').textContent = tr('legendMe');
+  $('#openLocDetailsBtn').textContent = tr('accStepsBtn');
+  $('#getLocBtn').textContent = currentLoc ? tr('refreshLocBtn') : tr('getLocBtn');
+  $('#addrLabel').textContent = tr('addrLabel');
+  if (!currentLoc) $('#detectedAddrText').textContent = tr('tapLocHint');
+  $('#selectPoleLabel').textContent = tr('selectPoleLabel');
+  $('#submitPoleBtn').textContent = tr('submitPoleBtn');
+  $('#navSurveyBtn').textContent = tr('navSurvey');
+  $('#navDashBtn').textContent = tr('navDash');
+  $('#admNavOverviewBtn').textContent = tr('admNavOverview');
+  $('#admNavOrdersBtn').textContent = tr('admNavOrders');
+  $('#sheetCloseBtn').textContent = tr('sheetClose');
+  $('#salaryOverviewHeading').textContent = tr('salaryOverviewHeading');
+  $('#refreshDashBtn').textContent = tr('refreshBtn');
+  $('#lblSalMonthly').textContent = tr('lblSalMonthly');
+  $('#lblSalPaid').textContent = tr('lblSalPaid');
+  $('#lblSalPending').textContent = tr('lblSalPending');
+  $('#lblPoleCounts').textContent = tr('lblPoleCounts');
+  $('#openSalarySheetBtn').textContent = tr('salaryDetailsBtn');
+  $('#openHistorySheetBtn').textContent = tr('historyBtn');
+  $('#lblNotifsBtn').textContent = tr('notifsBtn');
+  $('#giftWalletHeading').textContent = tr('giftWalletHeading');
+  $('#lblGiftAvail').textContent = tr('lblGiftAvail');
+  $('#lblGiftResSpent').textContent = tr('lblGiftResSpent');
+  $('#shopAmazonBtn').textContent = tr('amazon');
+  $('#shopFlipkartBtn').textContent = tr('flipkart');
+  $('#shopMeeshoBtn').textContent = tr('meesho');
+  $('#openGiftReqBtn').textContent = tr('reqGiftBtn');
+  $('#lblMyGiftsBtn').textContent = tr('myGiftsBtn');
+  $('#admOverviewHeading').textContent = tr('admOverviewHeading');
+  $('#adminRefreshBtn').textContent = tr('refreshBtn');
+  $('#lblAdmPoles').textContent = tr('lblAdmPoles');
+  $('#lblAdmSurveyors').textContent = tr('lblAdmSurveyors');
+  $('#lblAdmSalary').textContent = tr('lblAdmSalary');
+  $('#lblAdmOrders').textContent = tr('lblAdmOrders');
+  $('#admSendNotifBtn').textContent = tr('admSendNotifBtn');
+  $('#admAppControlBtn').textContent = tr('admAppControlBtn');
+  $('#admSurveyorsHeading').textContent = tr('admSurveyorsHeading');
+  $('#admOrdersHeading').textContent = tr('admOrdersHeading');
+  $('#admPollGmailBtn').textContent = tr('admPollGmailBtn');
+  $('#webUpdateLink').textContent = tr('installApk');
+  $('#poleSerialPill').textContent = tr('serialPrefix') + ': ' + nextPoleSerial;
+  renderOfflinePill();
   renderPoleGrid();
+  if (dashboardData) renderSurveyorDashboard();
+  if (adminData) renderAdminOverview();
 }
 
 $('#langToggleBtn').onclick = () => {
@@ -444,14 +709,12 @@ function renderPoleGrid() {
     btn.className = 'pole-card' + (selectedPoleType === pt.key ? ' selected' : '');
     const img = document.createElement('img');
     img.src = ASSET_IMAGES[pt.key] || '';
-    img.alt = pt.en;
+    img.alt = lang === 'ta' ? pt.ta : pt.en;
     const txt = document.createElement('div');
     txt.className = 'pole-txt';
     const strong = document.createElement('strong');
     strong.textContent = lang === 'ta' ? pt.ta : pt.en;
-    const small = document.createElement('small');
-    small.textContent = lang === 'ta' ? pt.en : pt.ta;
-    txt.append(strong, small);
+    txt.append(strong);
     btn.append(img, txt);
     btn.onclick = () => {
       selectedPoleType = pt.key;
@@ -525,19 +788,19 @@ async function checkDuplicateNearby(lat, lng) {
     isDuplicateBlocked = true;
     duplicateInfo = nearest;
     banner.classList.add('blocked');
-    banner.textContent = '🚫 Already Surveyed! (' + (nearest.poleId || 'Pole') + ' · ' + nearest.distanceMeters + 'm away). Re-survey not allowed.';
+    banner.textContent = tr('alreadySurveyed') + ' (' + (nearest.poleId || '') + ' · ' + nearest.distanceMeters + tr('awaySuffix') + ')';
   } else {
     banner.classList.add('ok');
-    banner.textContent = '✅ Location Verified — Ready to select pole type & submit';
+    banner.textContent = tr('locVerified');
   }
   updateSubmitButtonState();
 }
 
 $('#getLocBtn').onclick = () => {
-  if (!navigator.geolocation) return toast('GPS unavailable on this device');
+  if (!navigator.geolocation) return toast(lang === 'ta' ? 'இந்த சாதனத்தில் இருப்பிடம் கிடைக்கவில்லை' : 'GPS unavailable on this device');
   const btn = $('#getLocBtn');
   btn.disabled = true;
-  btn.textContent = '⏳ Getting fast GPS…';
+  btn.textContent = tr('gettingGps');
   navigator.geolocation.getCurrentPosition(async pos => {
     const c = pos.coords;
     const lat = Number(c.latitude.toFixed(6));
@@ -550,9 +813,9 @@ $('#getLocBtn').onclick = () => {
       capturedAt: new Date().toISOString()
     };
     $('#accBadge').textContent = '±' + acc + 'm';
-    $('#detectedAddrText').textContent = 'GPS ready (' + lat + ', ' + lng + ') — resolving address…';
+    $('#detectedAddrText').textContent = lat + ', ' + lng + '…';
     btn.disabled = false;
-    btn.textContent = lang === 'ta' ? '📍 இடம் எடு (Refresh Location)' : '📍 Refresh Current Location';
+    btn.textContent = tr('refreshLocBtn');
     renderMapMarkers();
     updateSubmitButtonState();
 
@@ -568,20 +831,21 @@ $('#getLocBtn').onclick = () => {
     }
   }, () => {
     btn.disabled = false;
-    btn.textContent = lang === 'ta' ? '📍 இடம் எடு (Retry GPS)' : '📍 Retry Current Location';
-    toast('Location unavailable. Turn ON GPS & allow permission.');
+    btn.textContent = tr('retryLocBtn');
+    toast(lang === 'ta' ? 'இருப்பிடத்தை இயக்கவும் மற்றும் அனுமதி வழங்கவும்.' : 'Location unavailable. Turn ON GPS & allow permission.');
   }, { enableHighAccuracy: true, timeout: 7000, maximumAge: 15000 });
 };
 
 $('#openLocDetailsBtn').onclick = () => {
+  const ta = lang === 'ta';
   const html = currentLoc
-    ? '<div class="list-item"><strong>Latitude:</strong> ' + currentLoc.lat +
-      '<br><strong>Longitude:</strong> ' + currentLoc.lng +
-      '<br><strong>GPS Accuracy:</strong> ±' + currentLoc.accuracy + ' m' +
-      '<br><strong>Step Counter:</strong> ' + stepCounter + ' steps (Delta: ' + (stepCounter - lastSubmittedSteps) + ')' +
-      '<br><strong>Address:</strong> ' + (currentLoc.formatted || '-') + '</div>'
-    : '<p>Tap "Get Current Location" first to inspect GPS Accuracy, Lat/Lon, and Step Sensors.</p>';
-  openSheet('📍 Location & Step Sensors', html);
+    ? '<div class="list-item"><strong>' + (ta ? 'அட்சரேகை' : 'Latitude') + ':</strong> ' + currentLoc.lat +
+      '<br><strong>' + (ta ? 'தீர்க்கரேகை' : 'Longitude') + ':</strong> ' + currentLoc.lng +
+      '<br><strong>' + (ta ? 'துல்லியம்' : 'GPS Accuracy') + ':</strong> ±' + currentLoc.accuracy +
+      '<br><strong>' + (ta ? 'நடைகள்' : 'Steps') + ':</strong> ' + stepCounter +
+      '<br><strong>' + tr('addrLabel') + ':</strong> ' + (currentLoc.formatted || '-') + '</div>'
+    : '<p>' + tr('tapLocHint') + '</p>';
+  openSheet(tr('accStepsBtn'), html);
 };
 
 /* ==================== SUBMIT SURVEY (OFFLINE-FIRST) ==================== */
@@ -591,7 +855,7 @@ async function refreshNextPole() {
     const res = await apiGet('/next-pole');
     if (res.ok && res.nextPoleId) {
       nextPoleSerial = res.nextPoleId;
-      $('#poleSerialPill').textContent = 'Serial: ' + nextPoleSerial;
+      $('#poleSerialPill').textContent = tr('serialPrefix') + ': ' + nextPoleSerial;
     }
   } catch {}
 }
@@ -600,7 +864,7 @@ $('#submitPoleBtn').onclick = async () => {
   if (!currentLoc || !selectedPoleType || isDuplicateBlocked) return;
   const btn = $('#submitPoleBtn');
   btn.disabled = true;
-  btn.textContent = '⏳ Saving…';
+  btn.textContent = tr('savingBtn');
 
   const surveyId = 'EP-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
   const stepDelta = Math.max(0, stepCounter - lastSubmittedSteps);
@@ -666,9 +930,9 @@ $('#submitPoleBtn').onclick = async () => {
     renderOfflinePill();
     renderMapMarkers();
     resetAfterSubmit();
-    toast('Saved Offline — Will auto-sync when online!');
+    toast(lang === 'ta' ? 'ஆஃப்லைனில் சேமிக்கப்பட்டது — இணையம் வந்ததும் இணையும்!' : 'Saved Offline — Will auto-sync when online!');
   } finally {
-    btn.textContent = lang === 'ta' ? '✓ சேமி (Submit Survey)' : '✓ Submit Survey';
+    btn.textContent = tr('submitPoleBtn');
     updateSubmitButtonState();
   }
 };
@@ -677,7 +941,7 @@ function resetAfterSubmit() {
   selectedPoleType = '';
   currentLoc = null;
   isDuplicateBlocked = false;
-  $('#detectedAddrText').textContent = 'Tap "Get Current Location" for next pole';
+  $('#detectedAddrText').textContent = tr('tapLocHint');
   $('#accBadge').textContent = '';
   $('#dupStatusBanner').classList.add('hide');
   renderPoleGrid();
@@ -688,7 +952,7 @@ function renderOfflinePill() {
   const queue = readJson(KEYS.OFFLINE_QUEUE, []);
   const pill = $('#offlineSyncPill');
   if (queue.length > 0) {
-    pill.textContent = '⏳ ' + queue.length + ' Pending — Tap Sync';
+    pill.textContent = '⏳ ' + queue.length + ' ' + tr('pendingSyncTap');
     pill.classList.remove('hide');
   } else {
     pill.classList.add('hide');
@@ -752,7 +1016,7 @@ function renderSurveyorDashboard() {
     renderWebUpdateBanner(d.appConfig);
   }
   $('#dashSurveyorTitle').textContent = session.name + (session.surveyorId ? ' (' + session.surveyorId + ')' : '') + (session.email ? ' · ' + session.email : '');
-  $('#todayStatsPill').textContent = 'Today: ' + (d.stats?.todayPoles || 0) + ' | Gift: ₹' + Number(d.stats?.todayGift || 0).toFixed(2);
+  $('#todayStatsPill').textContent = tr('todayPrefix') + ': ' + (d.stats?.todayPoles || 0) + ' | ' + tr('giftPrefix') + ': ₹' + Number(d.stats?.todayGift || 0).toFixed(2);
 
   $('#salMonthly').textContent = '₹' + Number(d.salary?.monthlySalary || 0).toFixed(0);
   $('#salPaid').textContent = '₹' + Number(d.salary?.paidSalary || 0).toFixed(0);
@@ -773,18 +1037,18 @@ $('#refreshDashBtn').onclick = () => loadSurveyorDashboard(false);
 
 $('#openSalarySheetBtn').onclick = () => {
   const s = dashboardData?.salary || {};
-  openSheet('💰 Salary Details',
-    '<div class="list-item"><strong>Monthly Salary:</strong> ₹' + Number(s.monthlySalary || 0).toFixed(2) +
-    '<br><strong>Paid Amount:</strong> ₹' + Number(s.paidSalary || 0).toFixed(2) +
-    '<br><strong>Pending Amount:</strong> ₹' + Number(s.pendingSalary || 0).toFixed(2) +
-    '<br><strong>Last Paid:</strong> ' + (s.lastPaidAt ? new Date(s.lastPaidAt).toLocaleDateString() : '—') +
-    '<br><strong>Admin Note:</strong> ' + (s.salaryNote || '—') + '</div>'
+  openSheet(tr('salaryDetailsBtn'),
+    '<div class="list-item"><strong>' + tr('lblSalMonthly') + ':</strong> ₹' + Number(s.monthlySalary || 0).toFixed(2) +
+    '<br><strong>' + tr('lblSalPaid') + ':</strong> ₹' + Number(s.paidSalary || 0).toFixed(2) +
+    '<br><strong>' + tr('lblSalPending') + ':</strong> ₹' + Number(s.pendingSalary || 0).toFixed(2) +
+    '<br><strong>' + (lang === 'ta' ? 'கடைசி வழங்கல்' : 'Last Paid') + ':</strong> ' + (s.lastPaidAt ? new Date(s.lastPaidAt).toLocaleDateString() : '—') +
+    '<br><strong>' + (lang === 'ta' ? 'நிர்வாகி குறிப்பு' : 'Admin Note') + ':</strong> ' + (s.salaryNote || '—') + '</div>'
   );
 };
 
 $('#openHistorySheetBtn').onclick = () => {
   const offline = readJson(KEYS.OFFLINE_QUEUE, []).map(q => ({
-    poleId: q.localPoleId || 'Pending',
+    poleId: q.localPoleId || tr('legendPending'),
     poleType: q.poleType,
     address: q.address,
     giftInr: 0,
@@ -794,13 +1058,15 @@ $('#openHistorySheetBtn').onclick = () => {
   const remote = dashboardData?.history || [];
   const all = [...offline, ...remote];
   const html = all.length
-    ? all.map(h =>
-      '<div class="list-item"><div class="row" style="justify-content:space-between"><strong>' + (h.poleId || '-') + ' · ' + (h.poleType || '-') + '</strong>' +
-      '<span class="chip-pill ' + (h.pending ? 'warn' : '') + '">' + (h.pending ? 'Pending Sync' : '+₹' + Number(h.giftInr || 0).toFixed(2)) + '</span></div>' +
-      '<div style="font-size:12px;color:var(--muted);margin-top:4px">' + (h.address || '-') + '<br>' + (h.createdAt ? new Date(h.createdAt).toLocaleString() : '') + '</div></div>'
-    ).join('')
-    : '<p>No surveys yet.</p>';
-  openSheet('📜 Survey History', html);
+    ? all.map(h => {
+      const ptObj = POLE_TYPES.find(p => p.key === h.poleType);
+      const ptLabel = ptObj ? (lang === 'ta' ? ptObj.ta : ptObj.en) : (h.poleType || '-');
+      return '<div class="list-item"><div class="row" style="justify-content:space-between"><strong>' + (h.poleId || '-') + ' · ' + ptLabel + '</strong>' +
+      '<span class="chip-pill ' + (h.pending ? 'warn' : '') + '">' + (h.pending ? tr('legendPending') : '+₹' + Number(h.giftInr || 0).toFixed(2)) + '</span></div>' +
+      '<div style="font-size:12px;color:var(--muted);margin-top:4px">' + (h.address || '-') + '<br>' + (h.createdAt ? new Date(h.createdAt).toLocaleString() : '') + '</div></div>';
+    }).join('')
+    : '<p>' + tr('noSurveysYet') + '</p>';
+  openSheet(tr('historyBtn'), html);
 };
 
 $('#openNotifSheetBtn').onclick = openNotificationsSheet;
@@ -812,8 +1078,8 @@ async function openNotificationsSheet() {
       '<div class="list-item"><strong>' + n.title + '</strong><div style="font-size:13px;margin-top:4px">' + n.message + '</div>' +
       '<small style="color:var(--muted)">' + (n.createdAt ? new Date(n.createdAt).toLocaleString() : '') + '</small></div>'
     ).join('')
-    : '<p>No notifications yet.</p>';
-  openSheet('🔔 Notifications', html);
+    : '<p>' + tr('noNotifsYet') + '</p>';
+  openSheet('🔔 ' + tr('notifsBtn'), html);
   try {
     await apiPost('/notifications/read', { role: 'SURVEYOR', user: session.name });
     if (dashboardData) dashboardData.unreadNotifications = 0;
@@ -825,17 +1091,66 @@ $('#openGiftReqBtn').onclick = () => {
   const avail = Number(dashboardData?.giftSummary?.availableBalance || 0);
   const savedAddr = readJson(KEYS.DELIVERY_ADDR, {});
   const body =
-    '<div class="chip-pill" style="margin-bottom:12px">Available Gift Balance: ₹' + avail.toFixed(2) + '</div>' +
-    '<div class="field"><label>Platform</label><select id="reqPlatform"><option>Amazon</option><option>Flipkart</option><option>Meesho</option></select></div>' +
-    '<div class="field"><label>Product Link (Amazon / Flipkart / Meesho)</label><input class="input" id="reqUrl" placeholder="https://www.amazon.in/..."></div>' +
-    '<div class="field"><label>Product Name</label><input class="input" id="reqName" placeholder="Wireless Earphones"></div>' +
-    '<div class="field"><label>Product Price (₹)</label><input class="input" id="reqPrice" type="number" step="0.01" placeholder="99"></div>' +
-    '<div class="field"><label>Receiver Name</label><input class="input" id="reqRecName" value="' + (savedAddr.receiverName || session.name) + '"></div>' +
-    '<div class="field"><label>10-Digit Mobile</label><input class="input" id="reqMobile" inputmode="numeric" maxlength="10" value="' + (savedAddr.receiverMobile || session.phone || '') + '"></div>' +
-    '<div class="field"><label>Delivery Address (Home / Not Pole Location)</label><textarea class="input" id="reqAddr" rows="2">' + (savedAddr.deliveryAddress || '') + '</textarea></div>' +
-    '<div class="field"><label>6-Digit Pincode</label><input class="input" id="reqPin" inputmode="numeric" maxlength="6" value="' + (savedAddr.deliveryPincode || '') + '"></div>' +
-    '<button class="big-btn" id="submitGiftReqBtn" type="button">Submit Order Request →</button>';
-  openSheet('🎁 Request Gift Order', body);
+    '<div class="chip-pill" style="margin-bottom:12px">' + tr('availBalLabel') + ': ₹' + avail.toFixed(2) + '</div>' +
+    '<div class="field"><label>' + tr('platformLabel') + '</label><select id="reqPlatform"><option value="Amazon">' + trPlatform('Amazon') + '</option><option value="Flipkart">' + trPlatform('Flipkart') + '</option><option value="Meesho">' + trPlatform('Meesho') + '</option></select></div>' +
+    '<div class="field"><label>' + tr('productUrlLabel') + '</label><input class="input" id="reqUrl" placeholder="https://..."></div>' +
+    '<div id="extractStatus" class="hide" style="font-size:12px;color:var(--primary);font-weight:700;margin:-4px 0 8px"></div>' +
+    '<div class="field"><label>' + tr('productNameLabel') + '</label><input class="input" id="reqName"></div>' +
+    '<div class="field"><label>' + tr('productPriceLabel') + '</label><input class="input" id="reqPrice" type="number" step="0.01"></div>' +
+    '<div class="field"><label>' + tr('recNameLabel') + '</label><input class="input" id="reqRecName" value="' + (savedAddr.receiverName || session.name) + '"></div>' +
+    '<div class="field"><label>' + tr('recMobileLabel') + '</label><input class="input" id="reqMobile" inputmode="numeric" maxlength="10" value="' + (savedAddr.receiverMobile || session.phone || '') + '"></div>' +
+    '<div class="field"><label>' + tr('delAddrLabel') + '</label><textarea class="input" id="reqAddr" rows="2">' + (savedAddr.deliveryAddress || '') + '</textarea></div>' +
+    '<div class="field"><label>' + tr('delPinLabel') + '</label><input class="input" id="reqPin" inputmode="numeric" maxlength="6" value="' + (savedAddr.deliveryPincode || '') + '"></div>' +
+    '<button class="big-btn" id="submitGiftReqBtn" type="button">' + tr('submitOrderBtn') + '</button>';
+  openSheet(tr('reqGiftModalTitle'), body);
+
+  let extractTimer = null;
+  let lastExtracted = '';
+  let lastAutoName = '';
+  let lastAutoPrice = '';
+  async function runGiftUrlExtract() {
+    const raw = ($('#reqUrl').value || '').trim();
+    if (!/https?:\/\//i.test(raw) || raw === lastExtracted) return;
+    lastExtracted = raw;
+    const platEl = $('#reqPlatform');
+    if (/flipkart|fkrt/i.test(raw)) platEl.value = 'Flipkart';
+    else if (/meesho/i.test(raw)) platEl.value = 'Meesho';
+    else platEl.value = 'Amazon';
+
+    const st = $('#extractStatus');
+    st.textContent = tr('extractingProduct');
+    st.classList.remove('hide');
+    try {
+      const info = await apiGet('/extract-product', { url: raw });
+      if (info && info.ok) {
+        if (info.platform) platEl.value = info.platform;
+        if (info.resolvedUrl && info.resolvedUrl !== raw) {
+          lastExtracted = info.resolvedUrl;
+          $('#reqUrl').value = info.resolvedUrl;
+        }
+        const nameEl = $('#reqName');
+        if (info.productName && (!nameEl.value.trim() || nameEl.value.trim() === lastAutoName)) {
+          nameEl.value = info.productName;
+          lastAutoName = info.productName;
+        }
+        const priceEl = $('#reqPrice');
+        if (info.price && Number(info.price) > 0 && (!priceEl.value.trim() || priceEl.value.trim() === lastAutoPrice)) {
+          const pStr = String(Number(info.price));
+          priceEl.value = pStr;
+          lastAutoPrice = pStr;
+        }
+      }
+    } catch {}
+    st.classList.add('hide');
+  }
+  $('#reqUrl').addEventListener('input', () => {
+    clearTimeout(extractTimer);
+    extractTimer = setTimeout(runGiftUrlExtract, 380);
+  });
+  $('#reqUrl').addEventListener('paste', () => {
+    clearTimeout(extractTimer);
+    extractTimer = setTimeout(runGiftUrlExtract, 150);
+  });
 
   $('#submitGiftReqBtn').onclick = async () => {
     const payload = {
@@ -862,7 +1177,7 @@ $('#openGiftReqBtn').onclick = () => {
       const res = await apiPost('/gift/order', payload);
       if (!res.ok) throw new Error(res.error || 'Failed');
       closeSheet();
-      toast('✓ Gift Order Request sent to Admin!');
+      toast(tr('orderSentToast'));
       loadSurveyorDashboard(true);
     } catch (e) {
       toast(e.message);
@@ -877,19 +1192,19 @@ $('#openMyOrdersBtn').onclick = () => {
     ? orders.map(o => {
       const stageIdx = ORDER_STAGES.indexOf(o.orderStatus);
       const stepper = ORDER_STAGES.map((st, idx) =>
-        '<span class="step-tag ' + (idx < stageIdx ? 'done' : (idx === stageIdx ? 'active' : '')) + '">' + st.replace(/_/g, ' ') + '</span>'
+        '<span class="step-tag ' + (idx < stageIdx ? 'done' : (idx === stageIdx ? 'active' : '')) + '">' + trStage(st) + '</span>'
       ).join('');
       const otpHtml = o.deliveryOtpAvailable
-        ? '<div class="otp-box">🔐 Delivery OTP: ' + o.deliveryOtp + '<br><small>Share only with delivery agent</small></div>'
+        ? '<div class="otp-box">🔐 OTP: ' + o.deliveryOtp + '</div>'
         : '';
       const canCancel = o.orderStatus === 'REQUEST_RECEIVED' || o.orderStatus === 'APPROVED';
       return '<div class="list-item">' +
-        '<div class="row" style="justify-content:space-between"><strong>' + o.platform + ' · ' + o.productName + '</strong><strong>₹' + Number(o.reservedAmount || 0).toFixed(2) + '</strong></div>' +
+        '<div class="row" style="justify-content:space-between"><strong>' + trPlatform(o.platform) + ' · ' + o.productName + '</strong><strong>₹' + Number(o.reservedAmount || 0).toFixed(2) + '</strong></div>' +
         '<div class="stepper">' + stepper + '</div>' +
-        '<div style="font-size:12px;color:var(--muted)">Status: <b>' + o.orderStatus + '</b> · Source: ' + (o.statusSource || 'ADMIN') +
-        (o.externalOrderId ? '<br>Order ID: ' + o.externalOrderId : '') +
-        (o.expectedDelivery ? '<br>Expected: ' + o.expectedDelivery : '') +
-        '<br>Delivery: ' + o.receiverName + ', ' + o.deliveryAddress + ' - ' + o.deliveryPincode + '</div>' +
+        '<div style="font-size:12px;color:var(--muted)"><b>' + trStage(o.orderStatus) + '</b>' +
+        (o.externalOrderId ? '<br>#' + o.externalOrderId : '') +
+        (o.expectedDelivery ? '<br>' + o.expectedDelivery : '') +
+        '<br>' + o.receiverName + ', ' + o.deliveryAddress + ' - ' + o.deliveryPincode + '</div>' +
         otpHtml +
         (o.trackingUrl ? '<div style="margin-top:8px"><a class="btn-sm" href="' + o.trackingUrl + '" target="_blank" rel="noopener noreferrer">↗ Track Shipment</a></div>' : '') +
         (canCancel ? '<div style="margin-top:8px"><button class="btn-sm" data-cancel-req="' + o.giftRequestId + '">Cancel Request</button></div>' : '') +
@@ -938,7 +1253,7 @@ function renderAdminOverview() {
   if (adminData.appConfig) {
     currentAppConfig = adminData.appConfig;
     const badge = $('#admPublishBadge');
-    badge.textContent = currentAppConfig.published ? 'LIVE · v' + (currentAppConfig.latestVersionName || '2.1.0') : 'PAUSED';
+    badge.textContent = currentAppConfig.published ? tr('liveTag') + ' ' + (currentAppConfig.latestVersionName || '2.2.0') : tr('pausedTag');
     badge.className = 'chip-pill ' + (currentAppConfig.published ? '' : 'err');
   }
 

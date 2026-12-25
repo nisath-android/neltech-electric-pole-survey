@@ -553,6 +553,143 @@ class SurveyRepository(private val context: Context) {
     }
   }
 
+  data class ExtractedProductInfo(
+    val platform: String = "Amazon",
+    val productName: String = "",
+    val price: Double = 0.0,
+    val resolvedUrl: String = ""
+  )
+
+  fun extractProductQuickHints(rawInput: String): ExtractedProductInfo {
+    val raw = rawInput.trim()
+    val urlMatch = Regex("https?://[^\\s\"'<>]+", RegexOption.IGNORE_CASE).find(raw)?.value ?: raw
+    val platform = when {
+      urlMatch.contains("flipkart", ignoreCase = true) || urlMatch.contains("fkrt", ignoreCase = true) -> "Flipkart"
+      urlMatch.contains("meesho", ignoreCase = true) -> "Meesho"
+      else -> "Amazon"
+    }
+    val priceMatch = Regex("(?:₹|Rs\\.?|INR)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)", RegexOption.IGNORE_CASE).find(raw)
+    val hintPrice = priceMatch?.groupValues?.getOrNull(1)?.replace(",", "")?.toDoubleOrNull() ?: 0.0
+    val slugName = runCatching {
+      val clean = urlMatch.substringBefore("?").substringBefore("#")
+      val segs = clean.replace(Regex("^https?://[^/]+", RegexOption.IGNORE_CASE), "").split("/").filter { it.isNotBlank() }
+      segs.firstOrNull { seg ->
+        seg !in listOf("dp", "gp", "p", "product", "s") &&
+          !Regex("^[A-Z0-9]{8,}$").matches(seg) &&
+          !Regex("^itm[a-z0-9]+$", RegexOption.IGNORE_CASE).matches(seg) &&
+          seg.contains("-") && seg.length > 5
+      }?.let { java.net.URLDecoder.decode(it, "UTF-8").replace(Regex("[-_+]+"), " ").trim() }
+    }.getOrNull().orEmpty()
+    return ExtractedProductInfo(platform = platform, productName = slugName, price = hintPrice, resolvedUrl = urlMatch)
+  }
+
+  suspend fun extractProductFromUrl(rawInput: String): ExtractedProductInfo = withContext(Dispatchers.IO) {
+    val quick = extractProductQuickHints(rawInput)
+    if (!quick.resolvedUrl.startsWith("http://") && !quick.resolvedUrl.startsWith("https://")) return@withContext quick
+
+    // 1. Try direct fetch from user's own Android carrier IP (avoids datacenter bot blocks)
+    var best = fetchProductHtmlDirectly(quick)
+
+    // 2. Supplement any missing field from backend edge/Apps Script extractor
+    if (best.productName.isBlank() || best.price <= 0.0) {
+      runCatching {
+        val json = JSONObject(httpGet("$apiBase/extract-product?url=${enc(rawInput.trim())}"))
+        if (json.optBoolean("ok", false)) {
+          val srvName = json.optString("productName")
+          val srvPrice = json.optDouble("price", 0.0)
+          val srvUrl = json.optString("resolvedUrl")
+          best = best.copy(
+            platform = json.optString("platform", best.platform).ifBlank { best.platform },
+            productName = best.productName.ifBlank { srvName },
+            price = if (best.price > 0.0) best.price else if (srvPrice > 0.0) srvPrice else best.price,
+            resolvedUrl = best.resolvedUrl.ifBlank { srvUrl }
+          )
+        }
+      }
+    }
+    if (best.productName.isBlank() && best.resolvedUrl.isNotBlank()) {
+      val slugFallback = extractProductQuickHints(best.resolvedUrl).productName
+      if (slugFallback.isNotBlank()) best = best.copy(productName = slugFallback)
+    }
+    best
+  }
+
+  private fun fetchProductHtmlDirectly(seed: ExtractedProductInfo): ExtractedProductInfo {
+    return runCatching {
+      var currentUrl = seed.resolvedUrl
+      var hops = 0
+      var conn: HttpURLConnection
+      while (true) {
+        conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+          requestMethod = "GET"
+          instanceFollowRedirects = false
+          connectTimeout = 7000
+          readTimeout = 9000
+          setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; SM-M066B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Mobile Safari/537.36")
+          setRequestProperty("Accept-Language", "en-IN,en;q=0.9")
+        }
+        val code = conn.responseCode
+        if (code in listOf(301, 302, 303, 307, 308) && hops < 6) {
+          val loc = conn.getHeaderField("Location") ?: break
+          currentUrl = if (loc.startsWith("http")) loc else URL(URL(currentUrl), loc).toString()
+          hops++
+          continue
+        }
+        break
+      }
+      val html = if (conn.responseCode in 200..299) {
+        BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
+      } else {
+        ""
+      }
+      val plat = detectPlatformQuick(currentUrl)
+      var name = seed.productName
+      var price = seed.price
+
+      if (html.isNotBlank()) {
+        if (name.isBlank()) {
+          val rawTitle = Regex("id=[\"']productTitle[\"'][^>]*>([\\s\\S]*?)</span>", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1)
+            ?: Regex("<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1)
+            ?: Regex("<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+property=[\"']og:title[\"']", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1)
+            ?: Regex("<title[^>]*>([\\s\\S]*?)</title>", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1)
+          if (!rawTitle.isNullOrBlank()) {
+            name = rawTitle.replace(Regex("<[^>]+>"), " ")
+              .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+              .replace(Regex("\\s+"), " ").trim()
+              .replace(Regex("^Buy\\s+", RegexOption.IGNORE_CASE), "")
+              .replace(Regex("\\s+Online at Best Price.*$", RegexOption.IGNORE_CASE), "")
+              .replace(Regex("\\s*[-:|]\\s*(?:Amazon\\.in|Flipkart\\.com|Meesho).*$", RegexOption.IGNORE_CASE), "")
+              .take(120).trim()
+          }
+        }
+        if (price <= 0.0) {
+          val priceRegexes = listOf(
+            Regex("<meta[^>]+(?:property|name)=[\"']product:price:amount[\"'][^>]+content=[\"']([0-9.,]+)[\"']", RegexOption.IGNORE_CASE),
+            Regex("class=[\"'][^\"']*a-price-whole[^\"']*[\"'][^>]*>\\s*([0-9,]+)", RegexOption.IGNORE_CASE),
+            Regex("\"priceAmount\"\\s*:\\s*\"?([0-9]+(?:\\.[0-9]{1,2})?)\"?"),
+            Regex("\"selling_price\"\\s*:\\s*([0-9]+(?:\\.[0-9]{1,2})?)"),
+            Regex("\"finalPrice\"\\s*:\\s*(?:\\{\"value\"\\s*:)?\\s*([0-9]+(?:\\.[0-9]{1,2})?)"),
+            Regex("(?:₹|&#8377;|Rs\\.?)\\s*([1-9][0-9,]*(?:\\.[0-9]{1,2})?)")
+          )
+          for (re in priceRegexes) {
+            val m = re.find(html)?.groupValues?.getOrNull(1)?.replace(",", "")?.toDoubleOrNull()
+            if (m != null && m > 0.0 && m < 1_000_000.0) {
+              price = m
+              break
+            }
+          }
+        }
+      }
+      ExtractedProductInfo(platform = plat, productName = name, price = price, resolvedUrl = currentUrl)
+    }.getOrDefault(seed)
+  }
+
+  private fun detectPlatformQuick(url: String): String = when {
+    url.contains("flipkart", ignoreCase = true) || url.contains("fkrt", ignoreCase = true) -> "Flipkart"
+    url.contains("meesho", ignoreCase = true) -> "Meesho"
+    else -> "Amazon"
+  }
+
   suspend fun requestGiftOrder(
     session: UserSession,
     platform: String,

@@ -11,8 +11,8 @@ android {
     applicationId = "com.neltech.polesurvey"
     minSdk = 24
     targetSdk = 36
-    versionCode = 2
-    versionName = "2.1.0"
+    versionCode = 3
+    versionName = "2.2.0"
   }
 
   buildTypes {
@@ -84,4 +84,7 @@ dependencies {
 
   // OpenStreetMap native map + offline tile cache
   implementation("org.osmdroid:osmdroid-android:6.1.20")
+
+  // Google Play Services Location for 1-tap in-app GPS enable dialog
+  implementation("com.google.android.gms:play-services-location:21.3.0")
 }

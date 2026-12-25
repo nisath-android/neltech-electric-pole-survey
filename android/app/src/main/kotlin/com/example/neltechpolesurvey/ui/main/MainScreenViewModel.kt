@@ -125,6 +125,8 @@ class MainScreenViewModel(
     startNotificationPolling()
   }
 
+  private fun t(en: String, ta: String): String = if (lang == "ta") ta else en
+
   fun toggleLang() {
     lang = if (lang == "ta") "en" else "ta"
     repo.setLanguage(lang)
@@ -154,7 +156,7 @@ class MainScreenViewModel(
     val cleanEmail = email.trim().lowercase()
     val cleanName = name.trim().ifBlank { cleanEmail.substringBefore("@").ifBlank { "" } }
     if (cleanName.isBlank() && cleanEmail.isBlank()) {
-      toastMessage = "Pick your phone email or enter your name"
+      toastMessage = t("Pick your phone email or enter your name", "மின்னஞ்சல் அல்லது பெயரை உள்ளிடவும்")
       return
     }
     viewModelScope.launch {
@@ -184,9 +186,9 @@ class MainScreenViewModel(
       } catch (u: SurveyRepository.AppUnpublishedException) {
         appConfig = u.config
         isUnpublishedPaused = true
-        unpublishReason = u.message ?: "App paused by Admin"
-      } catch (t: Throwable) {
-        toastMessage = t.message ?: "Login failed"
+        unpublishReason = u.message ?: t("App paused by Admin", "நிர்வாகியால் செயலி நிறுத்தப்பட்டுள்ளது")
+      } catch (tErr: Throwable) {
+        toastMessage = tErr.message ?: t("Login failed", "உள்நுழைவு தோல்வியடைந்தது")
       } finally {
         isLoggingIn = false
       }
@@ -195,7 +197,7 @@ class MainScreenViewModel(
 
   fun loginAdmin(adminPin: String) {
     if (adminPin.isBlank()) {
-      toastMessage = "Enter Admin PIN"
+      toastMessage = t("Enter Admin PIN", "நிர்வாகி பின் எண்ணை உள்ளிடவும்")
       return
     }
     viewModelScope.launch {
@@ -206,8 +208,8 @@ class MainScreenViewModel(
         repo.saveSession(s)
         session = s
         refreshAfterSession()
-      } catch (t: Throwable) {
-        toastMessage = t.message ?: "Invalid Admin PIN"
+      } catch (tErr: Throwable) {
+        toastMessage = tErr.message ?: t("Invalid Admin PIN", "தவறான நிர்வாகி பின்")
       } finally {
         isLoggingIn = false
       }
@@ -225,7 +227,7 @@ class MainScreenViewModel(
           applyAppConfig(cfg)
           if (showToastIfLive && cfg.published && isUnpublishedPaused) {
             isUnpublishedPaused = false
-            toastMessage = "App is LIVE again!"
+            toastMessage = t("App is LIVE again!", "செயலி மீண்டும் பயன்பாட்டில் உள்ளது!")
             refreshAfterSession()
           }
         }
@@ -256,7 +258,7 @@ class MainScreenViewModel(
   fun triggerDirectApkUpdate(explicitUrl: String? = null) {
     val url = explicitUrl ?: appConfig.updateApkUrl
     if (url.isBlank()) {
-      toastMessage = "No APK update link configured yet"
+      toastMessage = t("No APK update link configured yet", "புதுப்பிப்பு இணைப்பு இன்னும் அமைக்கப்படவில்லை")
       return
     }
     if (updateDownloadProgress != null) return
@@ -264,10 +266,10 @@ class MainScreenViewModel(
       updateDownloadProgress = 0
       when (val res = ApkUpdater.downloadAndInstall(appContext, url) { pct -> updateDownloadProgress = pct }) {
         is ApkUpdater.UpdateResult.InstallerLaunched -> {
-          toastMessage = "Package Installer opened — tap Update to keep existing data"
+          toastMessage = t("Installer opened — tap Update to keep your data", "நிறுவி திறக்கப்பட்டது — தரவைப் பாதுகாக்க புதுப்பி என்பதைத் தட்டவும்")
         }
         is ApkUpdater.UpdateResult.PermissionRequested -> {
-          toastMessage = "Allow 'Install unknown apps' once, then tap Update again"
+          toastMessage = t("Allow install permission once, then tap Install again", "நிறுவல் அனுமதியை வழங்கிவிட்டு மீண்டும் தட்டவும்")
         }
         is ApkUpdater.UpdateResult.Error -> {
           toastMessage = res.message
@@ -316,7 +318,7 @@ class MainScreenViewModel(
     currentFix = fix
     if (isFinal) isLocating = false
     if (detectedAddress.isBlank()) {
-      detectedAddress = "GPS ready (${"%.5f".format(fix.lat)}, ${"%.5f".format(fix.lng)})..."
+      detectedAddress = "${"%.5f".format(fix.lat)}, ${"%.5f".format(fix.lng)}..."
     }
     if (!isFinal) return
 
@@ -328,7 +330,10 @@ class MainScreenViewModel(
       duplicateMatch = repo.checkNearbyDuplicate(fix.lat, fix.lng, s)
       refreshMapMarkers()
       if (duplicateMatch != null) {
-        toastMessage = "🚫 Already Surveyed (${duplicateMatch?.poleId} · ${duplicateMatch?.distanceMeters}m)"
+        toastMessage = t(
+          "Already Surveyed (${duplicateMatch?.poleId} · ${duplicateMatch?.distanceMeters}m)",
+          "ஏற்கனவே கணக்கெடுக்கப்பட்டது (${duplicateMatch?.poleId} · ${duplicateMatch?.distanceMeters} மீ)"
+        )
       }
     }
   }
@@ -348,7 +353,7 @@ class MainScreenViewModel(
     val fix = currentFix ?: return
     val pole = selectedPoleType ?: return
     if (duplicateMatch != null) {
-      toastMessage = "🚫 Already registered nearby — re-survey blocked"
+      toastMessage = t("Already registered nearby — re-survey blocked", "அருகிலேயே ஏற்கனவே உள்ளது — மீண்டும் எடுக்க முடியாது")
       return
     }
     if (isSubmitting) return
@@ -382,19 +387,22 @@ class MainScreenViewModel(
         if (!out.ok) {
           if (out.unpublished) {
             isUnpublishedPaused = true
-            unpublishReason = out.error.ifBlank { "App paused by Admin" }
+            unpublishReason = out.error.ifBlank { t("App paused by Admin", "நிர்வாகியால் செயலி நிறுத்தப்பட்டுள்ளது") }
             return@launch
           }
           if (out.duplicate) {
             duplicateMatch = NearbyPoleMatch(out.poleId.ifBlank { "Registered" }, pole.key, 0.0, false)
-            toastMessage = "🚫 ${out.error.ifBlank { "Already surveyed nearby" }}"
+            toastMessage = t("Already surveyed nearby", "அருகிலேயே ஏற்கனவே கணக்கெடுக்கப்பட்டது")
             return@launch
           }
-          throw IllegalStateException(out.error.ifBlank { "Network error" })
+          throw IllegalStateException(out.error.ifBlank { t("Network error", "இணையப் பிழை") })
         }
         lastSubmittedSteps = stepSnapshot.totalSteps
         if (out.nextPoleId.isNotBlank()) nextPoleSerial = out.nextPoleId
-        toastMessage = "✓ ${out.poleId} Saved! + ₹${"%.2f".format(out.giftAwarded)} Gift"
+        toastMessage = t(
+          "${out.poleId} Saved! + ₹${"%.2f".format(out.giftAwarded)} Gift",
+          "${out.poleId} சேமிக்கப்பட்டது! + ₹${"%.2f".format(out.giftAwarded)} பரிசு"
+        )
         resetFormAfterSubmit()
         refreshSurveyorDashboard(silent = true)
         refreshMapMarkers()
@@ -403,7 +411,7 @@ class MainScreenViewModel(
         repo.saveOfflineQueue(updated)
         offlineQueue = updated
         lastSubmittedSteps = stepSnapshot.totalSteps
-        toastMessage = "Saved Offline — Will auto-sync when online"
+        toastMessage = t("Saved Offline — Will auto-sync when online", "ஆஃப்லைனில் சேமிக்கப்பட்டது — இணையம் வந்ததும் தானாக இணையும்")
         resetFormAfterSubmit()
       } finally {
         isSubmitting = false
@@ -447,9 +455,9 @@ class MainScreenViewModel(
         refreshNextPole()
         refreshMapMarkers()
         refreshSurveyorDashboard(silent = true)
-        if (!silent) toastMessage = "Synced $synced offline pole(s)!"
+        if (!silent) toastMessage = t("Synced $synced offline pole(s)!", "$synced நிலுவைக் கம்பங்கள் இணைக்கப்பட்டன!")
       } else if (!silent && remaining.isNotEmpty()) {
-        toastMessage = "Still offline — ${remaining.size} pending"
+        toastMessage = t("Still offline — ${remaining.size} pending", "இணையம் இல்லை — ${remaining.size} நிலுவையில்")
       }
     }
   }
@@ -488,9 +496,9 @@ class MainScreenViewModel(
       } catch (u: SurveyRepository.AppUnpublishedException) {
         appConfig = u.config
         isUnpublishedPaused = true
-        unpublishReason = u.message ?: "App paused by Admin"
-      } catch (t: Throwable) {
-        if (!silent) toastMessage = "Offline — showing cached dashboard"
+        unpublishReason = u.message ?: t("App paused by Admin", "நிர்வாகியால் செயலி நிறுத்தப்பட்டுள்ளது")
+      } catch (tErr: Throwable) {
+        if (!silent) toastMessage = t("Offline — showing cached dashboard", "ஆஃப்லைன் — சேமித்த விவரம் காட்டப்படுகிறது")
       }
     }
   }
@@ -514,26 +522,26 @@ class MainScreenViewModel(
     val s = session ?: return
     val price = priceText.toDoubleOrNull() ?: 0.0
     if (!productUrl.startsWith("http://") && !productUrl.startsWith("https://")) {
-      toastMessage = "Valid product URL (https://...) required"
+      toastMessage = t("Valid product URL (https://...) required", "சரியான இணைய இணைப்பு தேவை")
       return
     }
     if (price <= 0) {
-      toastMessage = "Enter valid price (> ₹0)"
+      toastMessage = t("Enter valid price (> ₹0)", "சரியான விலையை உள்ளிடவும் (> ₹0)")
       return
     }
     if (addr.receiverMobile.length < 10 || addr.deliveryAddress.isBlank() || addr.deliveryPincode.length < 6) {
-      toastMessage = "Enter valid 10-digit mobile, address & 6-digit pincode"
+      toastMessage = t("Enter valid 10-digit mobile, address & 6-digit pincode", "10-இலக்க எண், முகவரி & 6-இலக்க அஞ்சல் குறியீடு தேவை")
       return
     }
     viewModelScope.launch {
       try {
-        repo.requestGiftOrder(s, platform, productUrl.trim(), productName.trim().ifBlank { "Gift Item" }, price, addr)
+        repo.requestGiftOrder(s, platform, productUrl.trim(), productName.trim().ifBlank { t("Gift Item", "பரிசு பொருள்") }, price, addr)
         deliveryBook = addr
-        toastMessage = "✓ Gift Order Request sent to Admin!"
+        toastMessage = t("Gift Order Request sent to Admin!", "பரிசு ஆர்டர் கோரிக்கை நிர்வாகிக்கு அனுப்பப்பட்டது!")
         refreshSurveyorDashboard(silent = true)
         onSuccess()
-      } catch (t: Throwable) {
-        toastMessage = t.message ?: "Order request failed"
+      } catch (tErr: Throwable) {
+        toastMessage = tErr.message ?: t("Order request failed", "ஆர்டர் கோரிக்கை தோல்வி")
       }
     }
   }
@@ -543,10 +551,10 @@ class MainScreenViewModel(
     viewModelScope.launch {
       try {
         repo.cancelGiftOrder(s, order.giftRequestId)
-        toastMessage = "Order cancelled & balance released"
+        toastMessage = t("Order cancelled & balance released", "ஆர்டர் ரத்து செய்யப்பட்டுத் தொகை திரும்பப் பெறப்பட்டது")
         refreshSurveyorDashboard(silent = true)
-      } catch (t: Throwable) {
-        toastMessage = t.message ?: "Cancel failed"
+      } catch (tErr: Throwable) {
+        toastMessage = tErr.message ?: t("Cancel failed", "ரத்து செய்ய முடியவில்லை")
       }
     }
   }

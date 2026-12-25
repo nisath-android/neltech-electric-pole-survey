@@ -128,6 +128,9 @@ function doGet(e) {
       assertAdminPin_(p.adminPin);
       return jsonResponse_(getAdminGiftOrders_());
     }
+    if (action === 'extractProduct') {
+      return jsonResponse_(extractProductInfo_(p.url || p.text || ''));
+    }
 
     return HtmlService.createHtmlOutputFromFile('Index')
       .setTitle('NelTech Electric Pole Survey')
@@ -1413,3 +1416,158 @@ function haversineMeters_(lat1, lng1, lat2, lng2) {
 function roundInr_(n) { return Math.round(Number(n || 0) * 100) / 100; }
 function sanitizeText_(v) { return (v === undefined || v === null) ? '' : String(v).trim(); }
 function jsonResponse_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
+
+function extractProductInfo_(rawInput) {
+  const raw = sanitizeText_(rawInput);
+  const urlMatch = raw.match(/https?:\/\/[^\s"'<>]+/i);
+  const targetUrl = urlMatch ? urlMatch[0] : raw;
+  if (!/^https?:\/\/.+/i.test(targetUrl)) {
+    throw new Error('Valid http/https product URL required');
+  }
+
+  let platform = detectPlatform_('', targetUrl);
+  let resolvedUrl = targetUrl;
+  let productName = '';
+  let price = 0;
+
+  // Check if pasted share text already contains ₹ price
+  const sharePriceMatch = raw.match(/(?:₹|Rs\.?|INR)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i);
+  if (sharePriceMatch) {
+    price = roundInr_(Number(sharePriceMatch[1].replace(/,/g, '')));
+  }
+
+  try {
+    const resp = UrlFetchApp.fetch(targetUrl, {
+      followRedirects: true,
+      muteHttpExceptions: true,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-IN,en;q=0.9'
+      }
+    });
+    const html = resp.getContentText() || '';
+    const ogUrl = matchMetaContent_(html, 'og:url') || matchCanonicalHref_(html);
+    if (ogUrl && /^https?:\/\//i.test(ogUrl)) resolvedUrl = ogUrl;
+    platform = detectPlatform_('', resolvedUrl + ' ' + targetUrl);
+
+    // 1. Try JSON-LD Product schema
+    const ldBlocks = html.match(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi) || [];
+    for (let i = 0; i < ldBlocks.length; i++) {
+      const inner = ldBlocks[i].replace(/^<script[^>]*>/i, '').replace(/<\/script>$/i, '').trim();
+      try {
+        const parsed = JSON.parse(inner);
+        const list = Array.isArray(parsed) ? parsed : [parsed];
+        for (let j = 0; j < list.length; j++) {
+          const item = list[j];
+          if (item && (String(item['@type'] || '').toLowerCase().indexOf('product') !== -1 || item.offers)) {
+            if (!productName && item.name) productName = decodeHtmlEntities_(sanitizeText_(item.name));
+            const offers = Array.isArray(item.offers) ? item.offers[0] : item.offers;
+            const pVal = offers && (offers.price || offers.lowPrice || (offers.priceSpecification && offers.priceSpecification.price));
+            if (pVal && !price) price = roundInr_(Number(String(pVal).replace(/[^0-9.]/g, '')));
+          }
+        }
+      } catch (ignore) {}
+    }
+
+    // 2. Amazon / Flipkart / Meesho / OpenGraph selectors
+    if (!productName) {
+      const amzTitle = html.match(/id=["']productTitle["'][^>]*>([\s\S]*?)<\/span>/i);
+      const ogTitle = matchMetaContent_(html, 'og:title') || matchMetaName_(html, 'title');
+      const docTitle = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const cand = amzTitle ? amzTitle[1] : (ogTitle || (docTitle ? docTitle[1] : ''));
+      productName = cleanProductTitle_(decodeHtmlEntities_(cand.replace(/<[^>]+>/g, ' ')));
+    }
+
+    if (!price) {
+      const pricePatterns = [
+        /<meta[^>]+(?:property|name)=["']product:price:amount["'][^>]+content=["']([0-9.,]+)["']/i,
+        /<meta[^>]+itemprop=["']price["'][^>]+content=["']([0-9.,]+)["']/i,
+        /class=["'][^"']*a-price-whole[^"']*["'][^>]*>\s*([0-9,]+)/i,
+        /"priceAmount"\s*:\s*"?([0-9]+(?:\.[0-9]{1,2})?)"?/i,
+        /"selling_price"\s*:\s*([0-9]+(?:\.[0-9]{1,2})?)/i,
+        /"finalPrice"\s*:\s*(?:\{"value"\s*:)?\s*([0-9]+(?:\.[0-9]{1,2})?)/i,
+        /(?:₹|&#8377;|Rs\.?)\s*([1-9][0-9,]*(?:\.[0-9]{1,2})?)/i
+      ];
+      for (let i = 0; i < pricePatterns.length; i++) {
+        const m = html.match(pricePatterns[i]);
+        if (m && m[1]) {
+          const parsedPrice = roundInr_(Number(m[1].replace(/,/g, '')));
+          if (parsedPrice > 0 && parsedPrice < 1000000) {
+            price = parsedPrice;
+            break;
+          }
+        }
+      }
+    }
+  } catch (ignore) {}
+
+  // 3. Slug fallback if HTML blocked by bot protection
+  if (!productName) {
+    productName = extractProductNameFromSlug_(resolvedUrl) || extractProductNameFromSlug_(targetUrl);
+  }
+
+  return {
+    ok: true,
+    platform: platform,
+    productName: productName,
+    price: price,
+    resolvedUrl: resolvedUrl
+  };
+}
+
+function matchMetaContent_(html, propName) {
+  const r = new RegExp('<meta[^>]+property=["\']' + propName + '["\'][^>]+content=["\']([^"\']+)["\']', 'i');
+  const m = html.match(r);
+  if (m) return m[1];
+  const r2 = new RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']' + propName + '["\']', 'i');
+  const m2 = html.match(r2);
+  return m2 ? m2[1] : '';
+}
+
+function matchMetaName_(html, name) {
+  const r = new RegExp('<meta[^>]+name=["\']' + name + '["\'][^>]+content=["\']([^"\']+)["\']', 'i');
+  const m = html.match(r);
+  return m ? m[1] : '';
+}
+
+function matchCanonicalHref_(html) {
+  const m = html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"\']+)["']/i);
+  return m ? m[1] : '';
+}
+
+function decodeHtmlEntities_(s) {
+  return sanitizeText_(s)
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ');
+}
+
+function cleanProductTitle_(t) {
+  return sanitizeText_(t)
+    .replace(/^Buy\s+/i, '')
+    .replace(/\s+Online at Best Price.*$/i, '')
+    .replace(/\s*[-:|]\s*(?:Amazon\.in|Flipkart\.com|Meesho).*$/i, '')
+    .replace(/^(?:Amazon\.in|Flipkart\.com|Meesho)\s*[-:|]\s*/i, '')
+    .slice(0, 120)
+    .trim();
+}
+
+function extractProductNameFromSlug_(u) {
+  try {
+    const clean = u.split('?')[0].split('#')[0];
+    const segs = clean.replace(/^https?:\/\/[^/]+/i, '').split('/').filter(Boolean);
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      if (seg === 'dp' || seg === 'gp' || seg === 'p' || seg === 'product' || seg === 's') continue;
+      if (/^[A-Z0-9]{8,}$/.test(seg) || /^itm[a-z0-9]+$/i.test(seg)) continue;
+      if (seg.indexOf('-') !== -1 && seg.length > 5) {
+        return decodeURIComponent(seg).replace(/[-_+]+/g, ' ').replace(/\b\w/g, function(c) { return c.toUpperCase(); }).slice(0, 100).trim();
+      }
+    }
+  } catch (ignore) {}
+  return '';
+}

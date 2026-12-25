@@ -1,6 +1,7 @@
 package com.example.neltechpolesurvey.data
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -12,6 +13,14 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import androidx.activity.result.IntentSenderRequest
+import androidx.core.location.LocationManagerCompat
+import com.google.android.gms.common.api.ResolvableApiException
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.LocationSettingsRequest
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import kotlin.math.sqrt
 
 data class StepSensorSnapshot(
@@ -90,6 +99,45 @@ class StepSensorTracker(context: Context) : SensorEventListener {
 }
 
 object FastLocationFetcher {
+  fun isLocationEnabled(context: Context): Boolean {
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
+    return LocationManagerCompat.isLocationEnabled(lm)
+  }
+
+  /**
+   * Checks whether system location toggle is ON. If OFF, invokes Android's 1-tap
+   * "Turn on device location?" dialog via Play Services SettingsClient (or falls back
+   * to Location Source Settings if unavailable).
+   */
+  fun ensureLocationEnabled(
+    activity: Activity,
+    onEnabled: () -> Unit,
+    onResolutionRequired: (IntentSenderRequest) -> Unit,
+    onSettingsFallback: () -> Unit
+  ) {
+    if (isLocationEnabled(activity)) {
+      onEnabled()
+      return
+    }
+    val locReq = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000L).build()
+    val settingsReq = LocationSettingsRequest.Builder()
+      .addLocationRequest(locReq)
+      .setAlwaysShow(true)
+      .build()
+    LocationServices.getSettingsClient(activity)
+      .checkLocationSettings(settingsReq)
+      .addOnSuccessListener { onEnabled() }
+      .addOnFailureListener { ex ->
+        if (ex is ResolvableApiException) {
+          runCatching {
+            onResolutionRequired(IntentSenderRequest.Builder(ex.resolution).build())
+          }.onFailure { onSettingsFallback() }
+        } else {
+          onSettingsFallback()
+        }
+      }
+  }
+
   @SuppressLint("MissingPermission")
   fun fetchFastLocation(
     context: Context,
@@ -105,7 +153,7 @@ object FastLocationFetcher {
 
     val gpsOn = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
     val netOn = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
-    if (!gpsOn && !netOn) {
+    if (!gpsOn && !netOn && !isLocationEnabled(context)) {
       onError("Please turn ON GPS / Location")
       return
     }
@@ -121,15 +169,17 @@ object FastLocationFetcher {
       onPreviewFix(toFix(candidates, isCachedPreview = true))
     }
 
-    // 2. Concurrent fresh fix across GPS + Network (auto stops after best fix or 6.5s timeout)
+    // 2. Concurrent fresh fix across FusedLocation + GPS + Network (auto stops after best fix or 6.5s timeout)
     var settled = false
     val handler = android.os.Handler(Looper.getMainLooper())
     var bestFresh: Location? = null
     val listeners = mutableListOf<LocationListener>()
+    val cts = CancellationTokenSource()
 
     fun finishWith(loc: Location?) {
       if (settled) return
       settled = true
+      runCatching { cts.cancel() }
       listeners.forEach { runCatching { lm.removeUpdates(it) } }
       if (loc != null) {
         onFinalFix(toFix(loc, isCachedPreview = false))
@@ -142,6 +192,23 @@ object FastLocationFetcher {
 
     val timeoutRunnable = Runnable { finishWith(bestFresh) }
     handler.postDelayed(timeoutRunnable, 6500L)
+
+    // FusedLocationProviderClient grabs indoor/outdoor fix fast right after turning GPS ON
+    runCatching {
+      val fused = LocationServices.getFusedLocationProviderClient(context)
+      fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
+        .addOnSuccessListener { loc ->
+          if (loc != null) {
+            if (bestFresh == null || loc.accuracy < (bestFresh?.accuracy ?: Float.MAX_VALUE)) {
+              bestFresh = loc
+            }
+            if (loc.accuracy <= 25f) {
+              handler.removeCallbacks(timeoutRunnable)
+              finishWith(loc)
+            }
+          }
+        }
+    }
 
     listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { provider ->
       if (!lm.isProviderEnabled(provider)) return@forEach

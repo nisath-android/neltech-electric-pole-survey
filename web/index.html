@@ -92,11 +92,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
       <div class="logo">⚡</div>
       <div>
         <div class="brand-title" id="appTitle">NelTech Pole Survey</div>
-        <div class="brand-sub" id="appSub">மின்கம்பம் கணக்கெடுப்பு</div>
+        <div class="brand-sub" id="appSub">Field Survey &amp; Rewards</div>
       </div>
     </div>
     <div class="top-pills">
-      <button class="pill-btn" id="langToggleBtn" type="button">தமிழ் / EN</button>
+      <button class="pill-btn" id="langToggleBtn" type="button">🌐 தமிழ்</button>
       <button class="pill-btn hide" id="notifTopBtn" type="button">🔔 <span id="notifBadge">0</span></button>
       <button class="pill-btn hide" id="logoutBtn" type="button">Logout</button>
     </div>
@@ -114,13 +114,13 @@ button:disabled{opacity:.5;cursor:not-allowed}
         <button class="btn-sm" id="roleAdminBtn" type="button">🛡 Admin</button>
       </div>
       <div id="surveyorLoginFields">
-        <div class="field"><label for="loginEmail">Phone Email / மின்னஞ்சல் (Optional)</label><input class="input" id="loginEmail" type="email" autocomplete="email" placeholder="surveyor@gmail.com"></div>
-        <div class="field"><label for="loginName">Surveyor Name / பெயர்</label><input class="input" id="loginName" placeholder="Kumar"></div>
-        <div class="field"><label for="loginPhone">Mobile Number / கைபேசி எண்</label><input class="input" id="loginPhone" inputmode="numeric" maxlength="10" placeholder="9876543210"></div>
-        <div class="field"><label for="loginPin">4-Digit PIN</label><input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="1234"></div>
+        <div class="field"><label for="loginEmail" id="lblLoginEmail">Phone Email (Optional)</label><input class="input" id="loginEmail" type="email" autocomplete="email" placeholder="name@gmail.com"></div>
+        <div class="field"><label for="loginName" id="lblLoginName">Surveyor Name</label><input class="input" id="loginName" placeholder="Kumar"></div>
+        <div class="field"><label for="loginPhone" id="lblLoginPhone">Mobile Number</label><input class="input" id="loginPhone" inputmode="numeric" maxlength="10" placeholder="9876543210"></div>
+        <div class="field"><label for="loginPin" id="lblLoginPin">4-Digit PIN</label><input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="1234"></div>
       </div>
       <div id="adminLoginFields" class="hide">
-        <div class="field"><label for="adminPinInput">Admin PIN</label><input class="input" id="adminPinInput" type="password" inputmode="numeric" placeholder="Enter Admin PIN"></div>
+        <div class="field"><label for="adminPinInput" id="lblAdminPin">Admin PIN</label><input class="input" id="adminPinInput" type="password" inputmode="numeric" placeholder="••••"></div>
       </div>
       <button class="big-btn" id="loginSubmitBtn" type="button">Continue →</button>
     </div>
@@ -130,7 +130,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
   <section id="unpublishedView" class="hide">
     <div class="card" style="text-align:center;padding:24px 18px">
       <div style="font-size:38px;margin-bottom:8px">⏸️</div>
-      <h2 style="margin:0 0 8px">App Paused by Admin</h2>
+      <h2 style="margin:0 0 8px" id="pausedHeading">App Paused by Admin</h2>
       <p id="unpublishedReasonText" style="color:var(--muted);margin:0 0 16px">App is temporarily paused for maintenance.</p>
       <div class="row" style="justify-content:center">
         <button class="big-btn" id="retryAppStatusBtn" type="button" style="flex:1">↻ Check Again</button>
@@ -156,26 +156,26 @@ button:disabled{opacity:.5;cursor:not-allowed}
       <div class="card">
         <div class="map-box" id="osmMap"></div>
         <div class="map-legend">
-          <span>🟢 Registered Pole</span>
-          <span>🟡 Offline Pending</span>
-          <span>🔵 My Location</span>
+          <span id="legendPole">🟢 Pole</span>
+          <span id="legendPending">🟡 Pending</span>
+          <span id="legendMe">🔵 Me</span>
           <span class="spacer"></span>
           <button class="btn-sm" id="openLocDetailsBtn" type="button" style="min-height:30px;padding:4px 9px;font-size:11px">📊 Accuracy &amp; Steps</button>
         </div>
       </div>
 
       <div class="card">
-        <button class="big-btn yellow" id="getLocBtn" type="button">📍 Get Current Location / இடம் எடு</button>
+        <button class="big-btn yellow" id="getLocBtn" type="button">📍 Get Current Location</button>
         <div class="addr-box">
           <div class="addr-title"><span id="addrLabel">Detected Address</span><span id="accBadge"></span></div>
           <div class="addr-text" id="detectedAddrText">Tap "Get Current Location" above</div>
         </div>
         <div class="dup-banner ok hide" id="dupStatusBanner"></div>
 
-        <div style="margin-top:14px;font-weight:800;font-size:14px" id="selectPoleLabel">Select Electric Pole Type / கம்பத்தின் வகை</div>
+        <div style="margin-top:14px;font-weight:800;font-size:14px" id="selectPoleLabel">Select Electric Pole Type</div>
         <div class="pole-grid" id="poleTypeGrid"></div>
 
-        <button class="big-btn" id="submitPoleBtn" type="button" style="margin-top:14px" disabled>✓ Submit Survey / சேமி</button>
+        <button class="big-btn" id="submitPoleBtn" type="button" style="margin-top:14px" disabled>✓ Submit Survey</button>
       </div>
     </div>
 
@@ -184,38 +184,38 @@ button:disabled{opacity:.5;cursor:not-allowed}
       <div class="card">
         <div class="row" style="justify-content:space-between;margin-bottom:10px">
           <div>
-            <div style="font-size:12px;font-weight:800;color:var(--primary)">SALARY OVERVIEW / சம்பள விவரம்</div>
+            <div style="font-size:12px;font-weight:800;color:var(--primary)" id="salaryOverviewHeading">SALARY OVERVIEW</div>
             <div style="font-size:13px;color:var(--muted)" id="dashSurveyorTitle">Surveyor</div>
           </div>
           <button class="btn-sm soft" id="refreshDashBtn" type="button">↻ Refresh</button>
         </div>
         <div class="stat-grid">
-          <div class="stat-box"><small>Monthly Salary</small><strong id="salMonthly">₹0</strong></div>
-          <div class="stat-box"><small>Paid / வழங்கப்பட்டது</small><strong id="salPaid" style="color:var(--primary)">₹0</strong></div>
-          <div class="stat-box"><small>Pending / நிலுவை</small><strong id="salPending" style="color:#B45309">₹0</strong></div>
-          <div class="stat-box"><small>Total / Today Poles</small><strong id="dashPoleCounts">0 / 0</strong></div>
+          <div class="stat-box"><small id="lblSalMonthly">Monthly Salary</small><strong id="salMonthly">₹0</strong></div>
+          <div class="stat-box"><small id="lblSalPaid">Paid</small><strong id="salPaid" style="color:var(--primary)">₹0</strong></div>
+          <div class="stat-box"><small id="lblSalPending">Pending</small><strong id="salPending" style="color:#B45309">₹0</strong></div>
+          <div class="stat-box"><small id="lblPoleCounts">Total / Today Poles</small><strong id="dashPoleCounts">0 / 0</strong></div>
         </div>
         <div class="row" style="margin-top:10px">
           <button class="btn-sm soft" id="openSalarySheetBtn" type="button">💰 Salary Details</button>
           <button class="btn-sm" id="openHistorySheetBtn" type="button">📜 Survey History</button>
-          <button class="btn-sm" id="openNotifSheetBtn" type="button">🔔 Notifications (<span id="notifInlineCount">0</span>)</button>
+          <button class="btn-sm" id="openNotifSheetBtn" type="button">🔔 <span id="lblNotifsBtn">Notifications</span> (<span id="notifInlineCount">0</span>)</button>
         </div>
       </div>
 
       <div class="card">
-        <div style="font-size:12px;font-weight:800;color:var(--primary);margin-bottom:8px">GIFT WALLET &amp; ORDERS / பரிசு &amp; ஆர்டர்</div>
+        <div style="font-size:12px;font-weight:800;color:var(--primary);margin-bottom:8px" id="giftWalletHeading">GIFT WALLET &amp; ORDERS</div>
         <div class="stat-grid">
-          <div class="stat-box"><small>Available Gift</small><strong id="giftAvail" style="color:var(--primary)">₹0.00</strong></div>
-          <div class="stat-box"><small>Reserved / Spent</small><strong id="giftResSpent">₹0 / ₹0</strong></div>
+          <div class="stat-box"><small id="lblGiftAvail">Available Gift</small><strong id="giftAvail" style="color:var(--primary)">₹0.00</strong></div>
+          <div class="stat-box"><small id="lblGiftResSpent">Reserved / Spent</small><strong id="giftResSpent">₹0 / ₹0</strong></div>
         </div>
         <div class="row" style="margin-top:10px">
-          <a class="btn-sm" href="https://www.amazon.in" target="_blank" rel="noopener noreferrer">🛒 Amazon</a>
-          <a class="btn-sm" href="https://www.flipkart.com" target="_blank" rel="noopener noreferrer">🛍 Flipkart</a>
-          <a class="btn-sm" href="https://www.meesho.com" target="_blank" rel="noopener noreferrer">🎁 Meesho</a>
+          <a class="btn-sm" id="shopAmazonBtn" href="https://www.amazon.in" target="_blank" rel="noopener noreferrer">🛒 Amazon</a>
+          <a class="btn-sm" id="shopFlipkartBtn" href="https://www.flipkart.com" target="_blank" rel="noopener noreferrer">🛍 Flipkart</a>
+          <a class="btn-sm" id="shopMeeshoBtn" href="https://www.meesho.com" target="_blank" rel="noopener noreferrer">🎁 Meesho</a>
         </div>
         <div class="row" style="margin-top:12px">
           <button class="big-btn" id="openGiftReqBtn" type="button" style="flex:1">🎁 Request Gift Order</button>
-          <button class="big-btn soft" id="openMyOrdersBtn" type="button" style="flex:1">📦 My Gifts (<span id="myOrdersCount">0</span>)</button>
+          <button class="big-btn soft" id="openMyOrdersBtn" type="button" style="flex:1">📦 <span id="lblMyGiftsBtn">My Gifts</span> (<span id="myOrdersCount">0</span>)</button>
         </div>
       </div>
     </div>
@@ -226,14 +226,14 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <div id="admPage1">
       <div class="card">
         <div class="row" style="justify-content:space-between;margin-bottom:10px">
-          <strong style="color:var(--primary)">🛡 ADMIN OVERVIEW</strong>
+          <strong style="color:var(--primary)" id="admOverviewHeading">🛡 ADMIN OVERVIEW</strong>
           <button class="btn-sm soft" id="adminRefreshBtn" type="button">↻ Refresh</button>
         </div>
         <div class="stat-grid">
-          <div class="stat-box"><small>Total / Today Poles</small><strong id="admPolesStat">0 / 0</strong></div>
-          <div class="stat-box"><small>Surveyors</small><strong id="admSurveyorsStat">0</strong></div>
-          <div class="stat-box"><small>Pending Salary</small><strong id="admSalaryStat">₹0</strong></div>
-          <div class="stat-box"><small>Gift Requests</small><strong id="admOrdersStat">0</strong></div>
+          <div class="stat-box"><small id="lblAdmPoles">Total / Today Poles</small><strong id="admPolesStat">0 / 0</strong></div>
+          <div class="stat-box"><small id="lblAdmSurveyors">Surveyors</small><strong id="admSurveyorsStat">0</strong></div>
+          <div class="stat-box"><small id="lblAdmSalary">Pending Salary</small><strong id="admSalaryStat">₹0</strong></div>
+          <div class="stat-box"><small id="lblAdmOrders">Gift Requests</small><strong id="admOrdersStat">0</strong></div>
         </div>
         <div class="row" style="margin-top:10px;align-items:center">
           <button class="btn-sm primary" id="admSendNotifBtn" type="button">📣 Notify Surveyors</button>
@@ -245,7 +245,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
         <div class="map-box" id="adminOsmMap"></div>
       </div>
       <div class="card">
-        <strong style="display:block;margin-bottom:8px">Surveyors &amp; Salary Management</strong>
+        <strong style="display:block;margin-bottom:8px" id="admSurveyorsHeading">Surveyors &amp; Salary</strong>
         <div id="adminSurveyorList"></div>
       </div>
     </div>
@@ -253,8 +253,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <div id="admPage2" class="hide">
       <div class="card">
         <div class="row" style="justify-content:space-between;margin-bottom:10px">
-          <strong style="color:var(--primary)">🎁 GIFT ORDERS &amp; TRACKING ENGINE</strong>
-          <button class="btn-sm soft" id="admPollGmailBtn" type="button">✉ Sync Gmail Status</button>
+          <strong style="color:var(--primary)" id="admOrdersHeading">🎁 GIFT ORDERS &amp; TRACKING</strong>
+          <button class="btn-sm soft" id="admPollGmailBtn" type="button">✉ Sync Gmail</button>
         </div>
         <div id="adminOrdersList"></div>
       </div>
