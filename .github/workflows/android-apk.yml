@@ -1,0 +1,80 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "android/**"
+      - ".github/workflows/android-apk.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "android/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "android-apk-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK & licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Debug APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare named APK file
+        run: |
+          mkdir -p ../dist
+          cp app/build/outputs/apk/debug/app-debug.apk ../dist/neltech-electric-pole-survey-debug.apk
+          ls -lh ../dist/neltech-electric-pole-survey-debug.apk
+
+      - name: Upload APK as GitHub Actions Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neltech-electric-pole-survey-debug-apk
+          path: dist/neltech-electric-pole-survey-debug.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish APK to GitHub Release (latest)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view latest --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload latest ../dist/neltech-electric-pole-survey-debug.apk \
+              --repo "${{ github.repository }}" --clobber
+            gh release edit latest \
+              --repo "${{ github.repository }}" \
+              --notes "Latest automated Android APK build from main commit ${{ github.sha }}."
+          else
+            gh release create latest ../dist/neltech-electric-pole-survey-debug.apk \
+              --repo "${{ github.repository }}" \
+              --title "NelTech Electric Pole Survey APK (Latest)" \
+              --notes "Latest automated Android APK build from main commit ${{ github.sha }}."
+          fi
