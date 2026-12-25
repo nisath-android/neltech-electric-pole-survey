@@ -11,8 +11,8 @@ android {
     applicationId = "com.neltech.polesurvey"
     minSdk = 24
     targetSdk = 36
-    versionCode = 8
-    versionName = "2.7.0"
+    versionCode = 9
+    versionName = "2.8.0"
   }
 
   buildTypes {

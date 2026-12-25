@@ -190,7 +190,18 @@ data class UiStrings(
   val noMessagesYet: String,
   val noThreadsYet: String,
   val adminDevicesTitle: String,
-  val removeDeviceBtn: String
+  val removeDeviceBtn: String,
+  val profileBtn: String,
+  val profileTitle: String,
+  val accountDetailsHeader: String,
+  val savedDeliveryHeader: String,
+  val saveProfileBtn: String,
+  val profileSavedMsg: String,
+  val testTrayNotifBtn: String,
+  val notifSentPreviewMsg: String,
+  val backWord: String,
+  val notifQuickSurveyBtn: String,
+  val notifGiftsBtn: String
 ) {
   fun poleName(pt: PoleType): String = when (pt) {
     PoleType.CONCRETE -> if (isTamil) "கான்கிரீட் மின்கம்பம்" else "Concrete Pole"
@@ -241,7 +252,7 @@ data class UiStrings(
 object AppStrings {
   private val english = UiStrings(
     isTamil = false,
-    appTitle = "NelTech Pole Survey",
+    appTitle = "EPO SURVEY",
     appSubtitle = "Field Survey & Rewards",
     langBadge = "EN",
     logout = "Logout",
@@ -423,12 +434,23 @@ object AppStrings {
     noMessagesYet = "No messages yet. Ask your question below.",
     noThreadsYet = "No surveyor enquiries yet.",
     adminDevicesTitle = "Active Admin Devices",
-    removeDeviceBtn = "Remove"
+    removeDeviceBtn = "Remove",
+    profileBtn = "Profile",
+    profileTitle = "My Profile",
+    accountDetailsHeader = "ACCOUNT DETAILS",
+    savedDeliveryHeader = "SAVED DELIVERY ADDRESS",
+    saveProfileBtn = "Save Profile & Address",
+    profileSavedMsg = "Profile & delivery address saved!",
+    testTrayNotifBtn = "Preview Custom Tray Notification",
+    notifSentPreviewMsg = "Custom notification sent to tray!",
+    backWord = "Back",
+    notifQuickSurveyBtn = "Quick Survey",
+    notifGiftsBtn = "Gift Orders"
   )
 
   private val tamil = UiStrings(
     isTamil = true,
-    appTitle = "நெல்டெக் மின்கம்பம்",
+    appTitle = "EPO SURVEY",
     appSubtitle = "கள கணக்கெடுப்பு & பரிசுகள்",
     langBadge = "தமிழ்",
     logout = "வெளியேறு",
@@ -610,7 +632,18 @@ object AppStrings {
     noMessagesYet = "இதுவரை செய்திகள் இல்லை. கீழே கேட்கவும்.",
     noThreadsYet = "இதுவரை விசாரணைகள் இல்லை.",
     adminDevicesTitle = "உள்நுழைந்த நிர்வாகி சாதனங்கள்",
-    removeDeviceBtn = "நீக்கு"
+    removeDeviceBtn = "நீக்கு",
+    profileBtn = "சுயவிவரம்",
+    profileTitle = "என் சுயவிவரம்",
+    accountDetailsHeader = "கணக்கு விவரங்கள்",
+    savedDeliveryHeader = "சேமித்த டெலிவரி முகவரி",
+    saveProfileBtn = "சுயவிவரம் & முகவரியை சேமி",
+    profileSavedMsg = "சுயவிவரம் & டெலிவரி முகவரி சேமிக்கப்பட்டது!",
+    testTrayNotifBtn = "அறிவிப்பு விட்ஜெட் முன்னோட்டம்",
+    notifSentPreviewMsg = "தனிப்பயன் அறிவிப்பு அறிவிப்புப் பட்டியில் அனுப்பப்பட்டது!",
+    backWord = "பின்செல்",
+    notifQuickSurveyBtn = "கணக்கெடுப்பு",
+    notifGiftsBtn = "பரிசுகள்"
   )
 
   fun forLang(lang: String): UiStrings = if (lang == "ta") tamil else english

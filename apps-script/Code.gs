@@ -47,7 +47,8 @@ const SURVEYOR_HEADERS = [
   'Surveyor ID', 'Name', 'Phone', 'PIN', 'Active',
   'Monthly Salary (INR)', 'Paid Salary (INR)', 'Pending Salary (INR)',
   'Salary Note', 'Last Paid At', 'Updated At',
-  'Email', 'Device Model', 'Device OS', 'App Version', 'Device ID'
+  'Email', 'Device Model', 'Device OS', 'App Version', 'Device ID',
+  'Delivery Receiver', 'Delivery Mobile', 'Delivery Address', 'Delivery Pincode'
 ];
 
 const GIFT_HEADERS = [
@@ -147,7 +148,7 @@ function doGet(e) {
     }
 
     return HtmlService.createHtmlOutputFromFile('Index')
-      .setTitle('NelTech Electric Pole Survey')
+      .setTitle('EPO SURVEY')
       .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   } catch (err) {
@@ -162,6 +163,7 @@ function doPost(e) {
     const action = sanitizeText_(payload.action);
 
     if (action === 'loginSurveyor') return jsonResponse_(loginSurveyor_(payload));
+    if (action === 'updateProfile') return jsonResponse_(updateSurveyorProfile_(payload));
     if (action === 'loginAdmin') return jsonResponse_(loginAdmin_(payload));
     if (action === 'logoutAdmin') return jsonResponse_(logoutAdmin_(payload));
     if (action === 'adminRemoveDevice') return jsonResponse_(adminRemoveDevice_(payload));
@@ -347,13 +349,14 @@ function loginSurveyor_(payload) {
       const sid = 'SRV-' + (rows.length + 1).toString().padStart(3, '0');
       const newRow = [
         sid, name, phone, pin || '1234', 'TRUE', 0, 0, 0, 'Not set yet', '', nowIso,
-        email, deviceModel, deviceOs, appVersion, deviceId
+        email, deviceModel, deviceOs, appVersion, deviceId, '', '', '', ''
       ];
       sheet.getRange(sheet.getLastRow() + 1, 1, 1, SURVEYOR_HEADERS.length).setValues([newRow]);
       match = {
         surveyorId: sid, name: name, phone: phone, active: true,
         email: email, deviceModel: deviceModel, deviceOs: deviceOs, appVersion: appVersion, deviceId: deviceId,
-        monthlySalary: 0, paidSalary: 0, pendingSalary: 0, salaryNote: 'Not set yet', lastPaidAt: ''
+        monthlySalary: 0, paidSalary: 0, pendingSalary: 0, salaryNote: 'Not set yet', lastPaidAt: '',
+        receiverName: '', receiverMobile: '', deliveryAddress: '', deliveryPincode: ''
       };
     }
     return {
@@ -366,7 +369,67 @@ function loginSurveyor_(payload) {
       deviceModel: match.deviceModel || '',
       deviceOs: match.deviceOs || '',
       appVersion: match.appVersion || '',
+      deliveryBook: {
+        receiverName: match.receiverName || '',
+        receiverMobile: match.receiverMobile || '',
+        deliveryAddress: match.deliveryAddress || '',
+        deliveryPincode: match.deliveryPincode || ''
+      },
       appConfig: cfg
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateSurveyorProfile_(payload) {
+  const cfg = getAppConfig_();
+  if (!cfg.published) {
+    return { ok: false, unpublished: true, error: cfg.unpublishMsg, appConfig: cfg };
+  }
+  const surveyorId = sanitizeText_(payload && payload.surveyorId);
+  const currentName = sanitizeText_(payload && (payload.currentName || payload.surveyor || payload.name));
+  const nextName = sanitizeText_(payload && payload.name);
+  const receiverName = sanitizeText_(payload && payload.receiverName) || nextName || currentName;
+  const receiverMobile = sanitizeText_(payload && payload.receiverMobile).replace(/\D+/g, '').slice(-10);
+  const deliveryAddress = sanitizeText_(payload && payload.deliveryAddress);
+  const deliveryPincode = sanitizeText_(payload && payload.deliveryPincode).replace(/\D+/g, '').slice(0, 6);
+
+  if (!surveyorId && !currentName) throw new Error('Surveyor ID or name required');
+
+  const sheet = getSurveyorSheet_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const rows = readAllSurveyors_(sheet);
+    const match = rows.find(function(r) {
+      return (surveyorId && r.surveyorId === surveyorId) || (currentName && r.name.toLowerCase() === currentName.toLowerCase());
+    });
+    if (!match) throw new Error('Surveyor record not found');
+    if (match.active === false) {
+      return { ok: false, blocked: true, error: 'Your account has been blocked by Admin.' };
+    }
+    const finalName = nextName || match.name;
+    const nowIso = new Date().toISOString();
+    if (nextName && nextName !== match.name) {
+      sheet.getRange(match.rowNum, 2).setValue(finalName);
+    }
+    sheet.getRange(match.rowNum, 11).setValue(nowIso);
+    sheet.getRange(match.rowNum, 18).setNumberFormat('@');
+    sheet.getRange(match.rowNum, 20).setNumberFormat('@');
+    sheet.getRange(match.rowNum, 17, 1, 4).setValues([[
+      receiverName, receiverMobile, deliveryAddress, deliveryPincode
+    ]]);
+    return {
+      ok: true,
+      surveyorId: match.surveyorId,
+      name: finalName,
+      deliveryBook: {
+        receiverName: receiverName,
+        receiverMobile: receiverMobile,
+        deliveryAddress: deliveryAddress,
+        deliveryPincode: deliveryPincode
+      }
     };
   } finally {
     lock.releaseLock();
@@ -872,6 +935,12 @@ function getSurveyorDashboard(surveyorId, surveyorName) {
       deviceOs: srv.deviceOs || '',
       appVersion: srv.appVersion || '',
       active: srv.active !== false
+    },
+    deliveryBook: {
+      receiverName: srv.receiverName || '',
+      receiverMobile: srv.receiverMobile || '',
+      deliveryAddress: srv.deliveryAddress || '',
+      deliveryPincode: srv.deliveryPincode || ''
     },
     stats: {
       totalPoles: totalPoles,
@@ -1738,7 +1807,11 @@ function readAllSurveyors_(sheet) {
       deviceModel: sanitizeText_(r[12]),
       deviceOs: sanitizeText_(r[13]),
       appVersion: sanitizeText_(r[14]),
-      deviceId: sanitizeText_(r[15])
+      deviceId: sanitizeText_(r[15]),
+      receiverName: sanitizeText_(r[16]),
+      receiverMobile: sanitizeText_(r[17]),
+      deliveryAddress: sanitizeText_(r[18]),
+      deliveryPincode: sanitizeText_(r[19])
     };
   }).filter(function(s) { return s.name; });
 }
@@ -1769,7 +1842,7 @@ function ensureSurveyorRecord_(name) {
   if (found) return found.surveyorId;
   const sid = 'SRV-' + (rows.length + 1).toString().padStart(3, '0');
   sheet.getRange(sheet.getLastRow() + 1, 1, 1, SURVEYOR_HEADERS.length)
-    .setValues([[sid, clean, '', '1234', 'TRUE', 0, 0, 0, 'Not set yet', '', new Date().toISOString(), '', '', '', '', '']]);
+    .setValues([[sid, clean, '', '1234', 'TRUE', 0, 0, 0, 'Not set yet', '', new Date().toISOString(), '', '', '', '', '', '', '', '', '']]);
   return sid;
 }
 

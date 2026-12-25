@@ -267,6 +267,10 @@ class SurveyRepository(private val context: Context) {
       throw SurveyorBlockedException(0, json.optString("error", "Your account has been blocked by Admin."))
     }
     if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Login failed"))
+    val book = parseDeliveryBook(json.optJSONObject("deliveryBook"))
+    if (book.deliveryAddress.isNotBlank() || book.receiverMobile.isNotBlank() || book.deliveryPincode.isNotBlank()) {
+      saveDeliveryAddress(book)
+    }
     UserSession(
       role = "SURVEYOR",
       surveyorId = json.optString("surveyorId"),
@@ -277,6 +281,50 @@ class SurveyRepository(private val context: Context) {
       deviceOs = json.optString("deviceOs", dev["deviceOs"].orEmpty()),
       appVersion = json.optString("appVersion", dev["appVersion"].orEmpty())
     )
+  }
+
+  private fun parseDeliveryBook(obj: JSONObject?): DeliveryAddressBook {
+    if (obj == null) return DeliveryAddressBook()
+    return DeliveryAddressBook(
+      receiverName = obj.optString("receiverName"),
+      receiverMobile = obj.optString("receiverMobile"),
+      deliveryAddress = obj.optString("deliveryAddress"),
+      deliveryPincode = obj.optString("deliveryPincode")
+    )
+  }
+
+  suspend fun updateSurveyorProfile(
+    session: UserSession,
+    nextName: String,
+    deliveryBook: DeliveryAddressBook
+  ): UserSession = withContext(Dispatchers.IO) {
+    val body = JSONObject().apply {
+      put("surveyorId", session.surveyorId)
+      put("currentName", session.name)
+      put("name", nextName.trim().ifBlank { session.name })
+      put("receiverName", deliveryBook.receiverName.trim())
+      put("receiverMobile", deliveryBook.receiverMobile.filter { it.isDigit() }.takeLast(10))
+      put("deliveryAddress", deliveryBook.deliveryAddress.trim())
+      put("deliveryPincode", deliveryBook.deliveryPincode.filter { it.isDigit() }.take(6))
+    }
+    val json = JSONObject(httpPost("$apiBase/profile", body.toString()))
+    if (json.optBoolean("unpublished", false)) {
+      val cfg = parseAppConfig(json.optJSONObject("appConfig"))
+      throw AppUnpublishedException(cfg, json.optString("error", cfg.unpublishMsg))
+    }
+    if (json.optBoolean("blocked", false)) {
+      throw SurveyorBlockedException(0, json.optString("error", "Your account has been blocked by Admin."))
+    }
+    if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Profile save failed"))
+    val savedName = json.optString("name", nextName.ifBlank { session.name })
+    val savedBook = parseDeliveryBook(json.optJSONObject("deliveryBook"))
+    saveDeliveryAddress(savedBook)
+    val updatedSession = session.copy(
+      surveyorId = json.optString("surveyorId", session.surveyorId),
+      name = savedName
+    )
+    saveSession(updatedSession)
+    updatedSession
   }
 
   suspend fun loginAdmin(adminPin: String, identifier: String = "", email: String = ""): UserSession = withContext(Dispatchers.IO) {
@@ -554,6 +602,11 @@ class SurveyRepository(private val context: Context) {
           )
         )
       }
+    }
+
+    val remoteBook = parseDeliveryBook(json.optJSONObject("deliveryBook"))
+    if (remoteBook.deliveryAddress.isNotBlank() || remoteBook.receiverMobile.isNotBlank() || remoteBook.deliveryPincode.isNotBlank()) {
+      saveDeliveryAddress(remoteBook)
     }
 
     return SurveyorDashboardData(

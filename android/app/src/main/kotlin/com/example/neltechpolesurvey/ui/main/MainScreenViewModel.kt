@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.widget.RemoteViews
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.neltechpolesurvey.MainActivity
+import com.neltech.polesurvey.R
 import com.example.neltechpolesurvey.data.AdminDeviceInfo
 import com.example.neltechpolesurvey.data.AdminOverviewData
 import com.example.neltechpolesurvey.data.ApkUpdater
@@ -143,6 +145,9 @@ class MainScreenViewModel(
     private set
 
   var isSendingChat by mutableStateOf(false)
+    private set
+
+  var isSavingProfile by mutableStateOf(false)
     private set
 
   var unpublishReason by mutableStateOf("")
@@ -285,6 +290,7 @@ class MainScreenViewModel(
         loginFlowStep = 0
         repo.saveSession(s)
         session = s
+        deliveryBook = repo.getDeliveryAddress()
         refreshAfterSession()
       } catch (b: SurveyRepository.SurveyorBlockedException) {
         toastMessage = t("Your account is blocked by Admin.", "உங்கள் கணக்கு நிர்வாகியால் முடக்கப்பட்டுள்ளது.")
@@ -602,6 +608,7 @@ class MainScreenViewModel(
       try {
         val data = repo.fetchSurveyorDashboard(s)
         dashboardData = data
+        deliveryBook = repo.getDeliveryAddress()
         isBlockedByAdmin = !data.active
         unreadChatCount = data.unreadChatCount
         applyAppConfig(data.appConfig)
@@ -865,28 +872,122 @@ class MainScreenViewModel(
     }
   }
 
+  fun saveProfileAndDeliveryAddress(
+    nextName: String,
+    addr: DeliveryAddressBook,
+    onDone: () -> Unit = {}
+  ) {
+    val s = session ?: return
+    if (addr.receiverMobile.filter { it.isDigit() }.takeLast(10).length < 10 ||
+      addr.deliveryAddress.isBlank() ||
+      addr.deliveryPincode.filter { it.isDigit() }.length < 6
+    ) {
+      toastMessage = t("Enter 10-digit mobile, address & 6-digit pincode", "10-இலக்க எண், முகவரி & 6-இலக்க அஞ்சல் குறியீடு தேவை")
+      return
+    }
+    val cleanAddr = addr.copy(
+      receiverName = addr.receiverName.trim().ifBlank { nextName.trim().ifBlank { s.name } },
+      receiverMobile = addr.receiverMobile.filter { it.isDigit() }.takeLast(10),
+      deliveryAddress = addr.deliveryAddress.trim(),
+      deliveryPincode = addr.deliveryPincode.filter { it.isDigit() }.take(6)
+    )
+    repo.saveDeliveryAddress(cleanAddr)
+    deliveryBook = cleanAddr
+    viewModelScope.launch {
+      isSavingProfile = true
+      try {
+        val updated = repo.updateSurveyorProfile(s, nextName, cleanAddr)
+        session = updated
+        toastMessage = t("Profile & delivery address saved!", "சுயவிவரம் & டெலிவரி முகவரி சேமிக்கப்பட்டது!")
+        refreshSurveyorDashboard(silent = true)
+        onDone()
+      } catch (_: Throwable) {
+        val localUpdated = s.copy(name = nextName.trim().ifBlank { s.name })
+        repo.saveSession(localUpdated)
+        session = localUpdated
+        toastMessage = t("Saved offline on device!", "சாதனத்தில் சேமிக்கப்பட்டது!")
+        onDone()
+      } finally {
+        isSavingProfile = false
+      }
+    }
+  }
+
+  fun previewCustomNotificationWidget() {
+    val s = session
+    val bal = dashboardData?.wallet?.availableBalance ?: 0.0
+    val poles = dashboardData?.todayPoles ?: 0
+    val title = t(
+      "EPO SURVEY · Today: $poles poles",
+      "EPO SURVEY · இன்று: $poles கம்பங்கள்"
+    )
+    val body = t(
+      "Hi ${s?.name ?: "Surveyor"}! Gift Balance: ₹${"%.2f".format(bal)}. Tap Quick Survey or Gift Orders.",
+      "வணக்கம் ${s?.name ?: "பயனர்"}! பரிசுத் தொகை: ₹${"%.2f".format(bal)}. கம்பம் பதிய அல்லது பரிசு ஆர்டர் செய்ய தட்டவும்."
+    )
+    postSystemNotification(title, body, isUpdateNotification = false)
+    toastMessage = t("Custom notification sent to tray!", "தனிப்பயன் அறிவிப்பு அறிவிப்புப் பட்டியில் அனுப்பப்பட்டது!")
+  }
+
   private fun postSystemNotification(title: String, message: String, isUpdateNotification: Boolean = false) {
     val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-    val channelId = "neltech_alerts"
+    val channelId = "epo_survey_alerts"
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val ch = NotificationChannel(channelId, "NelTech Updates", NotificationManager.IMPORTANCE_HIGH)
+      val ch = NotificationChannel(channelId, "EPO SURVEY Updates", NotificationManager.IMPORTANCE_HIGH)
       nm.createNotificationChannel(ch)
     }
-    val tapIntent = Intent(appContext, MainActivity::class.java).apply {
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+    val mainIntent = Intent(appContext, MainActivity::class.java).apply {
+      addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
       if (isUpdateNotification) putExtra(MainActivity.EXTRA_TRIGGER_UPDATE, true)
     }
-    val pi = PendingIntent.getActivity(
-      appContext,
-      if (isUpdateNotification) 901 else 902,
-      tapIntent,
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
+    val mainPi = PendingIntent.getActivity(appContext, if (isUpdateNotification) 901 else 902, mainIntent, flags)
+
+    val surveyIntent = Intent(appContext, MainActivity::class.java).apply {
+      addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+      putExtra(MainActivity.EXTRA_OPEN_TAB, "survey")
+    }
+    val surveyPi = PendingIntent.getActivity(appContext, 903, surveyIntent, flags)
+
+    val giftIntent = Intent(appContext, MainActivity::class.java).apply {
+      addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+      putExtra(MainActivity.EXTRA_OPEN_TAB, if (isUpdateNotification) "update" else "gifts")
+      if (isUpdateNotification) putExtra(MainActivity.EXTRA_TRIGGER_UPDATE, true)
+    }
+    val giftPi = PendingIntent.getActivity(appContext, 904, giftIntent, flags)
+
+    val str = AppStrings.forLang(lang)
+    val badgeText = if (isUpdateNotification) "UPDATE" else "EPO SURVEY"
+    val primaryLabel = "⚡ ${str.notifQuickSurveyBtn}"
+    val secondaryLabel = if (isUpdateNotification) "⬇ ${str.installNow}" else "🎁 ${str.notifGiftsBtn}"
+
+    val collapsed = RemoteViews(appContext.packageName, R.layout.notif_epo_collapsed).apply {
+      setTextViewText(R.id.notif_badge, badgeText)
+      setTextViewText(R.id.notif_title, title)
+      setTextViewText(R.id.notif_body, message)
+    }
+
+    val expanded = RemoteViews(appContext.packageName, R.layout.notif_epo_expanded).apply {
+      setTextViewText(R.id.notif_exp_badge, "⚡ $badgeText")
+      setTextViewText(R.id.notif_exp_title, title)
+      setTextViewText(R.id.notif_exp_body, message)
+      setTextViewText(R.id.notif_action_primary, primaryLabel)
+      setTextViewText(R.id.notif_action_secondary, secondaryLabel)
+      setOnClickPendingIntent(R.id.notif_action_primary, surveyPi)
+      setOnClickPendingIntent(R.id.notif_action_secondary, giftPi)
+    }
+
     val notif = NotificationCompat.Builder(appContext, channelId)
-      .setSmallIcon(android.R.drawable.ic_dialog_info)
+      .setSmallIcon(R.drawable.ic_notif_bolt)
+      .setColor(0xFF206B49.toInt())
       .setContentTitle(title)
       .setContentText(message)
-      .setContentIntent(pi)
+      .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+      .setCustomContentView(collapsed)
+      .setCustomBigContentView(expanded)
+      .setContentIntent(mainPi)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setAutoCancel(true)
       .build()
     runCatching { nm.notify(if (isUpdateNotification) 9901 else (System.currentTimeMillis() % 100000).toInt(), notif) }

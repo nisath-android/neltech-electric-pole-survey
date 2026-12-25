@@ -15,6 +15,7 @@ import com.example.neltechpolesurvey.ui.theme.NelTechPoleSurveyTheme
 class MainActivity : ComponentActivity() {
   private val sharedProductText = mutableStateOf<String?>(null)
   private val triggerUpdateFromNotif = mutableStateOf(false)
+  private val openTabFromNotif = mutableStateOf<String?>(null)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -27,7 +28,9 @@ class MainActivity : ComponentActivity() {
             sharedProductText = sharedProductText.value,
             onSharedLinkConsumed = { sharedProductText.value = null },
             triggerAppUpdate = triggerUpdateFromNotif.value,
-            onAppUpdateTriggered = { triggerUpdateFromNotif.value = false }
+            onAppUpdateTriggered = { triggerUpdateFromNotif.value = false },
+            openTabFromNotif = openTabFromNotif.value,
+            onNotifTabConsumed = { openTabFromNotif.value = null }
           )
         }
       }
@@ -47,9 +50,14 @@ class MainActivity : ComponentActivity() {
     if (intent?.getBooleanExtra(EXTRA_TRIGGER_UPDATE, false) == true) {
       triggerUpdateFromNotif.value = true
     }
+    val tab = intent?.getStringExtra(EXTRA_OPEN_TAB)
+    if (!tab.isNullOrBlank()) {
+      openTabFromNotif.value = tab
+    }
   }
 
   companion object {
     const val EXTRA_TRIGGER_UPDATE = "trigger_update"
+    const val EXTRA_OPEN_TAB = "open_tab"
   }
 }

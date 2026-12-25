@@ -8,12 +8,16 @@ fun MainNavigation(
   sharedProductText: String? = null,
   onSharedLinkConsumed: () -> Unit = {},
   triggerAppUpdate: Boolean = false,
-  onAppUpdateTriggered: () -> Unit = {}
+  onAppUpdateTriggered: () -> Unit = {},
+  openTabFromNotif: String? = null,
+  onNotifTabConsumed: () -> Unit = {}
 ) {
   MainScreen(
     sharedProductText = sharedProductText,
     onSharedLinkConsumed = onSharedLinkConsumed,
     triggerAppUpdate = triggerAppUpdate,
-    onAppUpdateTriggered = onAppUpdateTriggered
+    onAppUpdateTriggered = onAppUpdateTriggered,
+    openTabFromNotif = openTabFromNotif,
+    onNotifTabConsumed = onNotifTabConsumed
   )
 }

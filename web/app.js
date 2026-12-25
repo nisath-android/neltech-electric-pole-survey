@@ -135,6 +135,7 @@ async function apiPost(path, body = {}) {
   if (isAppsScript()) {
     const actionMap = {
       '/login': 'loginSurveyor',
+      '/profile': 'updateProfile',
       '/admin/login': 'loginAdmin',
       '/admin/logout': 'logoutAdmin',
       '/admin/remove-device': 'adminRemoveDevice',
@@ -179,7 +180,7 @@ function haversineMeters(lat1, lng1, lat2, lng2) {
 
 const STR = {
   en: {
-    appTitle: 'NelTech Pole Survey',
+    appTitle: 'EPO SURVEY',
     appSub: 'Field Survey & Rewards',
     langBadge: '🌐 EN',
     logout: 'Logout',
@@ -305,10 +306,16 @@ const STR = {
     helpBodyHtml: '<div class="list-item">1. Pick Surveyor or Admin.<br>2. Enter your 10-digit mobile number and tap Continue.<br>3. Existing users enter 4-digit PIN; new users enter Full Name + PIN, or sign in with Google.</div>',
     voiceMobile: 'Please enter your 10 digit mobile number and tap Continue.',
     voicePin: 'Please enter your 4 digit PIN to sign in.',
-    voiceReg: 'New user. Please enter your full name and set a 4 digit PIN.'
+    voiceReg: 'New user. Please enter your full name and set a 4 digit PIN.',
+    profileBtn: 'Profile',
+    profileAddressBtn: 'Profile & Address',
+    profileTitle: 'My Profile & Delivery Address',
+    saveProfileBtn: 'Save Profile & Address',
+    profileSavedMsg: 'Profile & delivery address saved!',
+    splashTag: 'EPO SURVEY · Electric Pole Field App'
   },
   ta: {
-    appTitle: 'நெல்டெக் மின்கம்பம்',
+    appTitle: 'EPO SURVEY',
     appSub: 'கள கணக்கெடுப்பு & பரிசுகள்',
     langBadge: '🌐 தமிழ்',
     logout: 'வெளியேறு',
@@ -434,7 +441,13 @@ const STR = {
     helpBodyHtml: '<div class="list-item">1. கணக்கெடுப்பாளர் அல்லது நிர்வாகி என்பதைத் தேர்ந்தெடுக்கவும்.<br>2. உங்கள் 10 இலக்க கைபேசி எண்ணை உள்ளிட்டு தொடரவும் என்பதைத் தட்டவும்.<br>3. பழைய பயனர் 4 இலக்க PIN கொடுக்கவும்; புதிய பயனர் பெயர் மற்றும் PIN கொடுக்கவும்.</div>',
     voiceMobile: 'உங்கள் 10 இலக்க கைபேசி எண்ணை உள்ளிடுங்கள்.',
     voicePin: 'உங்கள் 4 இலக்க ரகசிய PIN எண்ணை உள்ளிடுங்கள்.',
-    voiceReg: 'புதிய பயனர். உங்கள் முழு பெயர் மற்றும் 4 இலக்க PIN எண்ணை உள்ளிடுங்கள்.'
+    voiceReg: 'புதிய பயனர். உங்கள் முழு பெயர் மற்றும் 4 இலக்க PIN எண்ணை உள்ளிடுங்கள்.',
+    profileBtn: 'சுயவிவரம்',
+    profileAddressBtn: 'சுயவிவரம் & முகவரி',
+    profileTitle: 'என் சுயவிவரம் & டெலிவரி முகவரி',
+    saveProfileBtn: 'சுயவிவரம் & முகவரியை சேமி',
+    profileSavedMsg: 'சுயவிவரம் & டெலிவரி முகவரி சேமிக்கப்பட்டது!',
+    splashTag: 'EPO SURVEY · மின் கம்ப கள கணக்கெடுப்பு'
   }
 };
 function tr(k) { return (STR[lang] || STR.en)[k] || STR.en[k] || k; }
@@ -496,6 +509,26 @@ function applyLanguage() {
   $('#lblAdminPassword').textContent = tr('lblAdminPassword');
   $('#adminSubmitBtn').textContent = tr('signInBtn');
   $('#enquiryTopTxt').textContent = tr('enquiryBtn');
+  $('#profileTopTxt').textContent = tr('profileBtn');
+  $('#lblDashProfileBtn').textContent = tr('profileAddressBtn');
+  $('#splashSubText').textContent = tr('splashTag');
+  if (ASSET_IMAGES.appIcon) {
+    const f = $('#faviconLink');
+    if (f) f.href = ASSET_IMAGES.appIcon;
+    const t = $('#topBrandIcon');
+    if (t) t.src = ASSET_IMAGES.appIcon;
+  }
+  if (ASSET_IMAGES.splash) {
+    const sp = $('#splashImg');
+    if (sp && !sp.src) sp.src = ASSET_IMAGES.splash;
+  }
+  const bannerSrc = lang === 'ta' ? (ASSET_IMAGES.bannerTa || ASSET_IMAGES.bannerEn) : (ASSET_IMAGES.bannerEn || ASSET_IMAGES.bannerTa);
+  if (bannerSrc) {
+    const sb = $('#srvBottomBannerImg');
+    if (sb) sb.src = bannerSrc;
+    const db = $('#dashBottomBannerImg');
+    if (db) db.src = bannerSrc;
+  }
   $('#lblEnquiryBtn').textContent = tr('enquiryBtn');
   $('#lblAdmEnquiriesBtn').textContent = tr('enquiriesBtn');
   $('#lblAdmDevicesBtn').textContent = tr('devicesBtn');
@@ -804,6 +837,7 @@ function bootSession() {
     $('#adminBottomNav').classList.add('hide');
     $('#notifTopBtn').classList.add('hide');
     $('#enquiryTopBtn').classList.add('hide');
+    $('#profileTopBtn').classList.add('hide');
     $('#logoutBtn').classList.add('hide');
     checkAppStatus(false);
     return;
@@ -811,6 +845,7 @@ function bootSession() {
   $('#loginView').classList.add('hide');
   $('#logoutBtn').classList.remove('hide');
   $('#enquiryTopBtn').classList.remove('hide');
+  $('#profileTopBtn').classList.toggle('hide', session.role === 'ADMIN');
 
   if (session.role === 'ADMIN') {
     $('#surveyorApp').classList.add('hide');
@@ -1261,6 +1296,9 @@ async function loadSurveyorDashboard(silent = false) {
       if (res.surveyor?.surveyorId && !session.surveyorId) {
         session.surveyorId = res.surveyor.surveyorId;
         writeJson(KEYS.SESSION, session);
+      }
+      if (res.deliveryBook && (res.deliveryBook.deliveryAddress || res.deliveryBook.receiverMobile || res.deliveryBook.deliveryPincode)) {
+        writeJson(KEYS.DELIVERY_ADDR, res.deliveryBook);
       }
       writeJson(KEYS.DASH_CACHE, res);
     }
@@ -1892,6 +1930,66 @@ $('#blockedEnquiryBtn').onclick = () => openEnquiryChatSheet('', '');
 $('#admEnquiriesBtn').onclick = openAdminEnquiryInbox;
 $('#admDevicesBtn').onclick = openAdminDevicesSheet;
 $('#enquiryTopBtn').onclick = () => session?.role === 'ADMIN' ? openAdminEnquiryInbox() : openEnquiryChatSheet('', '');
+$('#profileTopBtn').onclick = openProfileSheet;
+$('#openProfileDashBtn').onclick = openProfileSheet;
+$('#srvBottomBannerCard').onclick = () => showSurveyorPage(2);
+$('#dashBottomBannerCard').onclick = () => $('#openGiftReqBtn').click();
+
+function openProfileSheet() {
+  if (!session || session.role !== 'SURVEYOR') return;
+  const savedAddr = readJson(KEYS.DELIVERY_ADDR, {});
+  const stats = dashboardData?.stats || {};
+  const bal = Number(dashboardData?.giftSummary?.availableBalance || 0).toFixed(2);
+  const body =
+    '<div class="list-item">' +
+      '<strong>👤 ' + session.name + (session.surveyorId ? ' (' + session.surveyorId + ')' : '') + '</strong>' +
+      '<div style="font-size:12px;color:var(--muted);margin-top:4px">' +
+        (session.phone ? '📞 +91 ' + session.phone + '<br>' : '') +
+        (session.email ? '✉ ' + session.email + '<br>' : '') +
+        '⚡ ' + tr('lblPoleCounts') + ': ' + (stats.totalPoles || 0) + ' / ' + (stats.todayPoles || 0) + ' · 🎁 ₹' + bal +
+      '</div>' +
+    '</div>' +
+    '<div class="field"><label>' + tr('lblLoginName') + '</label><input class="input" id="profName" value="' + session.name + '"></div>' +
+    '<div class="field"><label>' + tr('recNameLabel') + '</label><input class="input" id="profRecName" value="' + (savedAddr.receiverName || session.name) + '"></div>' +
+    '<div class="field"><label>' + tr('recMobileLabel') + '</label><input class="input" id="profRecMobile" inputmode="numeric" maxlength="10" value="' + (savedAddr.receiverMobile || session.phone || '') + '"></div>' +
+    '<div class="field"><label>' + tr('delAddrLabel') + '</label><textarea class="input" id="profDelAddr" rows="3">' + (savedAddr.deliveryAddress || '') + '</textarea></div>' +
+    '<div class="field"><label>' + tr('delPinLabel') + '</label><input class="input" id="profDelPin" inputmode="numeric" maxlength="6" value="' + (savedAddr.deliveryPincode || '') + '"></div>' +
+    '<button class="big-btn" id="saveProfBtn" type="button">' + tr('saveProfileBtn') + '</button>';
+  openSheet('👤 ' + tr('profileTitle'), body);
+
+  $('#saveProfBtn').onclick = async () => {
+    const nextName = ($('#profName').value || '').trim() || session.name;
+    const deliveryBook = {
+      receiverName: ($('#profRecName').value || '').trim() || nextName,
+      receiverMobile: ($('#profRecMobile').value || '').replace(/\D+/g, '').slice(-10),
+      deliveryAddress: ($('#profDelAddr').value || '').trim(),
+      deliveryPincode: ($('#profDelPin').value || '').replace(/\D+/g, '').slice(0, 6)
+    };
+    if (deliveryBook.receiverMobile.length < 10 || !deliveryBook.deliveryAddress || deliveryBook.deliveryPincode.length < 6) {
+      return toast(lang === 'ta' ? '10 இலக்க எண், முகவரி & 6 இலக்க அஞ்சல் குறியீடு தேவை' : '10-digit mobile, address & 6-digit pincode required');
+    }
+    writeJson(KEYS.DELIVERY_ADDR, deliveryBook);
+    session.name = nextName;
+    writeJson(KEYS.SESSION, session);
+    try {
+      await apiPost('/profile', {
+        surveyorId: session.surveyorId || '',
+        currentName: session.name,
+        name: nextName,
+        ...deliveryBook
+      });
+    } catch {}
+    renderSurveyorDashboard();
+    closeSheet();
+    toast(tr('profileSavedMsg'));
+  };
+}
+
+setTimeout(() => {
+  const sp = $('#webSplash');
+  if (sp) sp.classList.add('done');
+  setTimeout(() => { if (sp) sp.style.display = 'none'; }, 450);
+}, 1150);
 
 function openSheet(title, bodyHtml) {
   $('#sheetTitle').textContent = title;

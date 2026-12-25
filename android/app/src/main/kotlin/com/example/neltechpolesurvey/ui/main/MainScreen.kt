@@ -140,6 +140,8 @@ fun MainScreen(
   onSharedLinkConsumed: () -> Unit = {},
   triggerAppUpdate: Boolean = false,
   onAppUpdateTriggered: () -> Unit = {},
+  openTabFromNotif: String? = null,
+  onNotifTabConsumed: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
@@ -193,6 +195,29 @@ fun MainScreen(
   var showEnquiryChatTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
   var showAdminInboxSheet by remember { mutableStateOf(false) }
   var showAdminDevicesSheet by remember { mutableStateOf(false) }
+  var showProfileScreen by remember { mutableStateOf(false) }
+  var showSplash by remember { mutableStateOf(true) }
+
+  LaunchedEffect(Unit) {
+    delay(1300L)
+    showSplash = false
+  }
+
+  LaunchedEffect(openTabFromNotif, vm.session?.role) {
+    val tab = openTabFromNotif
+    if (!tab.isNullOrBlank() && vm.session?.role == "SURVEYOR") {
+      showProfileScreen = false
+      when (tab) {
+        "gifts" -> {
+          vm.setSurveyorTab(1)
+          showMyOrdersSheet = true
+        }
+        "profile" -> showProfileScreen = true
+        else -> vm.setSurveyorTab(0)
+      }
+      onNotifTabConsumed()
+    }
+  }
 
   LaunchedEffect(triggerAppUpdate, vm.appConfig.updateApkUrl) {
     if (triggerAppUpdate && vm.appConfig.updateApkUrl.isNotBlank()) {
@@ -298,13 +323,19 @@ fun MainScreen(
           modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+          Image(
+            painter = painterResource(id = R.drawable.epo_app_logo),
+            contentDescription = s.appTitle,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(34.dp).clip(CircleShape)
+          )
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "⚡ ${s.appTitle}",
+              text = s.appTitle,
               color = Color.White,
               fontWeight = FontWeight.ExtraBold,
               fontSize = 15.sp,
@@ -314,7 +345,7 @@ fun MainScreen(
             Text(
               text = s.appSubtitle,
               color = Color.White.copy(alpha = 0.85f),
-              fontSize = 11.sp,
+              fontSize = 10.sp,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis
             )
@@ -322,9 +353,23 @@ fun MainScreen(
           Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(
               onClick = { vm.toggleLang() },
-              contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+              contentPadding = PaddingValues(horizontal = 5.dp, vertical = 4.dp)
             ) {
-              Text("🌐 ${s.langBadge}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+              Text("🌐 ${s.langBadge}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+            }
+            if (activeSession?.role == "SURVEYOR") {
+              Surface(
+                onClick = { showProfileScreen = !showProfileScreen },
+                color = if (showProfileScreen) NelGoldAccent else Color.White.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(999.dp)
+              ) {
+                Text(
+                  "👤",
+                  color = if (showProfileScreen) NelInk else Color.White,
+                  fontSize = 12.sp,
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+                )
+              }
             }
             if (activeSession != null) {
               Surface(
@@ -343,7 +388,7 @@ fun MainScreen(
                   color = Color.White,
                   fontSize = 11.sp,
                   fontWeight = FontWeight.Bold,
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
                   maxLines = 1
                 )
               }
@@ -358,13 +403,16 @@ fun MainScreen(
                 color = Color.White.copy(alpha = 0.16f),
                 shape = RoundedCornerShape(999.dp)
               ) {
-                Text("🔔 $unread", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), maxLines = 1)
+                Text("🔔 $unread", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp), maxLines = 1)
               }
             }
             if (activeSession != null) {
               TextButton(
-                onClick = { vm.logout() },
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                onClick = {
+                  showProfileScreen = false
+                  vm.logout()
+                },
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
               ) {
                 Text(s.logout, color = Color.White, fontSize = 11.sp, maxLines = 1)
               }
@@ -391,14 +439,14 @@ fun MainScreen(
             )
           } else {
             NavigationBarItem(
-              selected = vm.surveyorPage == 0,
-              onClick = { vm.setSurveyorTab(0) },
+              selected = !showProfileScreen && vm.surveyorPage == 0,
+              onClick = { showProfileScreen = false; vm.setSurveyorTab(0) },
               icon = { Text("⚡", fontSize = 18.sp) },
               label = { Text(s.tabSurvey, fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 2) }
             )
             NavigationBarItem(
-              selected = vm.surveyorPage == 1,
-              onClick = { vm.setSurveyorTab(1) },
+              selected = !showProfileScreen && vm.surveyorPage == 1,
+              onClick = { showProfileScreen = false; vm.setSurveyorTab(1) },
               icon = { Text("💰", fontSize = 18.sp) },
               label = { Text(s.tabDashboard, fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 2) }
             )
@@ -449,6 +497,12 @@ fun MainScreen(
             onCopyAddress = { text -> copyToClipboard(context, text); vm.showToast(s.addressCopiedMsg) }
           )
         }
+      } else if (showProfileScreen && activeSession.role == "SURVEYOR") {
+        UserProfileScreen(
+          vm = vm,
+          s = s,
+          onBack = { showProfileScreen = false }
+        )
       } else {
         if (vm.surveyorPage == 0) {
           SurveyorQuickSurveyPage(
@@ -461,7 +515,8 @@ fun MainScreen(
             },
             onOpenEnquiry = {
               showEnquiryChatTarget = (activeSession.surveyorId) to (activeSession.name)
-            }
+            },
+            onBannerClick = { vm.setSurveyorTab(1) }
           )
         } else {
           SurveyorDashboardPage(
@@ -476,6 +531,7 @@ fun MainScreen(
             onOpenEnquiry = {
               showEnquiryChatTarget = (activeSession.surveyorId) to (activeSession.name)
             },
+            onOpenProfile = { showProfileScreen = true },
             onOpenGiftReq = { showGiftRequestSheet = true },
             onOpenMyOrders = { showMyOrdersSheet = true },
             onOpenShoppingApp = { url -> openUrl(context, url) }
@@ -707,6 +763,10 @@ fun MainScreen(
         else vm.refreshSurveyorDashboard(silent = true)
       }
     )
+  }
+
+  if (showSplash) {
+    EpoSplashOverlay(s = s)
   }
 }
 
@@ -1264,7 +1324,8 @@ private fun SurveyorQuickSurveyPage(
   s: UiStrings,
   onGetLocation: () -> Unit,
   onOpenLocDetails: () -> Unit,
-  onOpenEnquiry: () -> Unit
+  onOpenEnquiry: () -> Unit,
+  onBannerClick: () -> Unit
 ) {
   val dash = vm.dashboardData
   val pendingCount = vm.offlineQueue.size
@@ -1527,6 +1588,8 @@ private fun SurveyorQuickSurveyPage(
         }
       }
     }
+
+    BottomEpoBannerCard(s = s, onClick = onBannerClick)
   }
 }
 
@@ -1541,6 +1604,7 @@ private fun SurveyorDashboardPage(
   onOpenHistory: () -> Unit,
   onOpenNotifs: () -> Unit,
   onOpenEnquiry: () -> Unit,
+  onOpenProfile: () -> Unit,
   onOpenGiftReq: () -> Unit,
   onOpenMyOrders: () -> Unit,
   onOpenShoppingApp: (String) -> Unit
@@ -1608,6 +1672,11 @@ private fun SurveyorDashboardPage(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             modifier = Modifier.heightIn(min = 42.dp)
           ) { Text("💬 ${s.enquiryBtn} (${vm.unreadChatCount})", fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center) }
+          OutlinedButton(
+            onClick = onOpenProfile,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 42.dp)
+          ) { Text("👤 ${s.profileBtn}", fontSize = 11.sp, textAlign = TextAlign.Center) }
         }
       }
     }
@@ -1656,6 +1725,8 @@ private fun SurveyorDashboardPage(
         }
       }
     }
+
+    BottomEpoBannerCard(s = s, onClick = onOpenGiftReq)
   }
 }
 
@@ -2584,6 +2655,202 @@ private fun EnquiryChatSheet(
       }
       Spacer(Modifier.height(14.dp))
     }
+  }
+}
+
+@Composable
+private fun EpoSplashOverlay(s: UiStrings) {
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(Color(0xFF164E35)),
+    contentAlignment = Alignment.Center
+  ) {
+    Image(
+      painter = painterResource(id = R.drawable.epo_splash_banner),
+      contentDescription = s.appTitle,
+      contentScale = ContentScale.Crop,
+      modifier = Modifier.fillMaxSize()
+    )
+    Surface(
+      color = Color(0xCC182B22),
+      shape = RoundedCornerShape(999.dp),
+      border = BorderStroke(1.dp, NelGoldAccent),
+      modifier = Modifier.padding(top = 260.dp)
+    ) {
+      Text(
+        text = s.appSubtitle,
+        color = Color(0xFFFFE59E),
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 14.sp,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp)
+      )
+    }
+  }
+}
+
+@Composable
+private fun BottomEpoBannerCard(s: UiStrings, onClick: () -> Unit) {
+  val resId = if (s.isTamil) R.drawable.epo_bottom_banner_ta else R.drawable.epo_bottom_banner_en
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(18.dp),
+    border = BorderStroke(1.dp, NelLine),
+    shadowElevation = 2.dp,
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Image(
+      painter = painterResource(id = resId),
+      contentDescription = s.appTitle,
+      contentScale = ContentScale.FillWidth,
+      modifier = Modifier.fillMaxWidth()
+    )
+  }
+}
+
+@Composable
+private fun UserProfileScreen(
+  vm: MainScreenViewModel,
+  s: UiStrings,
+  onBack: () -> Unit
+) {
+  val activeSession = vm.session ?: return
+  val dash = vm.dashboardData
+  var fullName by remember(activeSession.name) { mutableStateOf(activeSession.name) }
+  var recName by remember(vm.deliveryBook.receiverName, activeSession.name) {
+    mutableStateOf(vm.deliveryBook.receiverName.ifBlank { activeSession.name })
+  }
+  var recMobile by remember(vm.deliveryBook.receiverMobile, activeSession.phone) {
+    mutableStateOf(vm.deliveryBook.receiverMobile.ifBlank { activeSession.phone })
+  }
+  var delAddr by remember(vm.deliveryBook.deliveryAddress) { mutableStateOf(vm.deliveryBook.deliveryAddress) }
+  var delPin by remember(vm.deliveryBook.deliveryPincode) { mutableStateOf(vm.deliveryBook.deliveryPincode) }
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
+      .padding(14.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp)
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Text("👤 ${s.profileTitle}", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = NelInk)
+      OutlinedButton(
+        onClick = onBack,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+      ) { Text("← ${s.backWord}", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+    }
+
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, NelLine)) {
+      Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(s.accountDetailsHeader, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NelGreen)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          Image(
+            painter = painterResource(id = R.drawable.epo_app_logo),
+            contentDescription = activeSession.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(52.dp).clip(CircleShape)
+          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text(activeSession.name, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = NelInk)
+            if (activeSession.surveyorId.isNotBlank()) {
+              Text(activeSession.surveyorId, fontSize = 12.sp, color = NelGreen, fontWeight = FontWeight.Bold)
+            }
+            if (activeSession.phone.isNotBlank()) {
+              Text("📞 +91 ${activeSession.phone}", fontSize = 12.sp, color = NelMuted)
+            }
+            if (activeSession.email.isNotBlank()) {
+              Text("✉ ${activeSession.email}", fontSize = 12.sp, color = NelMuted)
+            }
+          }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+          StatBox(s.totalTodayPolesLabel, "${dash?.totalPoles ?: 0} / ${dash?.todayPoles ?: 0}", Modifier.weight(1f))
+          StatBox(s.availableGiftLabel, "₹${"%.2f".format(dash?.wallet?.availableBalance ?: 0.0)}", Modifier.weight(1f), NelGreen)
+        }
+      }
+    }
+
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, NelLine)) {
+      Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(s.savedDeliveryHeader, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NelGreen)
+        OutlinedTextField(
+          value = fullName,
+          onValueChange = { fullName = it },
+          label = { Text(s.nameLabel) },
+          singleLine = true,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+          value = recName,
+          onValueChange = { recName = it },
+          label = { Text(s.receiverNameLabel) },
+          singleLine = true,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+          value = recMobile,
+          onValueChange = { recMobile = it.filter { ch -> ch.isDigit() }.take(10) },
+          label = { Text(s.tenDigitMobileLabel) },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+          singleLine = true,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+          value = delAddr,
+          onValueChange = { delAddr = it },
+          label = { Text(s.fullAddressLabel) },
+          maxLines = 3,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+          value = delPin,
+          onValueChange = { delPin = it.filter { ch -> ch.isDigit() }.take(6) },
+          label = { Text(s.sixDigitPincodeLabel) },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          singleLine = true,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth()
+        )
+        Button(
+          onClick = {
+            vm.saveProfileAndDeliveryAddress(
+              nextName = fullName,
+              addr = DeliveryAddressBook(
+                receiverName = recName,
+                receiverMobile = recMobile,
+                deliveryAddress = delAddr,
+                deliveryPincode = delPin
+              )
+            )
+          },
+          enabled = !vm.isSavingProfile,
+          colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        ) {
+          if (vm.isSavingProfile) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp))
+          else Text("✓ ${s.saveProfileBtn}", fontWeight = FontWeight.Bold, fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
+        OutlinedButton(
+          onClick = { vm.previewCustomNotificationWidget() },
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+        ) {
+          Text("🔔 ${s.testTrayNotifBtn}", fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        }
+      }
+    }
+
+    BottomEpoBannerCard(s = s, onClick = onBack)
   }
 }
 

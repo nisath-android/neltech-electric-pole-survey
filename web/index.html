@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#26734D">
-<title>NelTech Electric Pole Survey</title>
+<meta name="theme-color" content="#206B49">
+<title>EPO SURVEY</title>
+<link id="faviconLink" rel="icon" type="image/png" href="">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
 :root{
@@ -111,20 +112,31 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .chat-meta{font-size:10px;opacity:.75;margin-top:3px;display:block}
 .chat-composer{display:flex;gap:8px;align-items:center;margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
 .chat-composer input{flex:1;margin-top:0}
+.splash-overlay{position:fixed;inset:0;z-index:100;background:#164E35;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity .4s ease}
+.splash-overlay.done{opacity:0;pointer-events:none}
+.splash-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.splash-sub-pill{position:relative;z-index:2;margin-top:340px;background:rgba(24,43,34,.72);color:#FFE59E;padding:8px 18px;border-radius:999px;font-weight:800;font-size:13px;border:1px solid #E9BD5D}
+.bottom-banner-card{border-radius:18px;overflow:hidden;border:1px solid var(--line);box-shadow:var(--shadow);margin-bottom:12px;cursor:pointer;background:var(--primary)}
+.bottom-banner-card img{width:100%;height:auto;display:block}
 </style>
 </head>
 <body>
+<div class="splash-overlay" id="webSplash">
+  <img class="splash-bg" id="splashImg" alt="EPO SURVEY">
+  <div class="splash-sub-pill" id="splashSubText">EPO SURVEY · கள கணக்கெடுப்பு</div>
+</div>
 <header class="topbar">
   <div class="topbar-in">
     <div class="brand">
-      <div class="logo">⚡</div>
+      <div class="logo" style="overflow:hidden;padding:0"><img id="topBrandIcon" alt="" style="width:100%;height:100%;object-fit:cover"></div>
       <div>
-        <div class="brand-title" id="appTitle">NelTech Pole Survey</div>
+        <div class="brand-title" id="appTitle">EPO SURVEY</div>
         <div class="brand-sub" id="appSub">Field Survey &amp; Rewards</div>
       </div>
     </div>
     <div class="top-pills">
       <button class="pill-btn" id="langToggleBtn" type="button">🌐 தமிழ்</button>
+      <button class="pill-btn hide" id="profileTopBtn" type="button">👤 <span id="profileTopTxt">Profile</span></button>
       <button class="pill-btn hide" id="enquiryTopBtn" type="button">💬 <span id="enquiryTopTxt">Enquiry</span> <span id="chatTopBadge" class="hide">0</span></button>
       <button class="pill-btn hide" id="notifTopBtn" type="button">🔔 <span id="notifBadge">0</span></button>
       <button class="pill-btn hide" id="logoutBtn" type="button">Logout</button>
@@ -285,6 +297,10 @@ button:disabled{opacity:.5;cursor:not-allowed}
 
         <button class="big-btn" id="submitPoleBtn" type="button" style="margin-top:14px" disabled>✓ Submit Survey</button>
       </div>
+
+      <div class="bottom-banner-card" id="srvBottomBannerCard">
+        <img id="srvBottomBannerImg" alt="EPO SURVEY Banner">
+      </div>
     </div>
 
     <!-- PAGE 2: SALARY & GIFT DASHBOARD -->
@@ -308,6 +324,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
           <button class="btn-sm" id="openHistorySheetBtn" type="button">📜 Survey History</button>
           <button class="btn-sm" id="openNotifSheetBtn" type="button">🔔 <span id="lblNotifsBtn">Notifications</span> (<span id="notifInlineCount">0</span>)</button>
           <button class="btn-sm primary" id="openEnquirySheetBtn" type="button">💬 <span id="lblEnquiryBtn">Enquiry</span> (<span id="chatInlineCount">0</span>)</button>
+          <button class="btn-sm soft" id="openProfileDashBtn" type="button">👤 <span id="lblDashProfileBtn">Profile &amp; Address</span></button>
         </div>
       </div>
 
@@ -326,6 +343,10 @@ button:disabled{opacity:.5;cursor:not-allowed}
           <button class="big-btn" id="openGiftReqBtn" type="button" style="flex:1">🎁 Request Gift Order</button>
           <button class="big-btn soft" id="openMyOrdersBtn" type="button" style="flex:1">📦 <span id="lblMyGiftsBtn">My Gifts</span> (<span id="myOrdersCount">0</span>)</button>
         </div>
+      </div>
+
+      <div class="bottom-banner-card" id="dashBottomBannerCard">
+        <img id="dashBottomBannerImg" alt="EPO SURVEY Banner">
       </div>
     </div>
   </section>
