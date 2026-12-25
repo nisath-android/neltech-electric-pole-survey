@@ -50,6 +50,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
@@ -707,8 +708,14 @@ private fun LoginView(
       Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(s.loginTitle, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = NelInk)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          FilterChip(selected = !isAdmin, onClick = { isAdmin = false }, label = { Text("👷 ${s.roleSurveyor}", fontSize = 13.sp) })
-          FilterChip(selected = isAdmin, onClick = { isAdmin = true }, label = { Text("🛡 ${s.roleAdmin}", fontSize = 13.sp) })
+          val chipColors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = NelGreen,
+            selectedLabelColor = Color.White,
+            containerColor = Color.White,
+            labelColor = NelInk
+          )
+          FilterChip(selected = !isAdmin, onClick = { isAdmin = false }, colors = chipColors, label = { Text("👷 ${s.roleSurveyor}", fontSize = 13.sp, fontWeight = FontWeight.Bold) })
+          FilterChip(selected = isAdmin, onClick = { isAdmin = true }, colors = chipColors, label = { Text("🛡 ${s.roleAdmin}", fontSize = 13.sp, fontWeight = FontWeight.Bold) })
         }
 
         if (!isAdmin) {
