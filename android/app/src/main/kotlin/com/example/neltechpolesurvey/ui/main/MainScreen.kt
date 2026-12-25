@@ -1,6 +1,8 @@
 package com.example.neltechpolesurvey.ui.main
 
 import android.Manifest
+import android.accounts.AccountManager
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -84,6 +86,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.neltech.polesurvey.BuildConfig
 import com.example.neltechpolesurvey.data.AdminSurveyorSummary
 import com.example.neltechpolesurvey.data.DeliveryAddressBook
 import com.example.neltechpolesurvey.data.FastLocationFetcher
@@ -113,6 +116,8 @@ import java.io.File
 fun MainScreen(
   sharedProductText: String? = null,
   onSharedLinkConsumed: () -> Unit = {},
+  triggerAppUpdate: Boolean = false,
+  onAppUpdateTriggered: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
@@ -155,6 +160,14 @@ fun MainScreen(
   var editSalaryTarget by remember { mutableStateOf<AdminSurveyorSummary?>(null) }
   var editOrderTarget by remember { mutableStateOf<GiftOrderItem?>(null) }
   var showAdminNotifySheet by remember { mutableStateOf(false) }
+  var showAdminAppControlSheet by remember { mutableStateOf(false) }
+
+  LaunchedEffect(triggerAppUpdate, vm.appConfig.updateApkUrl) {
+    if (triggerAppUpdate && vm.appConfig.updateApkUrl.isNotBlank()) {
+      onAppUpdateTriggered()
+      vm.triggerDirectApkUpdate()
+    }
+  }
 
   LaunchedEffect(sharedProductText) {
     if (!sharedProductText.isNullOrBlank() && vm.session?.role == "SURVEYOR") {
@@ -292,7 +305,13 @@ fun MainScreen(
         .fillMaxSize()
         .padding(innerPadding)
     ) {
-      if (activeSession == null) {
+      if (vm.isUnpublishedPaused && activeSession?.role != "ADMIN") {
+        UnpublishedMaintenanceView(
+          reason = vm.unpublishReason,
+          onRetry = { vm.checkAppStatus(showToastIfLive = true) },
+          onAdminLogin = { vm.switchToAdminLoginFromPaused() }
+        )
+      } else if (activeSession == null) {
         LoginView(
           isLoading = vm.isLoggingIn,
           onSurveyorLogin = vm::loginSurveyor,
@@ -304,6 +323,7 @@ fun MainScreen(
             vm = vm,
             onOpenSalaryEdit = { editSalaryTarget = it },
             onOpenNotify = { showAdminNotifySheet = true },
+            onOpenAppControl = { showAdminAppControlSheet = true },
             onOpenNotificationAccess = {
               runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             }
@@ -512,6 +532,55 @@ fun MainScreen(
       }
     )
   }
+
+  if (showAdminAppControlSheet) {
+    AdminAppControlSheet(
+      current = vm.adminData?.appConfig ?: vm.appConfig,
+      onDismiss = { showAdminAppControlSheet = false },
+      onSave = { pub, msg, verCode, verName, apkUrl, notes, push ->
+        vm.adminSaveAppConfig(pub, msg, verCode, verName, apkUrl, notes, push) { showAdminAppControlSheet = false }
+      }
+    )
+  }
+}
+
+/* ==================== UNPUBLISHED / PAUSED VIEW ==================== */
+
+@Composable
+private fun UnpublishedMaintenanceView(
+  reason: String,
+  onRetry: () -> Unit,
+  onAdminLogin: () -> Unit
+) {
+  Column(
+    modifier = Modifier.fillMaxSize().padding(20.dp),
+    verticalArrangement = Arrangement.Center,
+    horizontalAlignment = Alignment.CenterHorizontally
+  ) {
+    Card(
+      colors = CardDefaults.cardColors(containerColor = Color.White),
+      shape = RoundedCornerShape(22.dp),
+      border = BorderStroke(1.dp, NelLine)
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+      ) {
+        Text("⏸️", fontSize = 40.sp)
+        Text("App Paused by Admin", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = NelInk)
+        Text(reason.ifBlank { "App is temporarily paused for maintenance." }, color = NelMuted, fontSize = 14.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+          Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = NelGreen), modifier = Modifier.weight(1f)) {
+            Text("↻ Check Again")
+          }
+          OutlinedButton(onClick = onAdminLogin, modifier = Modifier.weight(1f)) {
+            Text("🛡 Admin Login")
+          }
+        }
+      }
+    }
+  }
 }
 
 /* ==================== LOGIN VIEW ==================== */
@@ -519,14 +588,28 @@ fun MainScreen(
 @Composable
 private fun LoginView(
   isLoading: Boolean,
-  onSurveyorLogin: (String, String, String) -> Unit,
+  onSurveyorLogin: (String, String, String, String) -> Unit,
   onAdminLogin: (String) -> Unit
 ) {
   var isAdmin by remember { mutableStateOf(false) }
+  var email by remember { mutableStateOf("") }
   var name by remember { mutableStateOf("") }
   var phone by remember { mutableStateOf("") }
   var pin by remember { mutableStateOf("") }
   var adminPin by remember { mutableStateOf("") }
+
+  val googleAccountPicker = rememberLauncherForActivityResult(
+    ActivityResultContracts.StartActivityForResult()
+  ) { res ->
+    if (res.resultCode == Activity.RESULT_OK) {
+      val chosen = res.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.trim().orEmpty()
+      if (chosen.isNotBlank()) {
+        email = chosen
+        if (name.isBlank()) name = chosen.substringBefore("@")
+        onSurveyorLogin(name, phone, pin, chosen)
+      }
+    }
+  }
 
   Column(
     modifier = Modifier
@@ -548,6 +631,20 @@ private fun LoginView(
         }
 
         if (!isAdmin) {
+          Button(
+            onClick = {
+              @Suppress("DEPRECATION")
+              val intent = AccountManager.newChooseAccountIntent(null, null, arrayOf("com.google"), null, null, null, null)
+              googleAccountPicker.launch(intent)
+            },
+            enabled = !isLoading,
+            colors = ButtonDefaults.buttonColors(containerColor = NelMint, contentColor = NelGreen),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+          ) {
+            Text("📧 Use Phone Gmail (1-Tap Auto Login)", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+          }
+          OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Phone Email (Auto / Optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
           OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name / பெயர்") }, singleLine = true, modifier = Modifier.fillMaxWidth())
           OutlinedTextField(value = phone, onValueChange = { phone = it.take(10) }, label = { Text("Mobile (10 digits)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
           OutlinedTextField(value = pin, onValueChange = { pin = it.take(6) }, label = { Text("4-Digit PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -556,7 +653,7 @@ private fun LoginView(
         }
 
         Button(
-          onClick = { if (isAdmin) onAdminLogin(adminPin) else onSurveyorLogin(name, phone, pin) },
+          onClick = { if (isAdmin) onAdminLogin(adminPin) else onSurveyorLogin(name, phone, pin, email) },
           enabled = !isLoading,
           colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
           shape = RoundedCornerShape(16.dp),
@@ -589,6 +686,34 @@ private fun SurveyorQuickSurveyPage(
       .padding(14.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
+    if (vm.appConfig.updateApkUrl.isNotBlank() && vm.appConfig.latestVersionCode > BuildConfig.VERSION_CODE) {
+      Card(
+        colors = CardDefaults.cardColors(containerColor = NelGoldBg),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, Color(0xFFE0C870))
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(12.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("🚀 Update v${vm.appConfig.latestVersionName} Ready", fontWeight = FontWeight.ExtraBold, color = NelGoldInk, fontSize = 13.sp)
+            if (vm.appConfig.updateNotes.isNotBlank()) {
+              Text(vm.appConfig.updateNotes, fontSize = 11.sp, color = NelGoldInk)
+            }
+          }
+          val prog = vm.updateDownloadProgress
+          Button(
+            onClick = { vm.triggerDirectApkUpdate() },
+            enabled = prog == null,
+            colors = ButtonDefaults.buttonColors(containerColor = NelGreen)
+          ) {
+            Text(if (prog != null) "${prog}%" else "Install Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+          }
+        }
+      }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
       StatusPill("Today: ${dash?.todayPoles ?: 0} | ₹${"%.2f".format(dash?.todayGift ?: 0.0)}", NelMint, NelGreen)
       StatusPill("Serial: ${vm.nextPoleSerial}", NelMint, NelGreen)
@@ -841,9 +966,11 @@ private fun AdminOverviewPage(
   vm: MainScreenViewModel,
   onOpenSalaryEdit: (AdminSurveyorSummary) -> Unit,
   onOpenNotify: () -> Unit,
+  onOpenAppControl: () -> Unit,
   onOpenNotificationAccess: () -> Unit
 ) {
   val adm = vm.adminData
+  val cfg = adm?.appConfig ?: vm.appConfig
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -854,7 +981,14 @@ private fun AdminOverviewPage(
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, NelLine)) {
       Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-          Text("🛡 ADMIN OVERVIEW", fontWeight = FontWeight.ExtraBold, color = NelGreen)
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("🛡 ADMIN OVERVIEW", fontWeight = FontWeight.ExtraBold, color = NelGreen)
+            StatusPill(
+              text = if (cfg.published) "LIVE v${cfg.latestVersionName}" else "PAUSED",
+              bg = if (cfg.published) NelMint else Color(0xFFFFE4E4),
+              fg = if (cfg.published) NelGreen else NelRed
+            )
+          }
           OutlinedButton(onClick = { vm.refreshAdminOverview() }) { Text("↻ Refresh", fontSize = 12.sp) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -864,6 +998,9 @@ private fun AdminOverviewPage(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
           Button(onClick = onOpenNotify, colors = ButtonDefaults.buttonColors(containerColor = NelGreen), modifier = Modifier.weight(1f)) {
             Text("📣 Notify", fontSize = 12.sp)
+          }
+          OutlinedButton(onClick = onOpenAppControl, modifier = Modifier.weight(1f)) {
+            Text("⚙ Publish/APK", fontSize = 12.sp)
           }
           OutlinedButton(onClick = onOpenNotificationAccess, modifier = Modifier.weight(1f)) {
             Text("🔔 Auto-Track", fontSize = 12.sp)
@@ -893,6 +1030,14 @@ private fun AdminOverviewPage(
             ) {
               Column(modifier = Modifier.weight(1f)) {
                 Text("${s.name} (${s.poleCount} poles)", fontWeight = FontWeight.Bold)
+                val deviceLine = listOfNotNull(
+                  s.email.takeIf { it.isNotBlank() },
+                  s.deviceModel.takeIf { it.isNotBlank() },
+                  s.appVersion.takeIf { it.isNotBlank() }?.let { "v$it" }
+                ).joinToString(" · ")
+                if (deviceLine.isNotBlank()) {
+                  Text("📱 $deviceLine", fontSize = 11.sp, color = NelGreen)
+                }
                 Text("Paid: ₹${"%.0f".format(s.paidSalary)} | Pending: ₹${"%.0f".format(s.pendingSalary)}", fontSize = 12.sp, color = NelMuted)
               }
               OutlinedButton(onClick = { onOpenSalaryEdit(s) }) { Text("Edit Salary", fontSize = 11.sp) }
@@ -1162,6 +1307,55 @@ private fun AdminSendNoticeSheet(onDismiss: () -> Unit, onSend: (String, String,
       OutlinedTextField(value = msg, onValueChange = { msg = it }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth())
       Button(onClick = { onSend(target, title, msg) }, colors = ButtonDefaults.buttonColors(containerColor = NelGreen), modifier = Modifier.fillMaxWidth()) {
         Text("Send")
+      }
+      Spacer(Modifier.height(16.dp))
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdminAppControlSheet(
+  current: com.example.neltechpolesurvey.data.AppConfigInfo,
+  onDismiss: () -> Unit,
+  onSave: (Boolean, String, String, String, String, String, Boolean) -> Unit
+) {
+  var published by remember { mutableStateOf(current.published) }
+  var unpublishMsg by remember { mutableStateOf(current.unpublishMsg.ifBlank { "App paused by Admin for maintenance." }) }
+  var verCode by remember { mutableStateOf(current.latestVersionCode.toString()) }
+  var verName by remember { mutableStateOf(current.latestVersionName) }
+  var apkUrl by remember { mutableStateOf(current.updateApkUrl) }
+  var notes by remember { mutableStateOf(current.updateNotes) }
+  var sendPush by remember { mutableStateOf(true) }
+
+  ModalBottomSheet(onDismissRequest = onDismiss) {
+    Column(
+      modifier = Modifier
+        .padding(16.dp)
+        .verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      Text("⚙ App Publish & APK Update Control", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = published, onClick = { published = true }, label = { Text("🟢 Published") })
+        FilterChip(selected = !published, onClick = { published = false }, label = { Text("⏸ Unpublished") })
+      }
+      OutlinedTextField(value = unpublishMsg, onValueChange = { unpublishMsg = it }, label = { Text("Pause Message") }, modifier = Modifier.fillMaxWidth())
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(value = verCode, onValueChange = { verCode = it }, label = { Text("Version Code") }, modifier = Modifier.weight(1f))
+        OutlinedTextField(value = verName, onValueChange = { verName = it }, label = { Text("Version Name") }, modifier = Modifier.weight(1f))
+      }
+      OutlinedTextField(value = apkUrl, onValueChange = { apkUrl = it }, label = { Text("Drive Share Link / Direct APK URL") }, modifier = Modifier.fillMaxWidth())
+      OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Update Notes") }, modifier = Modifier.fillMaxWidth())
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = sendPush, onClick = { sendPush = !sendPush }, label = { Text(if (sendPush) "🔔 Send Update Notification: ON" else "🔔 Send Notification: OFF") })
+      }
+      Button(
+        onClick = { onSave(published, unpublishMsg, verCode, verName, apkUrl, notes, sendPush) },
+        colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Text("Save App Control Settings")
       }
       Spacer(Modifier.height(16.dp))
     }

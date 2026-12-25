@@ -14,17 +14,20 @@ import com.example.neltechpolesurvey.ui.theme.NelTechPoleSurveyTheme
 
 class MainActivity : ComponentActivity() {
   private val sharedProductText = mutableStateOf<String?>(null)
+  private val triggerUpdateFromNotif = mutableStateOf(false)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    extractSharedLink(intent)
+    extractIntentExtras(intent)
     enableEdgeToEdge()
     setContent {
       NelTechPoleSurveyTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
           MainNavigation(
             sharedProductText = sharedProductText.value,
-            onSharedLinkConsumed = { sharedProductText.value = null }
+            onSharedLinkConsumed = { sharedProductText.value = null },
+            triggerAppUpdate = triggerUpdateFromNotif.value,
+            onAppUpdateTriggered = { triggerUpdateFromNotif.value = false }
           )
         }
       }
@@ -33,13 +36,20 @@ class MainActivity : ComponentActivity() {
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    extractSharedLink(intent)
+    extractIntentExtras(intent)
   }
 
-  private fun extractSharedLink(intent: Intent?) {
+  private fun extractIntentExtras(intent: Intent?) {
     if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
       val txt = intent.getStringExtra(Intent.EXTRA_TEXT)
       if (!txt.isNullOrBlank()) sharedProductText.value = txt
     }
+    if (intent?.getBooleanExtra(EXTRA_TRIGGER_UPDATE, false) == true) {
+      triggerUpdateFromNotif.value = true
+    }
+  }
+
+  companion object {
+    const val EXTRA_TRIGGER_UPDATE = "trigger_update"
   }
 }

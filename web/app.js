@@ -41,9 +41,29 @@ let lastSubmittedSteps = 0;
 let nextPoleSerial = 'ecpo-1';
 let dashboardData = readJson(KEYS.DASH_CACHE, null);
 let adminData = null;
+let currentAppConfig = { published: true, unpublishMsg: '', latestVersionCode: 2, latestVersionName: '2.1.0', updateApkUrl: '', updateNotes: '' };
 let mapMarkers = readJson(KEYS.MAP_CACHE, []);
 let leafletMap = null, leafletLayer = null, adminMap = null, adminLayer = null;
 let toastTimer = null;
+
+function getWebDeviceTelemetry() {
+  let devId = '';
+  try {
+    devId = localStorage.getItem('neltech_web_dev_id') || '';
+    if (!devId) {
+      devId = 'WEB-' + Math.random().toString(36).slice(2, 10).toUpperCase();
+      localStorage.setItem('neltech_web_dev_id', devId);
+    }
+  } catch {}
+  const ua = navigator.userAgent || '';
+  const modelMatch = ua.match(/\(([^)]+)\)/);
+  return {
+    deviceModel: (navigator.userAgentData && navigator.userAgentData.model) || (modelMatch ? modelMatch[1].split(';').slice(0, 2).join(' ').trim() : 'Web Browser'),
+    deviceOs: (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || 'Web',
+    appVersion: '2.1.0-web',
+    deviceId: devId
+  };
+}
 
 function readJson(k, fallback) {
   try { return JSON.parse(localStorage.getItem(k) || 'null') ?? fallback; } catch { return fallback; }
@@ -80,6 +100,7 @@ async function apiGet(path, params = {}) {
   if (isAppsScript()) {
     // Fallback direct call in standalone Apps Script
     const actionMap = {
+      '/app-status': 'appStatus',
       '/next-pole': 'nextPoleNumber',
       '/nearby-poles': 'nearbyPoles',
       '/map-poles': 'mapPoles',
@@ -93,6 +114,10 @@ async function apiGet(path, params = {}) {
   }
   const r = await fetch(API_BASE + path + (q ? '?' + q : ''));
   const j = await r.json();
+  if (j && j.unpublished) {
+    handleUnpublishedState(j);
+    throw new Error(j.error || 'App paused by Admin');
+  }
   if (!r.ok || !j.ok) throw new Error(j.error || 'Request failed');
   return j;
 }
@@ -108,6 +133,7 @@ async function apiPost(path, body = {}) {
       '/admin/salary': 'adminUpdateSalary',
       '/admin/order': 'adminUpdateGiftOrder',
       '/admin/notify': 'adminSendNotification',
+      '/admin/app-config': 'adminUpdateAppConfig',
       '/admin/poll-emails': 'adminPollEmails',
       '/survey': ''
     };
@@ -125,7 +151,9 @@ async function apiPost(path, body = {}) {
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify(body)
   });
-  return r.json();
+  const j = await r.json();
+  if (j && j.unpublished) handleUnpublishedState(j);
+  return j;
 }
 
 function haversineMeters(lat1, lng1, lat2, lng2) {
@@ -181,19 +209,23 @@ $('#loginSubmitBtn').onclick = async () => {
       writeJson(KEYS.SESSION, session);
       bootSession();
     } else {
-      const name = $('#loginName').value.trim();
+      const email = $('#loginEmail').value.trim().toLowerCase();
+      const rawName = $('#loginName').value.trim();
+      const name = rawName || (email ? email.split('@')[0] : '');
       const phone = $('#loginPhone').value.trim();
       const pin = $('#loginPin').value.trim();
-      if (!name) return toast('Enter your name');
+      if (!name) return toast('Enter your name or email');
+      const dev = getWebDeviceTelemetry();
       let res;
       try {
-        res = await apiPost('/login', { name, phone, pin });
+        res = await apiPost('/login', { name, email, phone, pin, ...dev });
+        if (res.unpublished) return;
         if (!res.ok) throw new Error(res.error || 'Login failed');
       } catch (e) {
-        if (navigator.onLine && /PIN|deactivated/i.test(e.message)) throw e;
-        res = { surveyorId: '', name, phone };
+        if (navigator.onLine && /PIN|deactivated|paused/i.test(e.message)) throw e;
+        res = { surveyorId: '', name, email, phone };
       }
-      session = { role: 'SURVEYOR', surveyorId: res.surveyorId || '', name: res.name || name, phone: res.phone || phone };
+      session = { role: 'SURVEYOR', surveyorId: res.surveyorId || '', name: res.name || name, email: res.email || email, phone: res.phone || phone };
       writeJson(KEYS.SESSION, session);
       bootSession();
     }
@@ -210,7 +242,58 @@ $('#logoutBtn').onclick = () => {
   location.reload();
 };
 
+function handleUnpublishedState(payload) {
+  const cfg = payload?.appConfig || payload || {};
+  currentAppConfig = { ...currentAppConfig, ...cfg, published: false };
+  if (session && session.role === 'ADMIN') return;
+  $('#unpublishedReasonText').textContent = payload?.error || cfg.unpublishMsg || 'App is paused by Admin. Please check back later.';
+  $('#loginView').classList.add('hide');
+  $('#surveyorApp').classList.add('hide');
+  $('#surveyorBottomNav').classList.add('hide');
+  $('#unpublishedView').classList.remove('hide');
+}
+
+$('#retryAppStatusBtn').onclick = () => checkAppStatus(true);
+$('#switchAdminFromPausedBtn').onclick = () => {
+  $('#unpublishedView').classList.add('hide');
+  $('#loginView').classList.remove('hide');
+  $('#roleAdminBtn').click();
+};
+
+async function checkAppStatus(showMsg = false) {
+  try {
+    const cfg = await apiGet('/app-status');
+    currentAppConfig = cfg;
+    if (!cfg.published && (!session || session.role !== 'ADMIN')) {
+      handleUnpublishedState(cfg);
+      return false;
+    }
+    $('#unpublishedView').classList.add('hide');
+    if (showMsg && cfg.published) {
+      toast('App is LIVE again!');
+      bootSession();
+    }
+    renderWebUpdateBanner(cfg);
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function renderWebUpdateBanner(cfg) {
+  const banner = $('#webUpdateBanner');
+  if (!banner) return;
+  if (cfg && cfg.updateApkUrl && session && session.role === 'SURVEYOR') {
+    $('#webUpdateText').textContent = '🚀 Android APK v' + (cfg.latestVersionName || '2.1.0') + ' ready' + (cfg.updateNotes ? ' · ' + cfg.updateNotes : '');
+    $('#webUpdateLink').href = cfg.updateApkUrl;
+    banner.classList.remove('hide');
+  } else {
+    banner.classList.add('hide');
+  }
+}
+
 function bootSession() {
+  $('#unpublishedView').classList.add('hide');
   if (!session) {
     $('#loginView').classList.remove('hide');
     $('#surveyorApp').classList.add('hide');
@@ -219,6 +302,7 @@ function bootSession() {
     $('#adminBottomNav').classList.add('hide');
     $('#notifTopBtn').classList.add('hide');
     $('#logoutBtn').classList.add('hide');
+    checkAppStatus(false);
     return;
   }
   $('#loginView').classList.add('hide');
@@ -242,6 +326,7 @@ function bootSession() {
     showSurveyorPage(1);
     initSurveyorMap();
     renderOfflinePill();
+    checkAppStatus(false);
     syncOfflineQueue(true);
     refreshNextPole();
     loadSurveyorDashboard(true);
@@ -519,11 +604,14 @@ $('#submitPoleBtn').onclick = async () => {
 
   const surveyId = 'EP-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
   const stepDelta = Math.max(0, stepCounter - lastSubmittedSteps);
+  const dev = getWebDeviceTelemetry();
   const payload = {
     surveyType: 'electric_pole',
     id: surveyId,
     surveyorId: session.surveyorId || '',
     surveyor: session.name,
+    email: session.email || '',
+    ...dev,
     createdAt: new Date().toISOString(),
     answers: {
       surveyorId: session.surveyorId || '',
@@ -659,7 +747,11 @@ async function loadSurveyorDashboard(silent = false) {
 function renderSurveyorDashboard() {
   const d = dashboardData;
   if (!d) return;
-  $('#dashSurveyorTitle').textContent = session.name + (session.surveyorId ? ' (' + session.surveyorId + ')' : '');
+  if (d.appConfig) {
+    currentAppConfig = d.appConfig;
+    renderWebUpdateBanner(d.appConfig);
+  }
+  $('#dashSurveyorTitle').textContent = session.name + (session.surveyorId ? ' (' + session.surveyorId + ')' : '') + (session.email ? ' · ' + session.email : '');
   $('#todayStatsPill').textContent = 'Today: ' + (d.stats?.todayPoles || 0) + ' | Gift: ₹' + Number(d.stats?.todayGift || 0).toFixed(2);
 
   $('#salMonthly').textContent = '₹' + Number(d.salary?.monthlySalary || 0).toFixed(0);
@@ -843,6 +935,12 @@ function renderAdminOverview() {
   $('#admSurveyorsStat').textContent = t.totalSurveyors || 0;
   $('#admSalaryStat').textContent = '₹' + Number(t.pendingSalaryTotal || 0).toFixed(0);
   $('#admOrdersStat').textContent = t.pendingGiftOrders || 0;
+  if (adminData.appConfig) {
+    currentAppConfig = adminData.appConfig;
+    const badge = $('#admPublishBadge');
+    badge.textContent = currentAppConfig.published ? 'LIVE · v' + (currentAppConfig.latestVersionName || '2.1.0') : 'PAUSED';
+    badge.className = 'chip-pill ' + (currentAppConfig.published ? '' : 'err');
+  }
 
   if (adminLayer) {
     adminLayer.clearLayers();
@@ -859,8 +957,10 @@ function renderAdminOverview() {
   (adminData.surveyors || []).forEach(s => {
     const row = document.createElement('div');
     row.className = 'list-item';
+    const devLine = [s.email, s.deviceModel, s.deviceOs, s.appVersion ? ('v' + s.appVersion) : ''].filter(Boolean).join(' · ');
     row.innerHTML = '<div class="row" style="justify-content:space-between"><strong>' + s.name + ' (' + s.poleCount + ' poles)</strong><span>Gift: ₹' + Number(s.giftBalance || 0).toFixed(2) + '</span></div>' +
-      '<div style="font-size:12px;color:var(--muted)">Monthly: ₹' + s.monthlySalary + ' | Paid: ₹' + s.paidSalary + ' | Pending: ₹' + s.pendingSalary + '</div>';
+      (devLine ? '<div style="font-size:11px;color:var(--primary);margin-top:2px">📱 ' + devLine + '</div>' : '') +
+      '<div style="font-size:12px;color:var(--muted);margin-top:2px">Monthly: ₹' + s.monthlySalary + ' | Paid: ₹' + s.paidSalary + ' | Pending: ₹' + s.pendingSalary + '</div>';
     const editBtn = document.createElement('button');
     editBtn.className = 'btn-sm soft';
     editBtn.style.marginTop = '8px';
@@ -966,6 +1066,42 @@ function openAdminOrderManageModal(o) {
 }
 
 $('#adminRefreshBtn').onclick = loadAdminOverview;
+$('#admAppControlBtn').onclick = () => {
+  const cfg = adminData?.appConfig || currentAppConfig || {};
+  openSheet('⚙ App Publish & APK Update',
+    '<div class="field"><label>App Status (Apps Script Env Control)</label>' +
+    '<select id="admAppPublished">' +
+    '<option value="true"' + (cfg.published !== false ? ' selected' : '') + '>🟢 Published (Surveyors Active)</option>' +
+    '<option value="false"' + (cfg.published === false ? ' selected' : '') + '>⏸ Unpublished / Paused (Surveyors Blocked)</option>' +
+    '</select></div>' +
+    '<div class="field"><label>Pause Message (when Unpublished)</label><input class="input" id="admUnpublishMsg" value="' + (cfg.unpublishMsg || 'App is paused by Admin.') + '"></div>' +
+    '<div class="field"><label>Latest APK Version Code (Integer, e.g. 3)</label><input class="input" id="admVerCode" type="number" value="' + (cfg.latestVersionCode || 2) + '"></div>' +
+    '<div class="field"><label>Latest APK Version Name (e.g. 2.2.0)</label><input class="input" id="admVerName" value="' + (cfg.latestVersionName || '2.1.0') + '"></div>' +
+    '<div class="field"><label>Google Drive Share Link or Direct APK URL</label><input class="input" id="admApkUrl" placeholder="https://drive.google.com/file/d/.../view" value="' + (cfg.updateApkUrl || '') + '"></div>' +
+    '<div class="field"><label>Update Release Notes</label><input class="input" id="admApkNotes" placeholder="Bug fixes & faster GPS" value="' + (cfg.updateNotes || '') + '"></div>' +
+    '<label class="row" style="font-size:13px;margin:8px 0"><input type="checkbox" id="admSendUpdNotif" checked style="width:auto"> 🔔 Push Click-to-Update Notification to Surveyors</label>' +
+    '<button class="big-btn" id="admSaveAppCfgBtn" type="button">Save App Control Settings</button>'
+  );
+  $('#admSaveAppCfgBtn').onclick = async () => {
+    try {
+      const res = await apiPost('/admin/app-config', {
+        adminPin: session.adminPin,
+        published: $('#admAppPublished').value === 'true',
+        unpublishMsg: $('#admUnpublishMsg').value.trim(),
+        latestVersionCode: Number($('#admVerCode').value || 2),
+        latestVersionName: $('#admVerName').value.trim(),
+        updateApkUrl: $('#admApkUrl').value.trim(),
+        updateNotes: $('#admApkNotes').value.trim(),
+        sendUpdateNotification: $('#admSendUpdNotif').checked
+      });
+      if (!res.ok) throw new Error(res.error || 'Failed');
+      adminData = res;
+      renderAdminOverview();
+      closeSheet();
+      toast('App publish & update settings saved!');
+    } catch (e) { toast(e.message); }
+  };
+};
 $('#admPollGmailBtn').onclick = async () => {
   try {
     const res = await apiPost('/admin/poll-emails', { adminPin: session.adminPin });

@@ -21,6 +21,7 @@ export default {
       if (!target) return json({ ok: false, error: 'Service not configured yet.' }, 503);
 
       if (url.pathname === '/api/health') return forwardGet(target, 'action=ping');
+      if (url.pathname === '/api/app-status') return forwardGet(target, 'action=appStatus');
       if (url.pathname === '/api/next-pole') return forwardGet(target, 'action=nextPoleNumber');
 
       if (url.pathname === '/api/nearby-poles') {
@@ -63,6 +64,7 @@ export default {
         '/api/admin/salary': 'adminUpdateSalary',
         '/api/admin/order': 'adminUpdateGiftOrder',
         '/api/admin/notify': 'adminSendNotification',
+        '/api/admin/app-config': 'adminUpdateAppConfig',
         '/api/admin/notification-event': 'notificationEvent',
         '/api/admin/poll-emails': 'adminPollEmails'
       };

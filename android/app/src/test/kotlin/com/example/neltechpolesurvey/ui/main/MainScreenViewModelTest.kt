@@ -1,27 +1,27 @@
 package com.example.neltechpolesurvey.ui.main
 
-import com.example.neltechpolesurvey.data.DataRepository
-import junit.framework.TestCase.assertEquals
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.test.runTest
+import com.example.neltechpolesurvey.data.ApkUpdater
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MainScreenViewModelTest {
   @Test
-  fun uiState_initiallyLoading() = runTest {
-    val viewModel = MainScreenViewModel(FakeMyModelRepository())
-    assertEquals(viewModel.uiState.first(), MainScreenUiState.Loading)
+  fun normalizeDriveFileViewLink_extractsDirectDownload() {
+    val input = "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing"
+    val expected = "https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrStUvWxYz&export=download&confirm=t"
+    assertEquals(expected, ApkUpdater.normalizeDownloadUrl(input))
   }
 
   @Test
-  fun uiState_onItemSaved_isDisplayed() = runTest {
-    val viewModel = MainScreenViewModel(FakeMyModelRepository())
-    assertEquals(viewModel.uiState.first(), MainScreenUiState.Loading)
+  fun normalizeDriveOpenIdLink_extractsDirectDownload() {
+    val input = "https://drive.google.com/open?id=98765_AbC-xYz"
+    val expected = "https://drive.usercontent.google.com/download?id=98765_AbC-xYz&export=download&confirm=t"
+    assertEquals(expected, ApkUpdater.normalizeDownloadUrl(input))
   }
-}
 
-private class FakeMyModelRepository : DataRepository {
-  override val data: Flow<List<String>> = flow { emit(listOf("Sample")) }
+  @Test
+  fun normalizeDirectApkUrl_preservesUrl() {
+    val input = "https://github.com/nisath-android/neltech-electric-pole-survey/releases/latest/download/app-debug.apk"
+    assertEquals(input, ApkUpdater.normalizeDownloadUrl("  $input  "))
+  }
 }

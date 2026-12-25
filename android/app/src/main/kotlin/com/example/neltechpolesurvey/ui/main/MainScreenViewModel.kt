@@ -2,7 +2,9 @@ package com.example.neltechpolesurvey.ui.main
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,8 +12,12 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.neltechpolesurvey.MainActivity
 import com.example.neltechpolesurvey.data.AdminOverviewData
+import com.example.neltechpolesurvey.data.ApkUpdater
+import com.example.neltechpolesurvey.data.AppConfigInfo
 import com.example.neltechpolesurvey.data.DeliveryAddressBook
+import com.neltech.polesurvey.BuildConfig
 import com.example.neltechpolesurvey.data.FastLocationFix
 import com.example.neltechpolesurvey.data.GiftOrderItem
 import com.example.neltechpolesurvey.data.MapPoleMarker
@@ -96,12 +102,25 @@ class MainScreenViewModel(
   var deliveryBook by mutableStateOf(repo.getDeliveryAddress())
     private set
 
+  var appConfig by mutableStateOf(AppConfigInfo())
+    private set
+
+  var isUnpublishedPaused by mutableStateOf(false)
+    private set
+
+  var unpublishReason by mutableStateOf("")
+    private set
+
+  var updateDownloadProgress by mutableStateOf<Int?>(null)
+    private set
+
   var toastMessage by mutableStateOf<String?>(null)
     private set
 
   var pendingSharedLink by mutableStateOf<String?>(null)
 
   init {
+    checkAppStatus(showToastIfLive = false)
     refreshAfterSession()
     startNotificationPolling()
   }
@@ -131,24 +150,41 @@ class MainScreenViewModel(
   fun dismissToast() { toastMessage = null }
   fun showToast(msg: String) { toastMessage = msg }
 
-  fun loginSurveyor(name: String, phone: String, pin: String) {
-    if (name.isBlank()) {
-      toastMessage = "Enter Surveyor Name"
+  fun loginSurveyor(name: String, phone: String, pin: String, email: String = "") {
+    val cleanEmail = email.trim().lowercase()
+    val cleanName = name.trim().ifBlank { cleanEmail.substringBefore("@").ifBlank { "" } }
+    if (cleanName.isBlank() && cleanEmail.isBlank()) {
+      toastMessage = "Pick your phone email or enter your name"
       return
     }
     viewModelScope.launch {
       isLoggingIn = true
       try {
-        val s = runCatching { repo.loginSurveyor(name.trim(), phone.trim(), pin.trim()) }
+        val dev = repo.deviceTelemetry()
+        val s = runCatching { repo.loginSurveyor(cleanName, phone.trim(), pin.trim(), cleanEmail) }
           .getOrElse { err ->
+            if (err is SurveyRepository.AppUnpublishedException) throw err
             if (err.message?.contains("PIN", ignoreCase = true) == true || err.message?.contains("deactivated", ignoreCase = true) == true) {
               throw err
             }
-            UserSession(role = "SURVEYOR", name = name.trim(), phone = phone.trim())
+            UserSession(
+              role = "SURVEYOR",
+              name = cleanName,
+              phone = phone.trim(),
+              email = cleanEmail,
+              deviceModel = dev["deviceModel"].orEmpty(),
+              deviceOs = dev["deviceOs"].orEmpty(),
+              appVersion = dev["appVersion"].orEmpty()
+            )
           }
+        isUnpublishedPaused = false
         repo.saveSession(s)
         session = s
         refreshAfterSession()
+      } catch (u: SurveyRepository.AppUnpublishedException) {
+        appConfig = u.config
+        isUnpublishedPaused = true
+        unpublishReason = u.message ?: "App paused by Admin"
       } catch (t: Throwable) {
         toastMessage = t.message ?: "Login failed"
       } finally {
@@ -166,6 +202,7 @@ class MainScreenViewModel(
       isLoggingIn = true
       try {
         val s = repo.loginAdmin(adminPin.trim())
+        isUnpublishedPaused = false
         repo.saveSession(s)
         session = s
         refreshAfterSession()
@@ -174,6 +211,69 @@ class MainScreenViewModel(
       } finally {
         isLoggingIn = false
       }
+    }
+  }
+
+  fun switchToAdminLoginFromPaused() {
+    logout()
+  }
+
+  fun checkAppStatus(showToastIfLive: Boolean = true) {
+    viewModelScope.launch {
+      runCatching { repo.fetchAppConfig() }
+        .onSuccess { cfg ->
+          applyAppConfig(cfg)
+          if (showToastIfLive && cfg.published && isUnpublishedPaused) {
+            isUnpublishedPaused = false
+            toastMessage = "App is LIVE again!"
+            refreshAfterSession()
+          }
+        }
+    }
+  }
+
+  private fun applyAppConfig(cfg: AppConfigInfo) {
+    appConfig = cfg
+    if (!cfg.published && session?.role != "ADMIN") {
+      isUnpublishedPaused = true
+      unpublishReason = cfg.unpublishMsg.ifBlank { "App is paused by Admin. Please check back later." }
+    } else {
+      isUnpublishedPaused = false
+    }
+    if (cfg.updateApkUrl.isNotBlank() && cfg.latestVersionCode > BuildConfig.VERSION_CODE) {
+      val updKey = "upd_v${cfg.latestVersionCode}"
+      if (!repo.getSeenNotifIds().contains(updKey)) {
+        postSystemNotification(
+          title = "NelTech Update v${cfg.latestVersionName} Ready",
+          message = (cfg.updateNotes.ifBlank { "Tap to install update directly (preserves existing data)." }),
+          isUpdateNotification = true
+        )
+        repo.markNotifIdsSeen(listOf(updKey))
+      }
+    }
+  }
+
+  fun triggerDirectApkUpdate(explicitUrl: String? = null) {
+    val url = explicitUrl ?: appConfig.updateApkUrl
+    if (url.isBlank()) {
+      toastMessage = "No APK update link configured yet"
+      return
+    }
+    if (updateDownloadProgress != null) return
+    viewModelScope.launch {
+      updateDownloadProgress = 0
+      when (val res = ApkUpdater.downloadAndInstall(appContext, url) { pct -> updateDownloadProgress = pct }) {
+        is ApkUpdater.UpdateResult.InstallerLaunched -> {
+          toastMessage = "Package Installer opened — tap Update to keep existing data"
+        }
+        is ApkUpdater.UpdateResult.PermissionRequested -> {
+          toastMessage = "Allow 'Install unknown apps' once, then tap Update again"
+        }
+        is ApkUpdater.UpdateResult.Error -> {
+          toastMessage = res.message
+        }
+      }
+      updateDownloadProgress = null
     }
   }
 
@@ -278,8 +378,13 @@ class MainScreenViewModel(
       )
 
       try {
-        val out = repo.submitSurvey(item)
+        val out = repo.submitSurvey(item, s.email)
         if (!out.ok) {
+          if (out.unpublished) {
+            isUnpublishedPaused = true
+            unpublishReason = out.error.ifBlank { "App paused by Admin" }
+            return@launch
+          }
           if (out.duplicate) {
             duplicateMatch = NearbyPoleMatch(out.poleId.ifBlank { "Registered" }, pole.key, 0.0, false)
             toastMessage = "🚫 ${out.error.ifBlank { "Already surveyed nearby" }}"
@@ -323,9 +428,11 @@ class MainScreenViewModel(
       var synced = 0
       for (item in queue) {
         try {
-          val out = repo.submitSurvey(item)
+          val out = repo.submitSurvey(item, session?.email.orEmpty())
           if (out.ok) {
             synced++
+          } else if (out.unpublished) {
+            remaining.add(item)
           } else if (!out.duplicate) {
             remaining.add(item)
           }
@@ -369,12 +476,19 @@ class MainScreenViewModel(
       try {
         val data = repo.fetchSurveyorDashboard(s)
         dashboardData = data
+        applyAppConfig(data.appConfig)
         val seen = repo.getSeenNotifIds()
         val unseen = data.notifications.filter { !it.isRead && !seen.contains(it.id) }
         if (unseen.isNotEmpty()) {
-          unseen.firstOrNull()?.let { postSystemNotification(it.title, it.message) }
+          unseen.firstOrNull()?.let {
+            postSystemNotification(it.title, it.message, isUpdateNotification = it.eventType == "APP_UPDATE")
+          }
           repo.markNotifIdsSeen(unseen.map { it.id })
         }
+      } catch (u: SurveyRepository.AppUnpublishedException) {
+        appConfig = u.config
+        isUnpublishedPaused = true
+        unpublishReason = u.message ?: "App paused by Admin"
       } catch (t: Throwable) {
         if (!silent) toastMessage = "Offline — showing cached dashboard"
       }
@@ -442,7 +556,9 @@ class MainScreenViewModel(
     if (s.role != "ADMIN") return
     viewModelScope.launch {
       try {
-        adminData = repo.fetchAdminOverview(s.adminPin)
+        val data = repo.fetchAdminOverview(s.adminPin)
+        adminData = data
+        appConfig = data.appConfig
       } catch (t: Throwable) {
         toastMessage = t.message ?: "Admin refresh failed"
       }
@@ -486,6 +602,40 @@ class MainScreenViewModel(
     }
   }
 
+  fun adminSaveAppConfig(
+    published: Boolean,
+    unpublishMsg: String,
+    versionCodeText: String,
+    versionName: String,
+    apkUrl: String,
+    notes: String,
+    sendPush: Boolean,
+    onDone: () -> Unit
+  ) {
+    val pin = session?.adminPin ?: return
+    viewModelScope.launch {
+      try {
+        val cfg = repo.adminUpdateAppConfig(
+          adminPin = pin,
+          published = published,
+          unpublishMsg = unpublishMsg.ifBlank { "App is paused by Admin." },
+          latestVersionCode = versionCodeText.toIntOrNull()?.coerceAtLeast(1) ?: 2,
+          latestVersionName = versionName.ifBlank { "2.1.0" },
+          updateApkUrl = apkUrl.trim(),
+          updateNotes = notes.trim(),
+          sendUpdateNotification = sendPush
+        )
+        appConfig = cfg
+        isUnpublishedPaused = false
+        toastMessage = if (sendPush && apkUrl.isNotBlank()) "Saved & Update Notification Sent!" else "App Publish & Update Config Saved!"
+        refreshAdminOverview()
+        onDone()
+      } catch (t: Throwable) {
+        toastMessage = t.message ?: "Failed to save config"
+      }
+    }
+  }
+
   fun adminPollGmail() {
     val pin = session?.adminPin ?: return
     viewModelScope.launch {
@@ -497,20 +647,31 @@ class MainScreenViewModel(
     }
   }
 
-  private fun postSystemNotification(title: String, message: String) {
+  private fun postSystemNotification(title: String, message: String, isUpdateNotification: Boolean = false) {
     val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
     val channelId = "neltech_alerts"
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val ch = NotificationChannel(channelId, "NelTech Updates", NotificationManager.IMPORTANCE_HIGH)
       nm.createNotificationChannel(ch)
     }
+    val tapIntent = Intent(appContext, MainActivity::class.java).apply {
+      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      if (isUpdateNotification) putExtra(MainActivity.EXTRA_TRIGGER_UPDATE, true)
+    }
+    val pi = PendingIntent.getActivity(
+      appContext,
+      if (isUpdateNotification) 901 else 902,
+      tapIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
     val notif = NotificationCompat.Builder(appContext, channelId)
       .setSmallIcon(android.R.drawable.ic_dialog_info)
       .setContentTitle(title)
       .setContentText(message)
+      .setContentIntent(pi)
       .setAutoCancel(true)
       .build()
-    runCatching { nm.notify((System.currentTimeMillis() % 100000).toInt(), notif) }
+    runCatching { nm.notify(if (isUpdateNotification) 9901 else (System.currentTimeMillis() % 100000).toInt(), notif) }
   }
 
   private fun nowIso(): String {

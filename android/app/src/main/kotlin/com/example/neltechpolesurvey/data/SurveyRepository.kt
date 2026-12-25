@@ -1,6 +1,9 @@
 package com.example.neltechpolesurvey.data
 
 import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import com.neltech.polesurvey.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -30,6 +33,10 @@ class SurveyRepository(private val context: Context) {
         surveyorId = j.optString("surveyorId"),
         name = j.optString("name"),
         phone = j.optString("phone"),
+        email = j.optString("email"),
+        deviceModel = j.optString("deviceModel"),
+        deviceOs = j.optString("deviceOs"),
+        appVersion = j.optString("appVersion"),
         adminPin = j.optString("adminPin")
       )
     }.getOrNull()
@@ -44,10 +51,30 @@ class SurveyRepository(private val context: Context) {
         put("surveyorId", s.surveyorId)
         put("name", s.name)
         put("phone", s.phone)
+        put("email", s.email)
+        put("deviceModel", s.deviceModel)
+        put("deviceOs", s.deviceOs)
+        put("appVersion", s.appVersion)
         put("adminPin", s.adminPin)
       }
       prefs.edit().putString("session", j.toString()).apply()
     }
+  }
+
+  fun deviceTelemetry(): Map<String, String> {
+    val devId = runCatching {
+      Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+    }.getOrDefault("")
+    val model = listOf(Build.MANUFACTURER, Build.MODEL)
+      .filter { it.isNotBlank() }
+      .joinToString(" ")
+      .trim()
+    return mapOf(
+      "deviceModel" to model,
+      "deviceOs" to "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+      "appVersion" to BuildConfig.VERSION_NAME,
+      "deviceId" to devId
+    )
   }
 
   fun getLanguage(): String = prefs.getString("lang", "ta") ?: "ta"
@@ -178,19 +205,49 @@ class SurveyRepository(private val context: Context) {
     prefs.edit().putString("cached_markers", arr.toString()).apply()
   }
 
-  suspend fun loginSurveyor(name: String, phone: String, pin: String): UserSession = withContext(Dispatchers.IO) {
+  class AppUnpublishedException(val config: AppConfigInfo, message: String) : IllegalStateException(message)
+
+  private fun parseAppConfig(obj: JSONObject?): AppConfigInfo {
+    if (obj == null) return AppConfigInfo()
+    return AppConfigInfo(
+      published = obj.optBoolean("published", true),
+      unpublishMsg = obj.optString("unpublishMsg"),
+      latestVersionCode = obj.optInt("latestVersionCode", 2),
+      latestVersionName = obj.optString("latestVersionName", "2.1.0"),
+      updateApkUrl = obj.optString("updateApkUrl"),
+      updateNotes = obj.optString("updateNotes")
+    )
+  }
+
+  suspend fun fetchAppConfig(): AppConfigInfo = withContext(Dispatchers.IO) {
+    val json = JSONObject(httpGet("$apiBase/app-status"))
+    parseAppConfig(json)
+  }
+
+  suspend fun loginSurveyor(name: String, phone: String, pin: String, email: String = ""): UserSession = withContext(Dispatchers.IO) {
+    val dev = deviceTelemetry()
     val body = JSONObject().apply {
       put("name", name)
       put("phone", phone)
       put("pin", pin)
+      put("email", email)
+      dev.forEach { (k, v) -> put(k, v) }
     }
     val json = JSONObject(httpPost("$apiBase/login", body.toString()))
+    if (json.optBoolean("unpublished", false)) {
+      val cfg = parseAppConfig(json.optJSONObject("appConfig"))
+      throw AppUnpublishedException(cfg, json.optString("error", cfg.unpublishMsg.ifBlank { "App paused by Admin" }))
+    }
     if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Login failed"))
     UserSession(
       role = "SURVEYOR",
       surveyorId = json.optString("surveyorId"),
       name = json.optString("name", name),
-      phone = json.optString("phone", phone)
+      phone = json.optString("phone", phone),
+      email = json.optString("email", email),
+      deviceModel = json.optString("deviceModel", dev["deviceModel"].orEmpty()),
+      deviceOs = json.optString("deviceOs", dev["deviceOs"].orEmpty()),
+      appVersion = json.optString("appVersion", dev["appVersion"].orEmpty())
     )
   }
 
@@ -333,22 +390,27 @@ class SurveyRepository(private val context: Context) {
   data class SubmitOutcome(
     val ok: Boolean,
     val duplicate: Boolean = false,
+    val unpublished: Boolean = false,
     val poleId: String = "",
     val nextPoleId: String = "",
     val giftAwarded: Double = 0.0,
     val error: String = ""
   )
 
-  suspend fun submitSurvey(item: OfflinePendingSurvey): SubmitOutcome = withContext(Dispatchers.IO) {
+  suspend fun submitSurvey(item: OfflinePendingSurvey, email: String = ""): SubmitOutcome = withContext(Dispatchers.IO) {
+    val dev = deviceTelemetry()
     val body = JSONObject().apply {
       put("surveyType", "electric_pole")
       put("id", item.surveyId)
       put("surveyorId", item.surveyorId)
       put("surveyor", item.surveyorName)
+      put("email", email)
+      dev.forEach { (k, v) -> put(k, v) }
       put("createdAt", item.createdAt)
       put("answers", JSONObject().apply {
         put("surveyorId", item.surveyorId)
         put("surveyor", item.surveyorName)
+        put("email", email)
         put("lat", item.lat)
         put("lng", item.lng)
         put("accuracy", item.accuracy)
@@ -367,6 +429,7 @@ class SurveyRepository(private val context: Context) {
     SubmitOutcome(
       ok = json.optBoolean("ok", false),
       duplicate = json.optBoolean("duplicate", false),
+      unpublished = json.optBoolean("unpublished", false),
       poleId = json.optString("poleId"),
       nextPoleId = json.optString("nextPoleId"),
       giftAwarded = json.optDouble("giftAwarded", 0.0),
@@ -377,6 +440,10 @@ class SurveyRepository(private val context: Context) {
   suspend fun fetchSurveyorDashboard(session: UserSession): SurveyorDashboardData = withContext(Dispatchers.IO) {
     val text = httpGet("$apiBase/dashboard?surveyorId=${enc(session.surveyorId)}&surveyor=${enc(session.name)}")
     val json = JSONObject(text)
+    if (json.optBoolean("unpublished", false)) {
+      val cfg = parseAppConfig(json.optJSONObject("appConfig"))
+      throw AppUnpublishedException(cfg, json.optString("error", cfg.unpublishMsg.ifBlank { "App paused by Admin" }))
+    }
     if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Dashboard error"))
     prefs.edit().putString("dash_cache_${session.name}", text).apply()
     parseDashboard(json)
@@ -452,7 +519,8 @@ class SurveyRepository(private val context: Context) {
       orders = orders,
       notifications = notifs,
       unreadNotifications = json.optInt("unreadNotifications", 0),
-      history = history
+      history = history,
+      appConfig = parseAppConfig(json.optJSONObject("appConfig"))
     )
   }
 
@@ -543,6 +611,10 @@ class SurveyRepository(private val context: Context) {
             surveyorId = s.optString("surveyorId"),
             name = s.optString("name"),
             phone = s.optString("phone"),
+            email = s.optString("email"),
+            deviceModel = s.optString("deviceModel"),
+            deviceOs = s.optString("deviceOs"),
+            appVersion = s.optString("appVersion"),
             poleCount = s.optInt("poleCount", 0),
             monthlySalary = s.optDouble("monthlySalary", 0.0),
             paidSalary = s.optDouble("paidSalary", 0.0),
@@ -570,8 +642,34 @@ class SurveyRepository(private val context: Context) {
       pendingGiftOrders = totals.optInt("pendingGiftOrders", 0),
       surveyors = surveyors,
       markers = markers,
-      orders = parseOrders(json.optJSONArray("orders") ?: JSONArray())
+      orders = parseOrders(json.optJSONArray("orders") ?: JSONArray()),
+      appConfig = parseAppConfig(json.optJSONObject("appConfig"))
     )
+  }
+
+  suspend fun adminUpdateAppConfig(
+    adminPin: String,
+    published: Boolean,
+    unpublishMsg: String,
+    latestVersionCode: Int,
+    latestVersionName: String,
+    updateApkUrl: String,
+    updateNotes: String,
+    sendUpdateNotification: Boolean
+  ): AppConfigInfo = withContext(Dispatchers.IO) {
+    val body = JSONObject().apply {
+      put("adminPin", adminPin)
+      put("published", published)
+      put("unpublishMsg", unpublishMsg)
+      put("latestVersionCode", latestVersionCode)
+      put("latestVersionName", latestVersionName)
+      put("updateApkUrl", updateApkUrl)
+      put("updateNotes", updateNotes)
+      put("sendUpdateNotification", sendUpdateNotification)
+    }
+    val json = JSONObject(httpPost("$apiBase/admin/app-config", body.toString()))
+    if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "App config update failed"))
+    parseAppConfig(json.optJSONObject("appConfig"))
   }
 
   suspend fun adminUpdateSalary(

@@ -114,6 +114,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
         <button class="btn-sm" id="roleAdminBtn" type="button">🛡 Admin</button>
       </div>
       <div id="surveyorLoginFields">
+        <div class="field"><label for="loginEmail">Phone Email / மின்னஞ்சல் (Optional)</label><input class="input" id="loginEmail" type="email" autocomplete="email" placeholder="surveyor@gmail.com"></div>
         <div class="field"><label for="loginName">Surveyor Name / பெயர்</label><input class="input" id="loginName" placeholder="Kumar"></div>
         <div class="field"><label for="loginPhone">Mobile Number / கைபேசி எண்</label><input class="input" id="loginPhone" inputmode="numeric" maxlength="10" placeholder="9876543210"></div>
         <div class="field"><label for="loginPin">4-Digit PIN</label><input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="1234"></div>
@@ -125,8 +126,25 @@ button:disabled{opacity:.5;cursor:not-allowed}
     </div>
   </section>
 
+  <!-- UNPUBLISHED / MAINTENANCE VIEW -->
+  <section id="unpublishedView" class="hide">
+    <div class="card" style="text-align:center;padding:24px 18px">
+      <div style="font-size:38px;margin-bottom:8px">⏸️</div>
+      <h2 style="margin:0 0 8px">App Paused by Admin</h2>
+      <p id="unpublishedReasonText" style="color:var(--muted);margin:0 0 16px">App is temporarily paused for maintenance.</p>
+      <div class="row" style="justify-content:center">
+        <button class="big-btn" id="retryAppStatusBtn" type="button" style="flex:1">↻ Check Again</button>
+        <button class="big-btn soft" id="switchAdminFromPausedBtn" type="button" style="flex:1">🛡 Admin Login</button>
+      </div>
+    </div>
+  </section>
+
   <!-- SURVEYOR 2-PAGE VIEW -->
   <section id="surveyorApp" class="hide">
+    <div class="dup-banner ok hide" id="webUpdateBanner" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--yellow);color:#755400">
+      <span id="webUpdateText">🚀 App Update Available!</span>
+      <a class="btn-sm primary" id="webUpdateLink" href="#" target="_blank" rel="noopener noreferrer" style="white-space:nowrap">Install APK</a>
+    </div>
     <!-- PAGE 1: QUICK SURVEY -->
     <div id="srvPage1">
       <div class="status-row">
@@ -217,8 +235,10 @@ button:disabled{opacity:.5;cursor:not-allowed}
           <div class="stat-box"><small>Pending Salary</small><strong id="admSalaryStat">₹0</strong></div>
           <div class="stat-box"><small>Gift Requests</small><strong id="admOrdersStat">0</strong></div>
         </div>
-        <div class="row" style="margin-top:10px">
+        <div class="row" style="margin-top:10px;align-items:center">
           <button class="btn-sm primary" id="admSendNotifBtn" type="button">📣 Notify Surveyors</button>
+          <button class="btn-sm soft" id="admAppControlBtn" type="button">⚙ Publish &amp; APK Update</button>
+          <span class="chip-pill" id="admPublishBadge">LIVE</span>
         </div>
       </div>
       <div class="card">

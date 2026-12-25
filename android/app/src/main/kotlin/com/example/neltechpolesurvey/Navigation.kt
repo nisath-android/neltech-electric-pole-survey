@@ -6,10 +6,14 @@ import com.example.neltechpolesurvey.ui.main.MainScreen
 @Composable
 fun MainNavigation(
   sharedProductText: String? = null,
-  onSharedLinkConsumed: () -> Unit = {}
+  onSharedLinkConsumed: () -> Unit = {},
+  triggerAppUpdate: Boolean = false,
+  onAppUpdateTriggered: () -> Unit = {}
 ) {
   MainScreen(
     sharedProductText = sharedProductText,
-    onSharedLinkConsumed = onSharedLinkConsumed
+    onSharedLinkConsumed = onSharedLinkConsumed,
+    triggerAppUpdate = triggerAppUpdate,
+    onAppUpdateTriggered = onAppUpdateTriggered
   )
 }

@@ -38,13 +38,15 @@ const SURVEY_HEADERS = [
   'Last Inspection Date', 'Maintenance Status', 'Notes',
   'Drive Photo Folder', 'Photo: Full Pole', 'Photo: Pole Number', 'Photo: Base Condition', 'Photo: Damage',
   'QR Data', 'QR Code',
-  'Surveyor ID', 'Step Count', 'Step Delta', 'Is Mock Location'
+  'Surveyor ID', 'Step Count', 'Step Delta', 'Is Mock Location',
+  'Email', 'Device Info'
 ];
 
 const SURVEYOR_HEADERS = [
   'Surveyor ID', 'Name', 'Phone', 'PIN', 'Active',
   'Monthly Salary (INR)', 'Paid Salary (INR)', 'Pending Salary (INR)',
-  'Salary Note', 'Last Paid At', 'Updated At'
+  'Salary Note', 'Last Paid At', 'Updated At',
+  'Email', 'Device Model', 'Device OS', 'App Version', 'Device ID'
 ];
 
 const GIFT_HEADERS = [
@@ -80,14 +82,22 @@ function doGet(e) {
     const action = sanitizeText_(p.action);
 
     if (action === 'ping') {
-      return jsonResponse_({ ok: true, service: 'neltech-pole-survey', version: '2.0' });
+      const cfg = getAppConfig_();
+      return jsonResponse_({ ok: true, service: 'neltech-pole-survey', version: '2.1', appConfig: cfg });
+    }
+    if (action === 'appStatus') {
+      return jsonResponse_(Object.assign({ ok: true }, getAppConfig_()));
     }
     if (action === 'nextPoleNumber') {
+      const cfg = getAppConfig_();
+      if (!cfg.published) return jsonResponse_({ ok: false, unpublished: true, error: cfg.unpublishMsg, appConfig: cfg });
       const sheet = getSurveySheet_();
       const next = peekNextPoleCode_(sheet);
       return jsonResponse_({ ok: true, nextPoleId: next.poleId, nextNumber: next.number });
     }
     if (action === 'nearbyPoles') {
+      const cfg = getAppConfig_();
+      if (!cfg.published) return jsonResponse_({ ok: false, unpublished: true, error: cfg.unpublishMsg, appConfig: cfg });
       const lat = Number(p.lat), lng = Number(p.lng);
       const radius = Math.max(1, Math.min(500, Number(p.radius || CONFIG.DUPLICATE_RADIUS_METERS)));
       if (!isValidCoord_(lat, lng)) return jsonResponse_({ ok: false, error: 'Valid lat & lng required.' });
@@ -95,6 +105,8 @@ function doGet(e) {
       return jsonResponse_(findNearbyPolesPublic_(sheet, lat, lng, radius, sanitizeText_(p.surveyorId), sanitizeText_(p.surveyor)));
     }
     if (action === 'mapPoles') {
+      const cfg = getAppConfig_();
+      if (!cfg.published) return jsonResponse_({ ok: false, unpublished: true, error: cfg.unpublishMsg, appConfig: cfg });
       const sheet = getSurveySheet_();
       return jsonResponse_(getMapMarkers_(sheet, sanitizeText_(p.surveyorId), sanitizeText_(p.surveyor), Number(p.lat), Number(p.lng)));
     }
@@ -140,6 +152,7 @@ function doPost(e) {
     if (action === 'adminUpdateSalary') return jsonResponse_(adminUpdateSalary_(payload));
     if (action === 'adminUpdateGiftOrder') return jsonResponse_(adminUpdateGiftOrder_(payload));
     if (action === 'adminSendNotification') return jsonResponse_(adminSendNotification_(payload));
+    if (action === 'adminUpdateAppConfig') return jsonResponse_(adminUpdateAppConfig_(payload));
     if (action === 'notificationEvent') return jsonResponse_(ingestNotificationEvent_(payload));
     if (action === 'adminPollEmails') {
       assertAdminPin_(payload.adminPin);
@@ -152,13 +165,90 @@ function doPost(e) {
   }
 }
 
+/* ==================== APP PUBLISH CONTROL & VERSION CONFIG ==================== */
+
+function getAppConfig_() {
+  const props = PropertiesService.getScriptProperties();
+  const rawPub = props.getProperty('APP_PUBLISHED');
+  const published = rawPub === null ? true : String(rawPub).toLowerCase() !== 'false';
+  const unpublishMsg = sanitizeText_(props.getProperty('APP_UNPUBLISH_MSG')) || 'App is paused by Admin. Please check back later.';
+  const latestVersionCode = Number(props.getProperty('LATEST_APP_VERSION_CODE') || 2) || 2;
+  const latestVersionName = sanitizeText_(props.getProperty('LATEST_APP_VERSION_NAME')) || '2.1.0';
+  const updateApkUrl = sanitizeText_(props.getProperty('UPDATE_APK_URL'));
+  const updateNotes = sanitizeText_(props.getProperty('UPDATE_NOTES'));
+  const updatedAt = sanitizeText_(props.getProperty('APP_CONFIG_UPDATED_AT'));
+  return {
+    published: published,
+    unpublishMsg: unpublishMsg,
+    latestVersionCode: latestVersionCode,
+    latestVersionName: latestVersionName,
+    updateApkUrl: updateApkUrl,
+    updateNotes: updateNotes,
+    updatedAt: updatedAt
+  };
+}
+
+function adminUpdateAppConfig_(payload) {
+  assertAdminPin_(payload.adminPin);
+  const props = PropertiesService.getScriptProperties();
+  const prev = getAppConfig_();
+  const published = payload.published !== undefined ? Boolean(payload.published) : prev.published;
+  const unpublishMsg = payload.unpublishMsg !== undefined
+    ? (sanitizeText_(payload.unpublishMsg) || 'App is paused by Admin. Please check back later.')
+    : prev.unpublishMsg;
+  const latestVersionCode = payload.latestVersionCode !== undefined && payload.latestVersionCode !== ''
+    ? Math.max(1, Number(payload.latestVersionCode) || prev.latestVersionCode)
+    : prev.latestVersionCode;
+  const latestVersionName = payload.latestVersionName !== undefined
+    ? (sanitizeText_(payload.latestVersionName) || prev.latestVersionName)
+    : prev.latestVersionName;
+  const updateApkUrl = payload.updateApkUrl !== undefined ? sanitizeText_(payload.updateApkUrl) : prev.updateApkUrl;
+  const updateNotes = payload.updateNotes !== undefined ? sanitizeText_(payload.updateNotes) : prev.updateNotes;
+  const nowIso = new Date().toISOString();
+
+  props.setProperties({
+    APP_PUBLISHED: published ? 'true' : 'false',
+    APP_UNPUBLISH_MSG: unpublishMsg,
+    LATEST_APP_VERSION_CODE: String(latestVersionCode),
+    LATEST_APP_VERSION_NAME: latestVersionName,
+    UPDATE_APK_URL: updateApkUrl,
+    UPDATE_NOTES: updateNotes,
+    APP_CONFIG_UPDATED_AT: nowIso
+  });
+
+  if (payload.sendUpdateNotification === true && updateApkUrl) {
+    createNotification_(
+      'SURVEYOR',
+      'ALL',
+      'App Update Ready (v' + latestVersionName + ')',
+      (updateNotes ? updateNotes + ' · ' : '') + 'Tap to install update without losing your data.',
+      'APP_UPDATE',
+      String(latestVersionCode)
+    );
+  } else if (prev.published && !published) {
+    createNotification_('SURVEYOR', 'ALL', 'App Paused by Admin', unpublishMsg, 'APP_UNPUBLISHED', nowIso);
+  }
+
+  return Object.assign({ ok: true, appConfig: getAppConfig_() }, getAdminOverview_());
+}
+
 /* ==================== SURVEYORS & LOGIN ==================== */
 
 function loginSurveyor_(payload) {
-  const name = sanitizeText_(payload.name);
+  const cfg = getAppConfig_();
+  if (!cfg.published) {
+    return { ok: false, unpublished: true, error: cfg.unpublishMsg, appConfig: cfg };
+  }
+  const email = sanitizeText_(payload.email).toLowerCase();
+  const rawName = sanitizeText_(payload.name);
+  const name = rawName || (email ? email.split('@')[0] : '');
   const phone = sanitizeText_(payload.phone).replace(/\D+/g, '').slice(-10);
   const pin = sanitizeText_(payload.pin);
-  if (!name) throw new Error('Surveyor name required');
+  const deviceModel = sanitizeText_(payload.deviceModel);
+  const deviceOs = sanitizeText_(payload.deviceOs);
+  const appVersion = sanitizeText_(payload.appVersion);
+  const deviceId = sanitizeText_(payload.deviceId);
+  if (!name && !email) throw new Error('Surveyor name or phone email required');
 
   const sheet = getSurveyorSheet_();
   const lock = LockService.getScriptLock();
@@ -166,7 +256,9 @@ function loginSurveyor_(payload) {
   try {
     const rows = readAllSurveyors_(sheet);
     let match = rows.find(function(r) {
-      return (phone && r.phone === phone) || r.name.toLowerCase() === name.toLowerCase();
+      return (email && r.email && r.email.toLowerCase() === email)
+        || (phone && r.phone === phone)
+        || (name && r.name.toLowerCase() === name.toLowerCase());
     });
     const nowIso = new Date().toISOString();
     if (match) {
@@ -178,13 +270,29 @@ function loginSurveyor_(payload) {
         sheet.getRange(match.rowNum, 3).setValue(phone);
         match.phone = phone;
       }
-      sheet.getRange(match.rowNum, 11).setValue(nowIso);
+      const nextEmail = email || match.email || '';
+      const nextModel = deviceModel || match.deviceModel || '';
+      const nextOs = deviceOs || match.deviceOs || '';
+      const nextAppVer = appVersion || match.appVersion || '';
+      const nextDevId = deviceId || match.deviceId || '';
+      sheet.getRange(match.rowNum, 11, 1, 6).setValues([[
+        nowIso, nextEmail, nextModel, nextOs, nextAppVer, nextDevId
+      ]]);
+      match.email = nextEmail;
+      match.deviceModel = nextModel;
+      match.deviceOs = nextOs;
+      match.appVersion = nextAppVer;
+      match.deviceId = nextDevId;
     } else {
       const sid = 'SRV-' + (rows.length + 1).toString().padStart(3, '0');
-      const newRow = [sid, name, phone, pin || '1234', 'TRUE', 0, 0, 0, 'Not set yet', '', nowIso];
+      const newRow = [
+        sid, name, phone, pin || '1234', 'TRUE', 0, 0, 0, 'Not set yet', '', nowIso,
+        email, deviceModel, deviceOs, appVersion, deviceId
+      ];
       sheet.getRange(sheet.getLastRow() + 1, 1, 1, SURVEYOR_HEADERS.length).setValues([newRow]);
       match = {
         surveyorId: sid, name: name, phone: phone, active: true,
+        email: email, deviceModel: deviceModel, deviceOs: deviceOs, appVersion: appVersion, deviceId: deviceId,
         monthlySalary: 0, paidSalary: 0, pendingSalary: 0, salaryNote: 'Not set yet', lastPaidAt: ''
       };
     }
@@ -193,7 +301,12 @@ function loginSurveyor_(payload) {
       role: 'SURVEYOR',
       surveyorId: match.surveyorId,
       name: match.name,
-      phone: match.phone
+      phone: match.phone,
+      email: match.email || '',
+      deviceModel: match.deviceModel || '',
+      deviceOs: match.deviceOs || '',
+      appVersion: match.appVersion || '',
+      appConfig: cfg
     };
   } finally {
     lock.releaseLock();
@@ -219,6 +332,10 @@ function assertAdminPin_(pin) {
 
 function saveSurvey(payload) {
   if (!payload || typeof payload !== 'object') throw new Error('Invalid payload');
+  const cfg = getAppConfig_();
+  if (!cfg.published) {
+    return { ok: false, unpublished: true, error: cfg.unpublishMsg, appConfig: cfg };
+  }
   if (payload.surveyType && payload.surveyType !== CONFIG.SURVEY_TYPE) {
     throw new Error('Only electric_pole surveys allowed');
   }
@@ -281,6 +398,16 @@ function saveSurvey(payload) {
     const stepCount = sanitizeText_(answers.stepCount || payload.stepCount);
     const stepDelta = sanitizeText_(answers.stepDelta || payload.stepDelta);
     const isMock = (answers.isMockLocation === true || payload.isMockLocation === true) ? 'Yes' : 'No';
+    const email = sanitizeText_(payload.email || answers.email).toLowerCase();
+    const deviceModel = sanitizeText_(payload.deviceModel || answers.deviceModel);
+    const deviceOs = sanitizeText_(payload.deviceOs || answers.deviceOs);
+    const appVersion = sanitizeText_(payload.appVersion || answers.appVersion);
+    const deviceId = sanitizeText_(payload.deviceId || answers.deviceId);
+    const deviceInfo = [deviceModel, deviceOs, appVersion ? ('v' + appVersion) : ''].filter(Boolean).join(' · ');
+
+    if (email || deviceModel || deviceId) {
+      updateSurveyorTelemetry_(surveyorId, surveyorName, email, deviceModel, deviceOs, appVersion, deviceId);
+    }
 
     const giftAwarded = creditSurveyGift_(surveyorId, surveyorName, id);
     const row = new Array(SURVEY_HEADERS.length).fill('');
@@ -308,6 +435,8 @@ function saveSurvey(payload) {
     row[47] = stepCount;
     row[48] = stepDelta;
     row[49] = isMock;
+    row[50] = email;
+    row[51] = deviceInfo;
 
     const rowNum = sheet.getLastRow() + 1;
     sheet.getRange(rowNum, 1).setNumberFormat('@');
@@ -438,6 +567,10 @@ function getMapMarkers_(sheet, callerSurveyorId, callerName, centerLat, centerLn
 /* ==================== SURVEYOR DASHBOARD, SALARY & HISTORY ==================== */
 
 function getSurveyorDashboard(surveyorId, surveyorName) {
+  const cfg = getAppConfig_();
+  if (!cfg.published) {
+    return { ok: false, unpublished: true, error: cfg.unpublishMsg, appConfig: cfg };
+  }
   const cleanName = sanitizeText_(surveyorName) || 'Surveyor';
   const srvSheet = getSurveyorSheet_();
   const surveyors = readAllSurveyors_(srvSheet);
@@ -447,6 +580,10 @@ function getSurveyorDashboard(surveyorId, surveyorName) {
     surveyorId: surveyorId || '',
     name: cleanName,
     phone: '',
+    email: '',
+    deviceModel: '',
+    deviceOs: '',
+    appVersion: '',
     monthlySalary: 0,
     paidSalary: 0,
     pendingSalary: 0,
@@ -503,10 +640,15 @@ function getSurveyorDashboard(surveyorId, surveyorName) {
 
   return {
     ok: true,
+    appConfig: cfg,
     surveyor: {
       surveyorId: srv.surveyorId,
       name: srv.name,
-      phone: srv.phone
+      phone: srv.phone,
+      email: srv.email || '',
+      deviceModel: srv.deviceModel || '',
+      deviceOs: srv.deviceOs || '',
+      appVersion: srv.appVersion || ''
     },
     stats: {
       totalPoles: totalPoles,
@@ -603,6 +745,10 @@ function computeGiftWallet_(surveyorId, surveyorName) {
 }
 
 function submitGiftOrderRequest_(payload) {
+  const cfg = getAppConfig_();
+  if (!cfg.published) {
+    return { ok: false, unpublished: true, error: cfg.unpublishMsg, appConfig: cfg };
+  }
   const surveyorName = sanitizeText_(payload.surveyor || payload.surveyorName) || 'Surveyor';
   const surveyorId = sanitizeText_(payload.surveyorId) || ensureSurveyorRecord_(surveyorName);
   const productUrl = sanitizeText_(payload.productUrl || payload.orderLink);
@@ -806,6 +952,12 @@ function getAdminOverview_() {
       surveyorId: s.surveyorId,
       name: s.name,
       phone: s.phone,
+      email: s.email || '',
+      deviceModel: s.deviceModel || '',
+      deviceOs: s.deviceOs || '',
+      appVersion: s.appVersion || '',
+      deviceId: s.deviceId || '',
+      lastSeenAt: s.updatedAt || '',
       active: s.active,
       monthlySalary: s.monthlySalary,
       paidSalary: s.paidSalary,
@@ -819,9 +971,11 @@ function getAdminOverview_() {
 
   const orders = getAdminGiftOrders_().orders;
   const notifs = getNotifications_('ADMIN', 'ADMIN');
+  const appConfig = getAppConfig_();
 
   return {
     ok: true,
+    appConfig: appConfig,
     totals: {
       totalPoles: totalPoles,
       todayPoles: todayPoles,
@@ -1134,7 +1288,8 @@ function getOrCreateNamedSheet_(name, headers) {
 function readAllSurveyors_(sheet) {
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
-  const vals = sheet.getRange(2, 1, lastRow - 1, SURVEYOR_HEADERS.length).getValues();
+  const cols = Math.max(sheet.getLastColumn(), SURVEYOR_HEADERS.length);
+  const vals = sheet.getRange(2, 1, lastRow - 1, cols).getValues();
   return vals.map(function(r, idx) {
     return {
       rowNum: idx + 2,
@@ -1147,9 +1302,33 @@ function readAllSurveyors_(sheet) {
       paidSalary: roundInr_(Number(r[6] || 0)),
       pendingSalary: roundInr_(Number(r[7] || 0)),
       salaryNote: sanitizeText_(r[8]),
-      lastPaidAt: sanitizeText_(r[9])
+      lastPaidAt: sanitizeText_(r[9]),
+      updatedAt: sanitizeText_(r[10]),
+      email: sanitizeText_(r[11]),
+      deviceModel: sanitizeText_(r[12]),
+      deviceOs: sanitizeText_(r[13]),
+      appVersion: sanitizeText_(r[14]),
+      deviceId: sanitizeText_(r[15])
     };
   }).filter(function(s) { return s.name; });
+}
+
+function updateSurveyorTelemetry_(surveyorId, surveyorName, email, deviceModel, deviceOs, appVersion, deviceId) {
+  const sheet = getSurveyorSheet_();
+  const rows = readAllSurveyors_(sheet);
+  const match = rows.find(function(r) {
+    return (surveyorId && r.surveyorId === surveyorId) || (surveyorName && r.name.toLowerCase() === surveyorName.toLowerCase());
+  });
+  if (!match) return;
+  const nowIso = new Date().toISOString();
+  sheet.getRange(match.rowNum, 11, 1, 6).setValues([[
+    nowIso,
+    email || match.email || '',
+    deviceModel || match.deviceModel || '',
+    deviceOs || match.deviceOs || '',
+    appVersion || match.appVersion || '',
+    deviceId || match.deviceId || ''
+  ]]);
 }
 
 function ensureSurveyorRecord_(name) {
@@ -1160,7 +1339,7 @@ function ensureSurveyorRecord_(name) {
   if (found) return found.surveyorId;
   const sid = 'SRV-' + (rows.length + 1).toString().padStart(3, '0');
   sheet.getRange(sheet.getLastRow() + 1, 1, 1, SURVEYOR_HEADERS.length)
-    .setValues([[sid, clean, '', '1234', 'TRUE', 0, 0, 0, 'Not set yet', '', new Date().toISOString()]]);
+    .setValues([[sid, clean, '', '1234', 'TRUE', 0, 0, 0, 'Not set yet', '', new Date().toISOString(), '', '', '', '', '']]);
   return sid;
 }
 

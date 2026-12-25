@@ -7,11 +7,24 @@ enum class PoleType(val key: String, val en: String, val ta: String) {
   STREETLIGHT("streetlight", "Street Light", "தெருவிளக்கு கம்பம்")
 }
 
+data class AppConfigInfo(
+  val published: Boolean = true,
+  val unpublishMsg: String = "",
+  val latestVersionCode: Int = 2,
+  val latestVersionName: String = "2.1.0",
+  val updateApkUrl: String = "",
+  val updateNotes: String = ""
+)
+
 data class UserSession(
   val role: String, // SURVEYOR | ADMIN
   val surveyorId: String = "",
   val name: String = "",
   val phone: String = "",
+  val email: String = "",
+  val deviceModel: String = "",
+  val deviceOs: String = "",
+  val appVersion: String = "",
   val adminPin: String = ""
 )
 
@@ -122,13 +135,18 @@ data class SurveyorDashboardData(
   val orders: List<GiftOrderItem> = emptyList(),
   val notifications: List<AppNotificationItem> = emptyList(),
   val unreadNotifications: Int = 0,
-  val history: List<SurveyHistoryItem> = emptyList()
+  val history: List<SurveyHistoryItem> = emptyList(),
+  val appConfig: AppConfigInfo = AppConfigInfo()
 )
 
 data class AdminSurveyorSummary(
   val surveyorId: String,
   val name: String,
   val phone: String,
+  val email: String = "",
+  val deviceModel: String = "",
+  val deviceOs: String = "",
+  val appVersion: String = "",
   val poleCount: Int,
   val monthlySalary: Double,
   val paidSalary: Double,
@@ -145,7 +163,8 @@ data class AdminOverviewData(
   val pendingGiftOrders: Int = 0,
   val surveyors: List<AdminSurveyorSummary> = emptyList(),
   val markers: List<MapPoleMarker> = emptyList(),
-  val orders: List<GiftOrderItem> = emptyList()
+  val orders: List<GiftOrderItem> = emptyList(),
+  val appConfig: AppConfigInfo = AppConfigInfo()
 )
 
 data class DeliveryAddressBook(
