@@ -30,6 +30,7 @@ import com.example.neltechpolesurvey.data.NearbyPoleMatch
 import com.example.neltechpolesurvey.data.OfflinePendingSurvey
 import com.example.neltechpolesurvey.data.PoleType
 import com.example.neltechpolesurvey.data.StepSensorSnapshot
+import com.example.neltechpolesurvey.data.SurveyHistoryItem
 import com.example.neltechpolesurvey.data.SurveyRepository
 import com.example.neltechpolesurvey.data.SurveyorDashboardData
 import com.example.neltechpolesurvey.data.UserSession
@@ -68,6 +69,30 @@ class MainScreenViewModel(
     private set
 
   var loginExistingNameHint by mutableStateOf("")
+    private set
+
+  var loginIsAdminMatch by mutableStateOf(false)
+    private set
+
+  var showDisclaimerDialog by mutableStateOf(true)
+    private set
+
+  var locationIntervalSec by mutableStateOf(repo.getGpsIntervalSec())
+    private set
+
+  var lastAutoSaveLabel by mutableStateOf(repo.getLastAutoLocationSummary())
+    private set
+
+  var focusedMapPole by mutableStateOf<SurveyHistoryItem?>(null)
+    private set
+
+  var showSpinWheelDialog by mutableStateOf(false)
+    private set
+
+  var pendingSpinSurveyId by mutableStateOf<String?>(null)
+    private set
+
+  var isSpinningReward by mutableStateOf(false)
     private set
 
   var voiceGuidanceEnabled by mutableStateOf(true)
@@ -197,6 +222,87 @@ class MainScreenViewModel(
   fun resetLoginStep() {
     loginFlowStep = 0
     loginExistingNameHint = ""
+    loginIsAdminMatch = false
+  }
+
+  fun dismissDisclaimer() {
+    showDisclaimerDialog = false
+  }
+
+  fun setGpsIntervalSec(sec: Int) {
+    repo.setGpsIntervalSec(sec)
+    locationIntervalSec = repo.getGpsIntervalSec()
+  }
+
+  fun focusHistoryPoleOnMap(item: SurveyHistoryItem) {
+    focusedMapPole = item
+    surveyorPage = 0
+  }
+
+  fun clearFocusedMapPole() {
+    focusedMapPole = null
+  }
+
+  fun openManualSpinWheel() {
+    pendingSpinSurveyId = null
+    showSpinWheelDialog = true
+  }
+
+  fun dismissSpinWheel() {
+    showSpinWheelDialog = false
+    pendingSpinSurveyId = null
+  }
+
+  fun submitSpinReward(rewardInr: Double, onDone: (Double) -> Unit = {}) {
+    val s = session ?: return
+    if (isSpinningReward) return
+    viewModelScope.launch {
+      isSpinningReward = true
+      try {
+        val credited = runCatching {
+          repo.spinGiftReward(s, pendingSpinSurveyId, rewardInr)
+        }.getOrElse { rewardInr }
+        toastMessage = t(
+          "Spin Gift Added: +₹${"%.2f".format(credited)}!",
+          "சுழல் பரிசு சேர்க்கப்பட்டது: +₹${"%.2f".format(credited)}!"
+        )
+        refreshSurveyorDashboard(silent = true)
+        onDone(credited)
+      } finally {
+        isSpinningReward = false
+      }
+    }
+  }
+
+  fun handleGoogleAccountChosen(email: String, onNeedsPassword: (String) -> Unit) {
+    val cleanEmail = email.trim().lowercase()
+    if (cleanEmail.isBlank()) return
+    val autoName = cleanEmail.substringBefore("@")
+    viewModelScope.launch {
+      isLoggingIn = true
+      try {
+        val lookup = runCatching { repo.checkSurveyorAccount("", cleanEmail) }
+          .getOrElse { err ->
+            if (err is SurveyRepository.AppUnpublishedException) throw err
+            SurveyRepository.AccountLookupResult(exists = false, name = autoName, active = true, isAdmin = false)
+          }
+        if (lookup.isAdmin) {
+          isLoggingIn = false
+          onNeedsPassword(cleanEmail)
+        } else {
+          isLoggingIn = false
+          loginSurveyor(autoName, "", "", cleanEmail)
+        }
+      } catch (u: SurveyRepository.AppUnpublishedException) {
+        appConfig = u.config
+        isUnpublishedPaused = true
+        unpublishReason = u.message ?: t("App paused by Admin", "நிர்வாகியால் செயலி நிறுத்தப்பட்டுள்ளது")
+        isLoggingIn = false
+      } catch (tErr: Throwable) {
+        isLoggingIn = false
+        toastMessage = tErr.message ?: t("Google Sign-In failed", "Google உள்நுழைவு தோல்வி")
+      }
+    }
   }
 
   fun toggleVoiceGuidance() {
@@ -208,26 +314,29 @@ class MainScreenViewModel(
     if (voiceGuidanceEnabled) voicePromptTick++
   }
 
-  fun beginSurveyorPhoneStep(phone: String) {
-    val cleanPhone = phone.filter { it.isDigit() }.takeLast(10)
-    if (cleanPhone.length < 10) {
-      toastMessage = t("Enter valid 10-digit mobile number", "சரியான 10 இலக்க கைபேசி எண்ணை உள்ளிடவும்")
+  fun beginSurveyorPhoneStep(input: String) {
+    val trimmed = input.trim()
+    val isEmailInput = trimmed.contains("@")
+    val cleanEmail = if (isEmailInput) trimmed.lowercase() else ""
+    val cleanPhone = if (isEmailInput) "" else trimmed.filter { it.isDigit() }.takeLast(10)
+    if (!isEmailInput && cleanPhone.length < 10) {
+      toastMessage = t("Enter valid 10-digit mobile number or email", "சரியான 10 இலக்க கைபேசி எண் அல்லது மின்னஞ்சலை உள்ளிடவும்")
       return
     }
-    loginPhoneDraft = cleanPhone
+    loginPhoneDraft = if (isEmailInput) cleanEmail else cleanPhone
     viewModelScope.launch {
       isLoggingIn = true
       try {
-        val lookup = runCatching { repo.checkSurveyorAccount(cleanPhone) }.getOrElse { err ->
+        val lookup = runCatching { repo.checkSurveyorAccount(cleanPhone, cleanEmail) }.getOrElse { err ->
           if (err is SurveyRepository.AppUnpublishedException) throw err
-          // Offline fallback: let user enter PIN cleanly
-          SurveyRepository.AccountLookupResult(exists = true, name = "", active = true)
+          SurveyRepository.AccountLookupResult(exists = true, name = "", active = true, isAdmin = false)
         }
         if (!lookup.active) {
           toastMessage = t("Account deactivated by Admin.", "நிர்வாகியால் கணக்கு முடக்கப்பட்டுள்ளது.")
           return@launch
         }
-        if (lookup.exists) {
+        loginIsAdminMatch = lookup.isAdmin
+        if (lookup.exists || lookup.isAdmin) {
           loginExistingNameHint = lookup.name
           loginFlowStep = 1
         } else {
@@ -240,7 +349,7 @@ class MainScreenViewModel(
         isUnpublishedPaused = true
         unpublishReason = u.message ?: t("App paused by Admin", "நிர்வாகியால் செயலி நிறுத்தப்பட்டுள்ளது")
       } catch (tErr: Throwable) {
-        toastMessage = tErr.message ?: t("Unable to verify mobile number", "கைபேசி எண்ணைச் சரிபார்க்க முடியவில்லை")
+        toastMessage = tErr.message ?: t("Unable to verify account", "கணக்கைச் சரிபார்க்க முடியவில்லை")
       } finally {
         isLoggingIn = false
       }
@@ -248,16 +357,17 @@ class MainScreenViewModel(
   }
 
   fun loginSurveyor(name: String, phone: String, pin: String, email: String = "") {
-    val cleanEmail = email.trim().lowercase()
-    val cleanPhone = phone.filter { it.isDigit() }.takeLast(10)
+    val rawPhone = phone.trim()
+    val cleanEmail = email.trim().lowercase().ifBlank { if (rawPhone.contains("@")) rawPhone.lowercase() else "" }
+    val cleanPhone = if (rawPhone.contains("@")) "" else rawPhone.filter { it.isDigit() }.takeLast(10)
     val cleanPin = pin.trim()
     val cleanName = name.trim().ifBlank { cleanEmail.substringBefore("@").ifBlank { loginExistingNameHint } }
     if (cleanEmail.isBlank() && cleanPhone.length < 10 && cleanName.isBlank()) {
       toastMessage = t("Enter your mobile number or sign in with Google", "கைபேசி எண் அல்லது Google மூலம் நுழையவும்")
       return
     }
-    if (cleanEmail.isBlank() && cleanPin.length < 4) {
-      toastMessage = t("Enter 4-digit PIN", "4 இலக்க PIN எண்ணை உள்ளிடவும்")
+    if ((cleanEmail.isBlank() || loginIsAdminMatch) && cleanPin.length < 4) {
+      toastMessage = t("Enter PIN or Password", "PIN அல்லது கடவுச்சொல்லை உள்ளிடவும்")
       return
     }
     viewModelScope.launch {
@@ -268,10 +378,14 @@ class MainScreenViewModel(
           .getOrElse { err ->
             if (err is SurveyRepository.AppUnpublishedException) throw err
             if (err is SurveyRepository.SurveyorBlockedException) throw err
-            if (err.message?.contains("PIN", ignoreCase = true) == true ||
-              err.message?.contains("deactivated", ignoreCase = true) == true ||
-              err.message?.contains("blocked", ignoreCase = true) == true ||
-              err.message?.contains("register", ignoreCase = true) == true
+            val msg = err.message.orEmpty()
+            if (msg.contains("PIN", ignoreCase = true) ||
+              msg.contains("password", ignoreCase = true) ||
+              msg.contains("deactivated", ignoreCase = true) ||
+              msg.contains("blocked", ignoreCase = true) ||
+              msg.contains("register", ignoreCase = true) ||
+              msg.contains("device", ignoreCase = true) ||
+              msg.contains("Admin", ignoreCase = true)
             ) {
               throw err
             }
@@ -288,9 +402,12 @@ class MainScreenViewModel(
         isUnpublishedPaused = false
         isBlockedByAdmin = false
         loginFlowStep = 0
+        loginIsAdminMatch = false
         repo.saveSession(s)
         session = s
-        deliveryBook = repo.getDeliveryAddress()
+        if (s.role != "ADMIN") {
+          deliveryBook = repo.getDeliveryAddress()
+        }
         refreshAfterSession()
       } catch (b: SurveyRepository.SurveyorBlockedException) {
         toastMessage = t("Your account is blocked by Admin.", "உங்கள் கணக்கு நிர்வாகியால் முடக்கப்பட்டுள்ளது.")
@@ -334,6 +451,7 @@ class MainScreenViewModel(
 
   fun switchToAdminLoginFromPaused() {
     logout()
+    isUnpublishedPaused = false
   }
 
   fun checkAppStatus(showToastIfLive: Boolean = true) {
@@ -438,7 +556,7 @@ class MainScreenViewModel(
     }
   }
 
-  fun onLocationFix(fix: FastLocationFix, isFinal: Boolean) {
+  fun onLocationFix(fix: FastLocationFix, isFinal: Boolean, silentToast: Boolean = false) {
     currentFix = fix
     if (isFinal) isLocating = false
     if (detectedAddress.isBlank()) {
@@ -451,9 +569,12 @@ class MainScreenViewModel(
       val addr = repo.reverseGeocode(fix.lat, fix.lng)
       addressParts = addr
       detectedAddress = addr.formatted
+      repo.saveLastAutoLocation(fix.lat, fix.lng, fix.accuracyMeters, addr.formatted)
+      val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+      lastAutoSaveLabel = "$ts · ${addr.formatted}"
       duplicateMatch = repo.checkNearbyDuplicate(fix.lat, fix.lng, s)
       refreshMapMarkers()
-      if (duplicateMatch != null) {
+      if (!silentToast && duplicateMatch != null) {
         toastMessage = t(
           "Already Surveyed (${duplicateMatch?.poleId} · ${duplicateMatch?.distanceMeters}m)",
           "ஏற்கனவே கணக்கெடுக்கப்பட்டது (${duplicateMatch?.poleId} · ${duplicateMatch?.distanceMeters} மீ)"
@@ -524,9 +645,11 @@ class MainScreenViewModel(
         lastSubmittedSteps = stepSnapshot.totalSteps
         if (out.nextPoleId.isNotBlank()) nextPoleSerial = out.nextPoleId
         toastMessage = t(
-          "${out.poleId} Saved! + ₹${"%.2f".format(out.giftAwarded)} Gift",
-          "${out.poleId} சேமிக்கப்பட்டது! + ₹${"%.2f".format(out.giftAwarded)} பரிசு"
+          "${out.poleId} Saved! Spin the wheel for your gift!",
+          "${out.poleId} சேமிக்கப்பட்டது! பரிசுக்கு சக்கரத்தை சுழற்றுங்கள்!"
         )
+        pendingSpinSurveyId = item.surveyId
+        showSpinWheelDialog = true
         resetFormAfterSubmit()
         refreshSurveyorDashboard(silent = true)
         refreshMapMarkers()
@@ -795,7 +918,7 @@ class MainScreenViewModel(
     viewModelScope.launch {
       try {
         repo.adminUpdateSalary(pin, surveyorId, name, monthly.toDoubleOrNull() ?: 0.0, paid.toDoubleOrNull() ?: 0.0, note)
-        toastMessage = "Salary updated & Surveyor notified!"
+        toastMessage = "Gift bonus updated & Surveyor notified!"
         refreshAdminOverview()
         onDone()
       } catch (t: Throwable) { toastMessage = t.message ?: "Error" }

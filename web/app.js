@@ -17,7 +17,11 @@ const KEYS = {
   DASH_CACHE: 'neltech_dash_cache_v2',
   MAP_CACHE: 'neltech_map_cache_v2',
   DELIVERY_ADDR: 'neltech_delivery_addr_v2',
-  LANG: 'neltech_lang_v2'
+  LANG: 'neltech_lang_v2',
+  GPS_INTERVAL: 'epo_gps_interval_v1',
+  LAST_LOC: 'epo_last_loc_v1',
+  DISCLAIMER_OK: 'epo_disclaimer_ok_v1',
+  PENDING_SPINS: 'epo_pending_spins_v1'
 };
 
 const POLE_TYPES = [
@@ -45,6 +49,10 @@ let currentAppConfig = { published: true, unpublishMsg: '', latestVersionCode: 2
 let mapMarkers = readJson(KEYS.MAP_CACHE, []);
 let leafletMap = null, leafletLayer = null, adminMap = null, adminLayer = null;
 let toastTimer = null;
+let gpsIntervalSec = Number(localStorage.getItem(KEYS.GPS_INTERVAL) || 5);
+let gpsAutoTimer = null;
+let focusedPoleOnMap = null;
+let pendingSpinSurveyIds = readJson(KEYS.PENDING_SPINS, []);
 
 function getWebDeviceTelemetry() {
   let devId = '';
@@ -136,6 +144,7 @@ async function apiPost(path, body = {}) {
     const actionMap = {
       '/login': 'loginSurveyor',
       '/profile': 'updateProfile',
+      '/gift/spin': 'spinGiftReward',
       '/admin/login': 'loginAdmin',
       '/admin/logout': 'logoutAdmin',
       '/admin/remove-device': 'adminRemoveDevice',
@@ -231,13 +240,13 @@ const STR = {
     admNavOverview: '📊 Overview',
     admNavOrders: '🎁 Gift Orders',
     sheetClose: 'Close',
-    salaryOverviewHeading: 'SALARY OVERVIEW',
+    rewardsOverviewHeading: 'SURVEY & GIFT OVERVIEW',
     refreshBtn: '↻ Refresh',
-    lblSalMonthly: 'Monthly Salary',
-    lblSalPaid: 'Paid',
-    lblSalPending: 'Pending',
+    lblTodayGiftStat: 'Today Gift',
+    lblLifetimeGiftStat: 'Lifetime Gift',
+    lblPendingSpinStat: 'Spin Rewards Ready',
     lblPoleCounts: 'Total / Today Poles',
-    salaryDetailsBtn: '💰 Salary Details',
+    spinBtn: 'Spin & Win',
     historyBtn: '📜 Survey History',
     notifsBtn: 'Notifications',
     giftWalletHeading: 'GIFT WALLET & ORDERS',
@@ -251,12 +260,19 @@ const STR = {
     admOverviewHeading: '🛡 ADMIN OVERVIEW',
     lblAdmPoles: 'Total / Today Poles',
     lblAdmSurveyors: 'Surveyors',
-    lblAdmSalary: 'Pending Salary',
+    lblAdmBonusPool: 'Total Gift Rewards',
     lblAdmOrders: 'Gift Requests',
     admSendNotifBtn: '📣 Notify Surveyors',
     admAppControlBtn: '⚙ Publish & APK Update',
-    admSurveyorsHeading: 'Surveyors & Salary',
+    admSurveyorsHeading: 'Surveyors & Gift Rewards',
     admOrdersHeading: '🎁 GIFT ORDERS & TRACKING',
+    disclaimerTitle: 'Important Disclaimer',
+    disclaimerBody: 'Gifts are not awarded immediately. Eligible gift winners will be selected after validating your survey details and based on qualifying survey points.',
+    disclaimerBtn: 'I Understand — Continue →',
+    viewOnMapBtn: '🗺 View on Map',
+    spinTitle: '🎡 Spin & Win Gift (₹0 – ₹1)',
+    spinStartBtn: '🎡 Spin Now!',
+    bonusBtn: '🎁 Gift Bonus',
     admPollGmailBtn: '✉ Sync Gmail',
     todayPrefix: 'Today',
     giftPrefix: 'Gift',
@@ -366,13 +382,13 @@ const STR = {
     admNavOverview: '📊 மேலோட்டம்',
     admNavOrders: '🎁 ஆர்டர்கள்',
     sheetClose: 'மூடு',
-    salaryOverviewHeading: 'சம்பள விவரம்',
+    rewardsOverviewHeading: 'கணக்கெடுப்பு & பரிசு விவரம்',
     refreshBtn: '↻ புதுப்பி',
-    lblSalMonthly: 'மாதச் சம்பளம்',
-    lblSalPaid: 'வழங்கியது',
-    lblSalPending: 'நிலுவை',
+    lblTodayGiftStat: 'இன்றைய பரிசு',
+    lblLifetimeGiftStat: 'மொத்த பரிசு வருமானம்',
+    lblPendingSpinStat: 'சுழல் சக்கர வாய்ப்பு',
     lblPoleCounts: 'மொத்தம் / இன்று',
-    salaryDetailsBtn: '💰 சம்பள விவரம்',
+    spinBtn: 'சுழற்றி வெல்லுங்கள்',
     historyBtn: '📜 கணக்கெடுப்பு வரலாறு',
     notifsBtn: 'அறிவிப்புகள்',
     giftWalletHeading: 'பரிசுப் பணம் & ஆர்டர்கள்',
@@ -386,12 +402,19 @@ const STR = {
     admOverviewHeading: '🛡 நிர்வாகி மேலோட்டம்',
     lblAdmPoles: 'மொத்தம் / இன்று',
     lblAdmSurveyors: 'கணக்கெடுப்பாளர்கள்',
-    lblAdmSalary: 'நிலுவை சம்பளம்',
+    lblAdmBonusPool: 'மொத்த பரிசு இருப்பு',
     lblAdmOrders: 'பரிசு கோரிக்கைகள்',
     admSendNotifBtn: '📣 அறிவிப்பு அனுப்பு',
     admAppControlBtn: '⚙ வெளியீடு & பதிப்பு',
-    admSurveyorsHeading: 'கணக்கெடுப்பாளர்கள் & சம்பளம்',
+    admSurveyorsHeading: 'கணக்கெடுப்பாளர்கள் & பரிசுகள்',
     admOrdersHeading: '🎁 பரிசு ஆர்டர்கள் & கண்காணிப்பு',
+    disclaimerTitle: 'முக்கிய அறிவிப்பு',
+    disclaimerBody: 'பரிசு உடனே வராது. உங்களுடைய சர்வே விவரங்கள் சரிபார்க்கப்பட்டு (Validate), தகுதியான சர்வே புள்ளிகள் அடிப்படையில் பரிசு வாங்குவதற்கு தகுதியான நபர் தேர்ந்தெடுக்கப்படுவார்கள்.',
+    disclaimerBtn: 'புரிந்துகொண்டேன் — தொடரவும் →',
+    viewOnMapBtn: '🗺 வரைபடத்தில் பார்',
+    spinTitle: '🎡 பரிசு சக்கரம் (₹0 – ₹1)',
+    spinStartBtn: '🎡 சுழற்று!',
+    bonusBtn: '🎁 பரிசு போனஸ்',
     admPollGmailBtn: '✉ மின்னஞ்சல் இணை',
     todayPrefix: 'இன்று',
     giftPrefix: 'பரிசு',
@@ -492,9 +515,6 @@ function applyLanguage() {
   $('#welcomeHeading').textContent = tr('welcomeHeading');
   $('#welcomeSub').innerHTML = tr('welcomeLine1') + '<br>' + tr('welcomeLine2');
   $('#voiceGuideBtn').textContent = tr('voiceGuideBtn');
-  $('#whoAreYouLabel').textContent = tr('whoAreYouLabel');
-  $('#roleSurveyorTxt').textContent = tr('roleSurveyorOnly');
-  $('#roleAdminTxt').textContent = tr('roleAdminOnly');
   $('#lblYourMobile').textContent = tr('yourMobileLabel');
   $('#mobileContinueBtn').textContent = tr('continueBtn');
   $('#orDivider').textContent = tr('orWord');
@@ -504,10 +524,9 @@ function applyLanguage() {
   $('#lblLoginPin').textContent = tr('pinPlaceholderLabel');
   $('#loginSubmitBtn').textContent = isNewWebRegistration ? tr('registerSignInBtn') : tr('signInBtn');
   $('#changeMobileBtn').textContent = tr('changeMobileBtn');
-  $('#lblAdminPin').textContent = tr('lblAdminPin');
-  $('#lblAdminIdentifier').textContent = tr('lblAdminIdentifier');
-  $('#lblAdminPassword').textContent = tr('lblAdminPassword');
-  $('#adminSubmitBtn').textContent = tr('signInBtn');
+  $('#disclaimerTitle').textContent = tr('disclaimerTitle');
+  $('#disclaimerBody').textContent = tr('disclaimerBody');
+  $('#acceptDisclaimerBtn').textContent = tr('disclaimerBtn');
   $('#enquiryTopTxt').textContent = tr('enquiryBtn');
   $('#profileTopTxt').textContent = tr('profileBtn');
   $('#lblDashProfileBtn').textContent = tr('profileAddressBtn');
@@ -552,13 +571,13 @@ function applyLanguage() {
   $('#admNavOverviewBtn').textContent = tr('admNavOverview');
   $('#admNavOrdersBtn').textContent = tr('admNavOrders');
   $('#sheetCloseBtn').textContent = tr('sheetClose');
-  $('#salaryOverviewHeading').textContent = tr('salaryOverviewHeading');
+  $('#rewardsOverviewHeading').textContent = tr('rewardsOverviewHeading');
   $('#refreshDashBtn').textContent = tr('refreshBtn');
-  $('#lblSalMonthly').textContent = tr('lblSalMonthly');
-  $('#lblSalPaid').textContent = tr('lblSalPaid');
-  $('#lblSalPending').textContent = tr('lblSalPending');
+  $('#lblTodayGiftStat').textContent = tr('lblTodayGiftStat');
+  $('#lblLifetimeGiftStat').textContent = tr('lblLifetimeGiftStat');
+  $('#lblPendingSpinStat').textContent = tr('lblPendingSpinStat');
   $('#lblPoleCounts').textContent = tr('lblPoleCounts');
-  $('#openSalarySheetBtn').textContent = tr('salaryDetailsBtn');
+  $('#lblSpinBtn').textContent = tr('spinBtn');
   $('#openHistorySheetBtn').textContent = tr('historyBtn');
   $('#lblNotifsBtn').textContent = tr('notifsBtn');
   $('#giftWalletHeading').textContent = tr('giftWalletHeading');
@@ -573,7 +592,7 @@ function applyLanguage() {
   $('#adminRefreshBtn').textContent = tr('refreshBtn');
   $('#lblAdmPoles').textContent = tr('lblAdmPoles');
   $('#lblAdmSurveyors').textContent = tr('lblAdmSurveyors');
-  $('#lblAdmSalary').textContent = tr('lblAdmSalary');
+  $('#lblAdmBonusPool').textContent = tr('lblAdmBonusPool');
   $('#lblAdmOrders').textContent = tr('lblAdmOrders');
   $('#admSendNotifBtn').textContent = tr('admSendNotifBtn');
   $('#admAppControlBtn').textContent = tr('admAppControlBtn');
@@ -595,43 +614,32 @@ $('#langToggleBtn').onclick = () => {
   applyLanguage();
 };
 
-/* ==================== PROGRESSIVE LOGIN FLOW ==================== */
+/* ==================== UNIFIED PROGRESSIVE LOGIN FLOW ==================== */
 
-let loginRole = 'SURVEYOR';
-let webLoginStep = 0; // 0 = Mobile Input, 1 = PIN Verify, 2 = New Registration
+let webLoginStep = 0; // 0 = Mobile Input, 1 = Password/PIN Verify, 2 = New Registration
 let isNewWebRegistration = false;
+let isAdminAccountMatch = false;
 let webExistingNameHint = '';
 
 function renderWebLoginState() {
-  $('#roleSurveyorBtn').classList.toggle('active', loginRole === 'SURVEYOR');
-  $('#roleAdminBtn').classList.toggle('active', loginRole === 'ADMIN');
-  if (loginRole === 'ADMIN') {
-    $('#srvStepMobile').classList.add('hide');
-    $('#srvStepPin').classList.add('hide');
-    $('#adminLoginFields').classList.remove('hide');
-  } else {
-    $('#adminLoginFields').classList.add('hide');
-    $('#srvStepMobile').classList.toggle('hide', webLoginStep !== 0);
-    $('#srvStepPin').classList.toggle('hide', webLoginStep === 0);
-    isNewWebRegistration = webLoginStep === 2;
-    $('#regNameField').classList.toggle('hide', !isNewWebRegistration);
-    $('#stepPinIcon').textContent = isNewWebRegistration ? '📝' : '🔒';
-    $('#stepPinTitle').textContent = isNewWebRegistration ? tr('newUserTitle') : tr('pinStepTitle');
-    const cleanP = ($('#loginPhone').value || '').replace(/\D+/g, '').slice(-10);
-    $('#stepPinSub').textContent = '+91 ' + cleanP + (!isNewWebRegistration && webExistingNameHint ? ' · ' + webExistingNameHint : '');
-    $('#loginSubmitBtn').textContent = isNewWebRegistration ? tr('registerSignInBtn') : tr('signInBtn');
-  }
+  $('#srvStepMobile').classList.toggle('hide', webLoginStep !== 0);
+  $('#srvStepPin').classList.toggle('hide', webLoginStep === 0);
+  isNewWebRegistration = webLoginStep === 2;
+  $('#regNameField').classList.toggle('hide', !isNewWebRegistration);
+  $('#stepPinIcon').textContent = isAdminAccountMatch ? '🛡' : (isNewWebRegistration ? '📝' : '🔒');
+  $('#stepPinTitle').textContent = isAdminAccountMatch ? tr('lblAdminPin') : (isNewWebRegistration ? tr('newUserTitle') : tr('pinStepTitle'));
+  const cleanP = ($('#loginPhone').value || '').replace(/\D+/g, '').slice(-10);
+  $('#stepPinSub').textContent = '+91 ' + cleanP + (!isNewWebRegistration && webExistingNameHint ? ' · ' + webExistingNameHint : '');
+  $('#loginSubmitBtn').textContent = isNewWebRegistration ? tr('registerSignInBtn') : tr('signInBtn');
 }
 
-$('#roleSurveyorBtn').onclick = () => {
-  loginRole = 'SURVEYOR';
-  webLoginStep = 0;
-  renderWebLoginState();
+$('#togglePinVisBtn').onclick = () => {
+  const el = $('#loginPin');
+  const show = el.type === 'password';
+  el.type = show ? 'text' : 'password';
+  $('#togglePinVisBtn').textContent = show ? '🙈' : '👁';
 };
-$('#roleAdminBtn').onclick = () => {
-  loginRole = 'ADMIN';
-  renderWebLoginState();
-};
+
 $('#loginPhone').addEventListener('input', () => {
   const digits = ($('#loginPhone').value || '').replace(/\D+/g, '').slice(0, 10);
   $('#loginPhone').value = digits;
@@ -644,13 +652,14 @@ $('#mobileContinueBtn').onclick = async () => {
   const btn = $('#mobileContinueBtn');
   btn.disabled = true;
   try {
-    let lookup = { exists: true, name: '', active: true };
+    let lookup = { exists: true, isAdmin: false, name: '', active: true };
     try {
       lookup = await apiGet('/check-account', { phone });
     } catch (e) {
       if (navigator.onLine && /paused|deactivated/i.test(e.message)) throw e;
     }
     if (!lookup.active) return toast(lang === 'ta' ? 'நிர்வாகியால் கணக்கு முடக்கப்பட்டுள்ளது' : 'Account deactivated by Admin');
+    isAdminAccountMatch = Boolean(lookup.isAdmin);
     webExistingNameHint = lookup.name || '';
     webLoginStep = lookup.exists ? 1 : 2;
     renderWebLoginState();
@@ -664,15 +673,16 @@ $('#mobileContinueBtn').onclick = async () => {
 
 $('#changeMobileBtn').onclick = () => {
   webLoginStep = 0;
+  isAdminAccountMatch = false;
   $('#loginPin').value = '';
+  $('#loginPin').type = 'password';
+  $('#togglePinVisBtn').textContent = '👁';
   $('#loginName').value = '';
   renderWebLoginState();
 };
 
 $('#voiceGuideBtn').onclick = () => {
-  const msg = loginRole === 'ADMIN'
-    ? tr('lblAdminPin')
-    : (webLoginStep === 1 ? tr('voicePin') : (webLoginStep === 2 ? tr('voiceReg') : tr('voiceMobile')));
+  const msg = (webLoginStep === 1 ? tr('voicePin') : (webLoginStep === 2 ? tr('voiceReg') : tr('voiceMobile')));
   speakGuidance(msg);
 };
 
@@ -684,18 +694,35 @@ $('#loginHelpBtn').onclick = () => {
 $('#googleLoginBtn').onclick = () => {
   openSheet(tr('googleBtnTxt'),
     '<div class="field"><label>Google Email</label><input class="input" id="modalGoogleEmail" type="email" autocomplete="email" placeholder="name@gmail.com"></div>' +
+    '<div class="field hide" id="modalGooglePwWrap"><label>' + tr('pinPlaceholderLabel') + '</label><div class="pw-wrap"><input class="input" id="modalGooglePw" type="password"><button class="pw-eye" id="modalTogglePw" type="button">👁</button></div></div>' +
     '<button class="big-btn" id="modalGoogleGoBtn" type="button">' + tr('continueBtn') + '</button>'
   );
+  $('#modalTogglePw').onclick = () => {
+    const pw = $('#modalGooglePw');
+    const show = pw.type === 'password';
+    pw.type = show ? 'text' : 'password';
+    $('#modalTogglePw').textContent = show ? '🙈' : '👁';
+  };
   $('#modalGoogleGoBtn').onclick = async () => {
     const email = ($('#modalGoogleEmail').value || '').trim().toLowerCase();
     if (!email || !email.includes('@')) return toast(lang === 'ta' ? 'சரியான மின்னஞ்சலை உள்ளிடவும்' : 'Enter a valid email');
     const name = email.split('@')[0];
     const dev = getWebDeviceTelemetry();
     try {
-      const res = await apiPost('/login', { name, email, phone: '', pin: '', ...dev });
+      const lookup = await apiGet('/check-account', { email }).catch(() => ({ isAdmin: false }));
+      const pw = ($('#modalGooglePw').value || '').trim();
+      if (lookup.isAdmin && !pw) {
+        $('#modalGooglePwWrap').classList.remove('hide');
+        return toast(lang === 'ta' ? 'நிர்வாகி கடவுச்சொல்லை உள்ளிடவும்' : 'Enter Admin Password');
+      }
+      const res = await apiPost('/login', { name, email, phone: '', pin: pw, password: pw, ...dev });
       if (res.unpublished) { closeSheet(); return; }
       if (!res.ok) throw new Error(res.error || 'Login failed');
-      session = { role: 'SURVEYOR', surveyorId: res.surveyorId || '', name: res.name || name, email: res.email || email, phone: res.phone || '' };
+      if (res.role === 'ADMIN') {
+        session = { role: 'ADMIN', name: res.name || 'Admin', adminPin: pw, identifier: email, deviceId: res.deviceId || dev.deviceId };
+      } else {
+        session = { role: 'SURVEYOR', surveyorId: res.surveyorId || '', name: res.name || name, email: res.email || email, phone: res.phone || '' };
+      }
       writeJson(KEYS.SESSION, session);
       closeSheet();
       bootSession();
@@ -703,37 +730,6 @@ $('#googleLoginBtn').onclick = () => {
       toast(err.message);
     }
   };
-};
-
-$('#adminSubmitBtn').onclick = async () => {
-  const btn = $('#adminSubmitBtn');
-  btn.disabled = true;
-  try {
-    const identifier = ($('#adminIdentifierInput').value || '').trim();
-    const adminPin = $('#adminPinInput').value.trim();
-    if (!adminPin) return toast(tr('lblAdminPassword'));
-    const dev = getWebDeviceTelemetry();
-    const res = await apiPost('/admin/login', {
-      identifier,
-      adminPin,
-      adminPassword: adminPin,
-      ...dev
-    });
-    if (!res.ok) throw new Error(res.error || 'Admin login failed');
-    session = {
-      role: 'ADMIN',
-      name: res.name || 'Admin',
-      adminPin,
-      identifier,
-      deviceId: res.deviceId || dev.deviceId
-    };
-    writeJson(KEYS.SESSION, session);
-    bootSession();
-  } catch (err) {
-    toast(err.message);
-  } finally {
-    btn.disabled = false;
-  }
 };
 
 $('#loginSubmitBtn').onclick = async () => {
@@ -744,21 +740,32 @@ $('#loginSubmitBtn').onclick = async () => {
     const pin = $('#loginPin').value.trim();
     const rawName = $('#loginName').value.trim();
     const name = rawName || webExistingNameHint;
-    if (isNewWebRegistration && !rawName) return toast(tr('lblLoginName'));
+    if (!isAdminAccountMatch && isNewWebRegistration && !rawName) return toast(tr('lblLoginName'));
     if (pin.length < 4) return toast(tr('pinPlaceholderLabel'));
     const dev = getWebDeviceTelemetry();
     let res;
     try {
-      res = await apiPost('/login', { name, email: '', phone, pin, ...dev });
+      res = await apiPost('/login', { name, email: '', phone, identifier: phone, pin, password: pin, ...dev });
       if (res.unpublished) return;
       if (!res.ok) throw new Error(res.error || 'Login failed');
     } catch (e) {
-      if (navigator.onLine && /PIN|deactivated|paused|register/i.test(e.message)) throw e;
-      res = { surveyorId: '', name: name || ('Surveyor ' + phone.slice(-4)), phone };
+      if (navigator.onLine && /PIN|password|device|deactivated|blocked|paused|register|Admin/i.test(e.message)) throw e;
+      res = { role: 'SURVEYOR', surveyorId: '', name: name || ('Surveyor ' + phone.slice(-4)), phone };
     }
-    session = { role: 'SURVEYOR', surveyorId: res.surveyorId || '', name: res.name || name, email: res.email || '', phone: res.phone || phone };
+    if (res.role === 'ADMIN') {
+      session = {
+        role: 'ADMIN',
+        name: res.name || 'Admin',
+        adminPin: pin,
+        identifier: phone,
+        deviceId: res.deviceId || dev.deviceId
+      };
+    } else {
+      session = { role: 'SURVEYOR', surveyorId: res.surveyorId || '', name: res.name || name, email: res.email || '', phone: res.phone || phone };
+    }
     writeJson(KEYS.SESSION, session);
     webLoginStep = 0;
+    isAdminAccountMatch = false;
     bootSession();
   } catch (err) {
     toast(err.message);
@@ -792,7 +799,6 @@ $('#retryAppStatusBtn').onclick = () => checkAppStatus(true);
 $('#switchAdminFromPausedBtn').onclick = () => {
   $('#unpublishedView').classList.add('hide');
   $('#loginView').classList.remove('hide');
-  $('#roleAdminBtn').click();
 };
 
 async function checkAppStatus(showMsg = false) {
@@ -870,6 +876,8 @@ function bootSession() {
     refreshNextPole();
     loadSurveyorDashboard(true);
     refreshMapMarkers();
+    captureWebLocation(false);
+    startAutoGpsTimer();
   }
 }
 
@@ -970,13 +978,26 @@ function renderMapMarkers() {
       .addTo(leafletLayer);
   });
 
-  if (currentLoc) {
+  if (focusedPoleOnMap) {
+    const fMarker = L.marker([focusedPoleOnMap.lat, focusedPoleOnMap.lng], { icon: makePoleIcon('pending') })
+      .bindPopup('📍 ' + focusedPoleOnMap.poleId + ' · ' + (focusedPoleOnMap.address || ''))
+      .addTo(leafletLayer);
+    leafletMap.setView([focusedPoleOnMap.lat, focusedPoleOnMap.lng], 19);
+    setTimeout(() => fMarker.openPopup(), 120);
+  } else if (currentLoc) {
     L.marker([currentLoc.lat, currentLoc.lng], { icon: makePoleIcon('me') })
       .bindPopup('My Location (±' + currentLoc.accuracy + 'm)')
       .addTo(leafletLayer);
     leafletMap.setView([currentLoc.lat, currentLoc.lng], 18);
   }
 }
+
+$('#backToMyLocBtn').onclick = () => {
+  focusedPoleOnMap = null;
+  $('#focusedPoleBar').classList.add('hide');
+  renderMapMarkers();
+  captureWebLocation(false);
+};
 
 async function refreshMapMarkers() {
   try {
@@ -1092,45 +1113,80 @@ async function checkDuplicateNearby(lat, lng) {
   updateSubmitButtonState();
 }
 
-$('#getLocBtn').onclick = () => {
-  if (!navigator.geolocation) return toast(lang === 'ta' ? 'இந்த சாதனத்தில் இருப்பிடம் கிடைக்கவில்லை' : 'GPS unavailable on this device');
+function captureWebLocation(isAuto = false) {
+  if (!navigator.geolocation) {
+    if (!isAuto) toast(lang === 'ta' ? 'இந்த சாதனத்தில் இருப்பிடம் கிடைக்கவில்லை' : 'GPS unavailable on this device');
+    return;
+  }
   const btn = $('#getLocBtn');
-  btn.disabled = true;
-  btn.textContent = tr('gettingGps');
+  if (!isAuto) {
+    btn.disabled = true;
+    btn.textContent = tr('gettingGps');
+  }
   navigator.geolocation.getCurrentPosition(async pos => {
     const c = pos.coords;
     const lat = Number(c.latitude.toFixed(6));
     const lng = Number(c.longitude.toFixed(6));
     const acc = Number(c.accuracy.toFixed(1));
 
+    const moved = !currentLoc || haversineMeters(currentLoc.lat, currentLoc.lng, lat, lng) > 4;
     currentLoc = {
       lat, lng, accuracy: acc,
-      parts: {}, formatted: lat + ', ' + lng,
+      parts: currentLoc?.parts || {},
+      formatted: currentLoc?.formatted || (lat + ', ' + lng),
       capturedAt: new Date().toISOString()
     };
+    writeJson(KEYS.LAST_LOC, currentLoc);
     $('#accBadge').textContent = '±' + acc + 'm';
-    $('#detectedAddrText').textContent = lat + ', ' + lng + '…';
+    if (!currentLoc.parts?.street) $('#detectedAddrText').textContent = lat + ', ' + lng + '…';
     btn.disabled = false;
     btn.textContent = tr('refreshLocBtn');
     renderMapMarkers();
     updateSubmitButtonState();
 
-    const [geo] = await Promise.all([
-      reverseGeocodeFast(lat, lng),
-      checkDuplicateNearby(lat, lng),
-      refreshMapMarkers()
-    ]);
-    if (currentLoc && currentLoc.lat === lat && currentLoc.lng === lng) {
-      currentLoc.parts = geo.parts;
-      currentLoc.formatted = geo.formatted || (lat + ', ' + lng);
-      $('#detectedAddrText').textContent = currentLoc.formatted;
+    if (moved || !isAuto) {
+      const [geo] = await Promise.all([
+        reverseGeocodeFast(lat, lng),
+        checkDuplicateNearby(lat, lng),
+        isAuto ? Promise.resolve() : refreshMapMarkers()
+      ]);
+      if (currentLoc && currentLoc.lat === lat && currentLoc.lng === lng) {
+        currentLoc.parts = geo.parts;
+        currentLoc.formatted = geo.formatted || (lat + ', ' + lng);
+        $('#detectedAddrText').textContent = currentLoc.formatted;
+        writeJson(KEYS.LAST_LOC, currentLoc);
+      }
     }
   }, () => {
     btn.disabled = false;
-    btn.textContent = tr('retryLocBtn');
-    toast(lang === 'ta' ? 'இருப்பிடத்தை இயக்கவும் மற்றும் அனுமதி வழங்கவும்.' : 'Location unavailable. Turn ON GPS & allow permission.');
-  }, { enableHighAccuracy: true, timeout: 7000, maximumAge: 15000 });
-};
+    if (!isAuto) {
+      btn.textContent = tr('retryLocBtn');
+      toast(lang === 'ta' ? 'இருப்பிடத்தை இயக்கவும் மற்றும் அனுமதி வழங்கவும்.' : 'Location unavailable. Turn ON GPS & allow permission.');
+    }
+  }, { enableHighAccuracy: true, timeout: 7000, maximumAge: 4000 });
+}
+
+function startAutoGpsTimer() {
+  clearInterval(gpsAutoTimer);
+  const sel = $('#gpsIntervalSelect');
+  if (sel) sel.value = String(gpsIntervalSec);
+  gpsAutoTimer = setInterval(() => {
+    if (session && session.role === 'SURVEYOR' && !$('#surveyorApp').classList.contains('hide') && !$('#srvPage1').classList.contains('hide')) {
+      captureWebLocation(true);
+    }
+  }, Math.max(5, gpsIntervalSec) * 1000);
+}
+
+if ($('#gpsIntervalSelect')) {
+  $('#gpsIntervalSelect').onchange = () => {
+    gpsIntervalSec = Number($('#gpsIntervalSelect').value || 5);
+    localStorage.setItem(KEYS.GPS_INTERVAL, String(gpsIntervalSec));
+    startAutoGpsTimer();
+    toast((lang === 'ta' ? 'இருப்பிட புதுப்பிப்பு: ' : 'Auto GPS interval: ') + gpsIntervalSec + 's');
+  };
+}
+
+$('#getLocBtn').onclick = () => captureWebLocation(false);
 
 $('#openLocDetailsBtn').onclick = () => {
   const ta = lang === 'ta';
@@ -1205,11 +1261,15 @@ $('#submitPoleBtn').onclick = async () => {
     lastSubmittedSteps = stepCounter;
     if (res.nextPoleId) {
       nextPoleSerial = res.nextPoleId;
-      $('#poleSerialPill').textContent = 'Serial: ' + nextPoleSerial;
+      $('#poleSerialPill').textContent = tr('serialPrefix') + ': ' + nextPoleSerial;
     }
-    toast('✓ ' + (res.poleId || 'Pole') + ' Saved! + ₹' + Number(res.giftAwarded || 0).toFixed(2) + ' Gift');
+    const savedId = res.id || surveyId;
+    pendingSpinSurveyIds = [...pendingSpinSurveyIds, savedId];
+    writeJson(KEYS.PENDING_SPINS, pendingSpinSurveyIds);
+    toast('✓ ' + (res.poleId || 'Pole') + (lang === 'ta' ? ' சேமிக்கப்பட்டது! பரிசு சக்கரத்தை சுழற்றுங்கள்!' : ' Saved! Spin Wheel for Gift Reward!'));
     resetAfterSubmit();
     await Promise.all([loadSurveyorDashboard(true), refreshMapMarkers()]);
+    openSpinWheelModal(savedId);
   } catch {
     // Save cleanly in offline queue for background sync
     const queue = readJson(KEYS.OFFLINE_QUEUE, []);
@@ -1332,12 +1392,11 @@ function renderSurveyorDashboard() {
   $('#dashSurveyorTitle').textContent = session.name + (session.surveyorId ? ' (' + session.surveyorId + ')' : '') + (session.email ? ' · ' + session.email : '');
   $('#todayStatsPill').textContent = tr('todayPrefix') + ': ' + (d.stats?.todayPoles || 0) + ' | ' + tr('giftPrefix') + ': ₹' + Number(d.stats?.todayGift || 0).toFixed(2);
 
-  $('#salMonthly').textContent = '₹' + Number(d.salary?.monthlySalary || 0).toFixed(0);
-  $('#salPaid').textContent = '₹' + Number(d.salary?.paidSalary || 0).toFixed(0);
-  $('#salPending').textContent = '₹' + Number(d.salary?.pendingSalary || 0).toFixed(0);
-  $('#dashPoleCounts').textContent = (d.stats?.totalPoles || 0) + ' / ' + (d.stats?.todayPoles || 0);
-
   const w = d.giftSummary || {};
+  $('#dashPoleCounts').textContent = (d.stats?.totalPoles || 0) + ' / ' + (d.stats?.todayPoles || 0);
+  $('#dashTodayGift').textContent = '₹' + Number(d.stats?.todayGift || 0).toFixed(2);
+  $('#dashLifetimeGift').textContent = '₹' + Number(w.lifetimeEarned || 0).toFixed(2);
+  $('#dashSpinsCount').textContent = Math.max(1, pendingSpinSurveyIds.length);
   $('#giftAvail').textContent = '₹' + Number(w.availableBalance || 0).toFixed(2);
   $('#giftResSpent').textContent = '₹' + Number(w.reservedAmount || 0).toFixed(2) + ' / ₹' + Number(w.spentAmount || 0).toFixed(2);
 
@@ -1352,23 +1411,101 @@ function renderSurveyorDashboard() {
 }
 
 $('#refreshDashBtn').onclick = () => loadSurveyorDashboard(false);
+$('#openSpinWheelBtn').onclick = () => openSpinWheelModal(pendingSpinSurveyIds[0] || '');
 
-$('#openSalarySheetBtn').onclick = () => {
-  const s = dashboardData?.salary || {};
-  openSheet(tr('salaryDetailsBtn'),
-    '<div class="list-item"><strong>' + tr('lblSalMonthly') + ':</strong> ₹' + Number(s.monthlySalary || 0).toFixed(2) +
-    '<br><strong>' + tr('lblSalPaid') + ':</strong> ₹' + Number(s.paidSalary || 0).toFixed(2) +
-    '<br><strong>' + tr('lblSalPending') + ':</strong> ₹' + Number(s.pendingSalary || 0).toFixed(2) +
-    '<br><strong>' + (lang === 'ta' ? 'கடைசி வழங்கல்' : 'Last Paid') + ':</strong> ' + (s.lastPaidAt ? new Date(s.lastPaidAt).toLocaleDateString() : '—') +
-    '<br><strong>' + (lang === 'ta' ? 'நிர்வாகி குறிப்பு' : 'Admin Note') + ':</strong> ' + (s.salaryNote || '—') + '</div>'
+function openSpinWheelModal(targetSurveyId = '') {
+  const segments = [0.00, 0.25, 0.50, 0.15, 1.00, 0.35, 0.75, 0.10];
+  const colors = ['#9CA3AF', '#206B49', '#E9BD5D', '#2D7E58', '#154730', '#40916C', '#D49F38', '#52B788'];
+  openSheet(tr('spinTitle'),
+    '<div class="spin-stage"><div class="spin-pointer"></div><canvas id="spinWheelCanvas" width="270" height="270"></canvas></div>' +
+    '<div id="spinResultMsg" style="text-align:center;font-weight:800;font-size:15px;color:var(--primary);min-height:24px;margin-bottom:10px"></div>' +
+    '<button class="big-btn" id="spinGoBtn" type="button">' + tr('spinStartBtn') + '</button>'
   );
-};
+
+  const canvas = $('#spinWheelCanvas');
+  const ctx = canvas.getContext('2d');
+  let angle = 0;
+
+  function drawWheel(rot) {
+    const cx = 135, cy = 135, r = 128;
+    const arc = (Math.PI * 2) / segments.length;
+    ctx.clearRect(0, 0, 270, 270);
+    for (let i = 0; i < segments.length; i++) {
+      const a0 = rot + i * arc;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, r, a0, a0 + arc);
+      ctx.fillStyle = colors[i];
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(a0 + arc / 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 14px Roboto,sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('₹' + segments[i].toFixed(2), r - 14, 5);
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+  }
+  drawWheel(0);
+
+  $('#spinGoBtn').onclick = () => {
+    const btn = $('#spinGoBtn');
+    btn.disabled = true;
+    const winIdx = Math.floor(Math.random() * segments.length);
+    const arc = (Math.PI * 2) / segments.length;
+    // Top pointer is at -Math.PI/2
+    const targetRot = -Math.PI / 2 - (winIdx + 0.5) * arc + Math.PI * 2 * 6;
+    const startRot = angle;
+    const startTs = performance.now();
+    const dur = 3200;
+
+    function tick(now) {
+      const p = Math.min(1, (now - startTs) / dur);
+      const ease = 1 - Math.pow(1 - p, 3);
+      angle = startRot + (targetRot - startRot) * ease;
+      drawWheel(angle);
+      if (p < 1) {
+        requestAnimationFrame(tick);
+      } else {
+        const won = segments[winIdx];
+        apiPost('/gift/spin', {
+          surveyorId: session.surveyorId || '',
+          surveyor: session.name,
+          surveyId: targetSurveyId || undefined,
+          rewardInr: won
+        }).then(r => {
+          if (targetSurveyId) {
+            pendingSpinSurveyIds = pendingSpinSurveyIds.filter(x => x !== targetSurveyId);
+            writeJson(KEYS.PENDING_SPINS, pendingSpinSurveyIds);
+          }
+          const finalWon = r.spinAwarded !== undefined ? Number(r.spinAwarded) : won;
+          $('#spinResultMsg').textContent = (lang === 'ta' ? '🎉 பரிசு கிடைத்தது: ₹' : '🎉 You won: ₹') + finalWon.toFixed(2);
+          loadSurveyorDashboard(true);
+        }).catch(() => {
+          $('#spinResultMsg').textContent = '₹' + won.toFixed(2);
+        });
+      }
+    }
+    requestAnimationFrame(tick);
+  };
+}
 
 $('#openHistorySheetBtn').onclick = () => {
   const offline = readJson(KEYS.OFFLINE_QUEUE, []).map(q => ({
     poleId: q.localPoleId || tr('legendPending'),
     poleType: q.poleType,
     address: q.address,
+    lat: q.lat,
+    lng: q.lng,
     giftInr: 0,
     pending: true,
     createdAt: q.createdAt
@@ -1376,15 +1513,35 @@ $('#openHistorySheetBtn').onclick = () => {
   const remote = dashboardData?.history || [];
   const all = [...offline, ...remote];
   const html = all.length
-    ? all.map(h => {
+    ? all.map((h, idx) => {
       const ptObj = POLE_TYPES.find(p => p.key === h.poleType);
       const ptLabel = ptObj ? (lang === 'ta' ? ptObj.ta : ptObj.en) : (h.poleType || '-');
+      const hasCoords = Number.isFinite(Number(h.lat)) && Number.isFinite(Number(h.lng)) && Number(h.lat) !== 0;
       return '<div class="list-item"><div class="row" style="justify-content:space-between"><strong>' + (h.poleId || '-') + ' · ' + ptLabel + '</strong>' +
       '<span class="chip-pill ' + (h.pending ? 'warn' : '') + '">' + (h.pending ? tr('legendPending') : '+₹' + Number(h.giftInr || 0).toFixed(2)) + '</span></div>' +
-      '<div style="font-size:12px;color:var(--muted);margin-top:4px">' + (h.address || '-') + '<br>' + (h.createdAt ? new Date(h.createdAt).toLocaleString() : '') + '</div></div>';
+      '<div style="font-size:12px;color:var(--muted);margin-top:4px">' + (h.address || '-') + '<br>' + (h.createdAt ? new Date(h.createdAt).toLocaleString() : '') + '</div>' +
+      (hasCoords ? '<button class="btn-sm soft" style="margin-top:8px" data-viewidx="' + idx + '">' + tr('viewOnMapBtn') + '</button>' : '') +
+      '</div>';
     }).join('')
     : '<p>' + tr('noSurveysYet') + '</p>';
   openSheet(tr('historyBtn'), html);
+  $('#sheetBody').querySelectorAll('[data-viewidx]').forEach(btn => {
+    btn.onclick = () => {
+      const item = all[Number(btn.getAttribute('data-viewidx'))];
+      if (!item) return;
+      focusedPoleOnMap = {
+        poleId: item.poleId || 'Pole',
+        lat: Number(item.lat),
+        lng: Number(item.lng),
+        address: item.address || ''
+      };
+      $('#focusedPoleText').textContent = '📍 ' + focusedPoleOnMap.poleId + ' · ' + (focusedPoleOnMap.address || (focusedPoleOnMap.lat + ', ' + focusedPoleOnMap.lng));
+      $('#focusedPoleBar').classList.remove('hide');
+      closeSheet();
+      showSurveyorPage(1);
+      renderMapMarkers();
+    };
+  });
 };
 
 $('#openNotifSheetBtn').onclick = openNotificationsSheet;
@@ -1566,7 +1723,8 @@ function renderAdminOverview() {
   const t = adminData.totals || {};
   $('#admPolesStat').textContent = (t.totalPoles || 0) + ' / ' + (t.todayPoles || 0);
   $('#admSurveyorsStat').textContent = t.totalSurveyors || 0;
-  $('#admSalaryStat').textContent = '₹' + Number(t.pendingSalaryTotal || 0).toFixed(0);
+  const totalGifts = (adminData.surveyors || []).reduce((acc, s) => acc + Number(s.giftBalance || 0), 0);
+  $('#admBonusStat').textContent = '₹' + totalGifts.toFixed(2);
   $('#admOrdersStat').textContent = t.pendingGiftOrders || 0;
   const admDevs = adminData.adminDevices || [];
   $('#admDevCount').textContent = admDevs.length + '/' + (adminData.maxAdminDevices || 3);
@@ -1601,8 +1759,7 @@ function renderAdminOverview() {
     row.innerHTML = '<div class="row" style="justify-content:space-between"><strong>' + s.name + ' (' + s.poleCount + ' poles)' +
       (isBlocked ? ' <span class="chip-pill err" style="padding:2px 8px;font-size:10px">' + tr('blockedTag') + '</span>' : '') +
       '</strong><span>Gift: ₹' + Number(s.giftBalance || 0).toFixed(2) + '</span></div>' +
-      (devLine ? '<div style="font-size:11px;color:var(--primary);margin-top:2px">📱 ' + devLine + '</div>' : '') +
-      '<div style="font-size:12px;color:var(--muted);margin-top:2px">Monthly: ₹' + s.monthlySalary + ' | Paid: ₹' + s.paidSalary + ' | Pending: ₹' + s.pendingSalary + '</div>';
+      (devLine ? '<div style="font-size:11px;color:var(--primary);margin-top:2px">📱 ' + devLine + '</div>' : '');
 
     const btnRow = document.createElement('div');
     btnRow.className = 'row';
@@ -1610,7 +1767,7 @@ function renderAdminOverview() {
 
     const editBtn = document.createElement('button');
     editBtn.className = 'btn-sm soft';
-    editBtn.textContent = '💰 ' + tr('salaryDetailsBtn').replace(/^💰\s*/, '');
+    editBtn.textContent = tr('bonusBtn');
     editBtn.onclick = () => openAdminSalaryModal(s);
 
     const toggleBtn = document.createElement('button');
@@ -1646,9 +1803,9 @@ function renderAdminOverview() {
 }
 
 function openAdminSalaryModal(s) {
-  openSheet('Update Salary — ' + s.name,
-    '<div class="field"><label>Monthly Salary (₹)</label><input class="input" id="admSalMonthly" type="number" value="' + s.monthlySalary + '"></div>' +
-    '<div class="field"><label>Paid Salary (₹)</label><input class="input" id="admSalPaid" type="number" value="' + s.paidSalary + '"></div>' +
+  openSheet('Gift Bonus Reward — ' + s.name,
+    '<div class="field"><label>Reward Budget (₹)</label><input class="input" id="admSalMonthly" type="number" value="' + s.monthlySalary + '"></div>' +
+    '<div class="field"><label>Released Bonus (₹)</label><input class="input" id="admSalPaid" type="number" value="' + s.paidSalary + '"></div>' +
     '<div class="field"><label>Note</label><input class="input" id="admSalNote" value="' + (s.salaryNote || '') + '"></div>' +
     '<button class="big-btn" id="admSalSaveBtn" type="button">Save & Notify Surveyor</button>'
   );
@@ -1666,7 +1823,7 @@ function openAdminSalaryModal(s) {
       adminData = res;
       renderAdminOverview();
       closeSheet();
-      toast('Salary updated & Surveyor notified!');
+      toast('Gift reward updated & Surveyor notified!');
     } catch (e) { toast(e.message); }
   };
 }
@@ -1985,10 +2142,22 @@ function openProfileSheet() {
   };
 }
 
+$('#acceptDisclaimerBtn').onclick = () => {
+  $('#disclaimerBackdrop').classList.remove('open');
+  try { sessionStorage.setItem('epo_disclaimer_shown', '1'); } catch {}
+};
+
 setTimeout(() => {
   const sp = $('#webSplash');
   if (sp) sp.classList.add('done');
-  setTimeout(() => { if (sp) sp.style.display = 'none'; }, 450);
+  setTimeout(() => {
+    if (sp) sp.style.display = 'none';
+    try {
+      if (!sessionStorage.getItem('epo_disclaimer_shown')) {
+        $('#disclaimerBackdrop').classList.add('open');
+      }
+    } catch { $('#disclaimerBackdrop').classList.add('open'); }
+  }, 450);
 }, 1150);
 
 function openSheet(title, bodyHtml) {

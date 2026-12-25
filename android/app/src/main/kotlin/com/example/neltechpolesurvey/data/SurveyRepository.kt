@@ -230,12 +230,14 @@ class SurveyRepository(private val context: Context) {
   data class AccountLookupResult(
     val exists: Boolean = false,
     val name: String = "",
-    val active: Boolean = true
+    val active: Boolean = true,
+    val isAdmin: Boolean = false
   )
 
-  suspend fun checkSurveyorAccount(phone: String): AccountLookupResult = withContext(Dispatchers.IO) {
+  suspend fun checkSurveyorAccount(phone: String, email: String = ""): AccountLookupResult = withContext(Dispatchers.IO) {
     val clean = phone.filter { it.isDigit() }.takeLast(10)
-    val text = httpGet("$apiBase/check-account?phone=${enc(clean)}")
+    val cleanEmail = email.trim().lowercase()
+    val text = httpGet("$apiBase/check-account?phone=${enc(clean)}&email=${enc(cleanEmail)}")
     val json = JSONObject(text)
     if (json.optBoolean("unpublished", false)) {
       val cfg = parseAppConfig(json.optJSONObject("appConfig"))
@@ -245,17 +247,24 @@ class SurveyRepository(private val context: Context) {
     AccountLookupResult(
       exists = json.optBoolean("exists", false),
       name = json.optString("name"),
-      active = json.optBoolean("active", true)
+      active = json.optBoolean("active", true),
+      isAdmin = json.optBoolean("isAdmin", false)
     )
   }
 
   suspend fun loginSurveyor(name: String, phone: String, pin: String, email: String = ""): UserSession = withContext(Dispatchers.IO) {
     val dev = deviceTelemetry()
+    val cleanPhone = phone.filter { it.isDigit() }.takeLast(10)
+    val cleanEmail = email.trim().lowercase()
+    val ident = cleanEmail.ifBlank { cleanPhone }
     val body = JSONObject().apply {
       put("name", name)
-      put("phone", phone)
+      put("phone", cleanPhone)
       put("pin", pin)
-      put("email", email)
+      put("password", pin)
+      put("adminPassword", pin)
+      put("email", cleanEmail)
+      put("identifier", ident)
       dev.forEach { (k, v) -> put(k, v) }
     }
     val json = JSONObject(httpPost("$apiBase/login", body.toString()))
@@ -267,6 +276,20 @@ class SurveyRepository(private val context: Context) {
       throw SurveyorBlockedException(0, json.optString("error", "Your account has been blocked by Admin."))
     }
     if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Login failed"))
+    val role = json.optString("role", "SURVEYOR").uppercase()
+    if (role == "ADMIN") {
+      return@withContext UserSession(
+        role = "ADMIN",
+        name = json.optString("name", "EPO Admin"),
+        phone = json.optString("phone", cleanPhone),
+        email = json.optString("email", cleanEmail),
+        adminPin = pin,
+        deviceModel = dev["deviceModel"].orEmpty(),
+        deviceOs = dev["deviceOs"].orEmpty(),
+        appVersion = dev["appVersion"].orEmpty(),
+        deviceId = json.optString("deviceId", dev["deviceId"].orEmpty())
+      )
+    }
     val book = parseDeliveryBook(json.optJSONObject("deliveryBook"))
     if (book.deliveryAddress.isNotBlank() || book.receiverMobile.isNotBlank() || book.deliveryPincode.isNotBlank()) {
       saveDeliveryAddress(book)
@@ -275,8 +298,8 @@ class SurveyRepository(private val context: Context) {
       role = "SURVEYOR",
       surveyorId = json.optString("surveyorId"),
       name = json.optString("name", name),
-      phone = json.optString("phone", phone),
-      email = json.optString("email", email),
+      phone = json.optString("phone", cleanPhone),
+      email = json.optString("email", cleanEmail),
       deviceModel = json.optString("deviceModel", dev["deviceModel"].orEmpty()),
       deviceOs = json.optString("deviceOs", dev["deviceOs"].orEmpty()),
       appVersion = json.optString("appVersion", dev["appVersion"].orEmpty())
@@ -496,6 +519,7 @@ class SurveyRepository(private val context: Context) {
     val poleId: String = "",
     val nextPoleId: String = "",
     val giftAwarded: Double = 0.0,
+    val spinAvailable: Boolean = false,
     val error: String = ""
   )
 
@@ -535,8 +559,52 @@ class SurveyRepository(private val context: Context) {
       poleId = json.optString("poleId"),
       nextPoleId = json.optString("nextPoleId"),
       giftAwarded = json.optDouble("giftAwarded", 0.0),
+      spinAvailable = json.optBoolean("spinAvailable", true),
       error = json.optString("error")
     )
+  }
+
+  suspend fun spinGiftReward(session: UserSession, surveyId: String?, rewardInr: Double): Double = withContext(Dispatchers.IO) {
+    val body = JSONObject().apply {
+      put("surveyorId", session.surveyorId)
+      put("surveyor", session.name)
+      put("email", session.email)
+      put("surveyId", surveyId.orEmpty())
+      put("rewardInr", rewardInr)
+    }
+    val json = JSONObject(httpPost("$apiBase/gift/spin", body.toString()))
+    if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Spin failed"))
+    json.optDouble("rewardInr", rewardInr)
+  }
+
+  fun getGpsIntervalSec(): Int {
+    val saved = prefs.getInt("gps_interval_sec", 5)
+    return if (saved in listOf(5, 10, 15, 30, 60, 120)) saved else 5
+  }
+
+  fun setGpsIntervalSec(sec: Int) {
+    val clean = if (sec in listOf(5, 10, 15, 30, 60, 120)) sec else 5
+    prefs.edit().putInt("gps_interval_sec", clean).apply()
+  }
+
+  fun saveLastAutoLocation(lat: Double, lng: Double, accuracy: Float, address: String) {
+    val j = JSONObject().apply {
+      put("lat", lat)
+      put("lng", lng)
+      put("accuracy", accuracy.toDouble())
+      put("address", address)
+      put("savedAt", System.currentTimeMillis())
+    }
+    prefs.edit().putString("last_auto_location", j.toString()).apply()
+  }
+
+  fun getLastAutoLocationSummary(): String {
+    val raw = prefs.getString("last_auto_location", null) ?: return ""
+    return runCatching {
+      val j = JSONObject(raw)
+      val addr = j.optString("address")
+      if (addr.isNotBlank()) addr else "${"%.5f".format(j.optDouble("lat"))}, ${"%.5f".format(j.optDouble("lng"))}"
+    }.getOrDefault("")
   }
 
   suspend fun fetchSurveyorDashboard(session: UserSession): SurveyorDashboardData = withContext(Dispatchers.IO) {
@@ -976,7 +1044,7 @@ class SurveyRepository(private val context: Context) {
       put("salaryNote", note)
     }
     val json = JSONObject(httpPost("$apiBase/admin/salary", body.toString()))
-    if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Salary update failed"))
+    if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Gift bonus update failed"))
   }
 
   suspend fun adminUpdateGiftOrder(

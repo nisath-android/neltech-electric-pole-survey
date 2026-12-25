@@ -17,6 +17,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -46,15 +49,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -73,6 +80,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,6 +101,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -126,6 +135,10 @@ import com.example.neltechpolesurvey.ui.theme.NelMint
 import com.example.neltechpolesurvey.ui.theme.NelMuted
 import com.example.neltechpolesurvey.ui.theme.NelRed
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
@@ -182,7 +195,6 @@ fun MainScreen(
   }
 
   var showLocDetailsSheet by remember { mutableStateOf(false) }
-  var showSalarySheet by remember { mutableStateOf(false) }
   var showHistorySheet by remember { mutableStateOf(false) }
   var showNotifSheet by remember { mutableStateOf(false) }
   var showGiftRequestSheet by remember { mutableStateOf(false) }
@@ -313,6 +325,37 @@ fun MainScreen(
   }
 
   val activeSession = vm.session
+
+  // Auto-fetch GPS on Survey screen entry & auto-save every N seconds (default 5s)
+  LaunchedEffect(activeSession?.surveyorId, activeSession?.role, vm.surveyorPage, vm.locationIntervalSec) {
+    if (activeSession?.role == "SURVEYOR" && vm.surveyorPage == 0) {
+      val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+      val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+      if (!fine && !coarse) {
+        if (vm.currentFix == null) requestLocationAndSensors()
+        return@LaunchedEffect
+      }
+      if (!FastLocationFetcher.isLocationEnabled(context)) {
+        if (vm.currentFix == null) enableLocationAndFetch()
+        return@LaunchedEffect
+      }
+      if (vm.currentFix == null) {
+        startFastLocationFetch()
+      }
+      while (true) {
+        delay(vm.locationIntervalSec.coerceAtLeast(5) * 1000L)
+        if (FastLocationFetcher.isLocationEnabled(context)) {
+          vm.updateStepSnapshot(stepTracker.snapshot())
+          FastLocationFetcher.fetchFastLocation(
+            context,
+            onPreviewFix = { vm.onLocationFix(it, isFinal = false, silentToast = true) },
+            onFinalFix = { vm.onLocationFix(it, isFinal = true, silentToast = true) },
+            onError = {}
+          )
+        }
+      }
+    }
+  }
   Scaffold(
     modifier = modifier.fillMaxSize(),
     containerColor = NelBg,
@@ -530,7 +573,7 @@ fun MainScreen(
           SurveyorDashboardPage(
             vm = vm,
             s = s,
-            onOpenSalary = { showSalarySheet = true },
+            onOpenSpinWheel = { vm.openManualSpinWheel() },
             onOpenHistory = { showHistorySheet = true },
             onOpenNotifs = {
               showNotifSheet = true
@@ -567,21 +610,6 @@ fun MainScreen(
     }
   }
 
-  if (showSalarySheet) {
-    ModalBottomSheet(onDismissRequest = { showSalarySheet = false }) {
-      val sal = vm.dashboardData?.salary
-      Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("💰 ${s.salaryDetailsTitle}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        Text("${s.monthlySalaryLabel}: ₹${"%.2f".format(sal?.monthlySalary ?: 0.0)}")
-        Text("${s.paidLabel}: ₹${"%.2f".format(sal?.paidSalary ?: 0.0)}", color = NelGreen, fontWeight = FontWeight.Bold)
-        Text("${s.pendingLabel}: ₹${"%.2f".format(sal?.pendingSalary ?: 0.0)}", color = NelGoldInk, fontWeight = FontWeight.Bold)
-        Text("${s.lastPaidLabel}: ${sal?.lastPaidAt?.ifBlank { "—" } ?: "—"}")
-        Text("${s.adminNoteLabel}: ${sal?.salaryNote?.ifBlank { "—" } ?: "—"}")
-        Spacer(Modifier.height(14.dp))
-      }
-    }
-  }
-
   if (showHistorySheet) {
     ModalBottomSheet(onDismissRequest = { showHistorySheet = false }) {
       Column(
@@ -612,7 +640,7 @@ fun MainScreen(
               colors = CardDefaults.cardColors(containerColor = if (item.pendingSync) NelGoldBg else NelBg),
               shape = RoundedCornerShape(14.dp)
             ) {
-              Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+              Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                   Text("${item.poleId} · ${s.poleNameByKey(item.poleType)}", fontWeight = FontWeight.Bold)
                   Text(
@@ -622,6 +650,19 @@ fun MainScreen(
                   )
                 }
                 Text(item.address.ifBlank { "${item.lat}, ${item.lng}" }, fontSize = 12.sp, color = NelMuted)
+                if (item.lat != 0.0 || item.lng != 0.0) {
+                  OutlinedButton(
+                    onClick = {
+                      showHistorySheet = false
+                      vm.focusHistoryPoleOnMap(item)
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.heightIn(min = 34.dp)
+                  ) {
+                    Text("🗺 ${s.viewOnMapBtn}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NelGreen)
+                  }
+                }
               }
             }
           }
@@ -773,6 +814,22 @@ fun MainScreen(
     )
   }
 
+  if (!showSplash && vm.showDisclaimerDialog) {
+    AppDisclaimerDialog(
+      s = s,
+      onAgree = { vm.dismissDisclaimer() }
+    )
+  }
+
+  if (vm.showSpinWheelDialog && activeSession?.role == "SURVEYOR") {
+    SpinWheelDialog(
+      s = s,
+      isSubmitting = vm.isSpinningReward,
+      onSpinComplete = { amt -> vm.submitSpinReward(amt) },
+      onDismiss = { vm.dismissSpinWheel() }
+    )
+  }
+
   if (showSplash) {
     EpoSplashOverlay(s = s)
   }
@@ -837,12 +894,13 @@ private fun LoginView(
   voiceHelper: VoiceGuideHelper
 ) {
   val haptic = LocalHapticFeedback.current
-  var isAdmin by remember { mutableStateOf(false) }
   var phone by remember(vm.loginPhoneDraft) { mutableStateOf(vm.loginPhoneDraft) }
   var name by remember { mutableStateOf("") }
   var pin by remember { mutableStateOf("") }
-  var adminIdentifier by remember { mutableStateOf("") }
-  var adminPin by remember { mutableStateOf("") }
+  var showPin by remember { mutableStateOf(false) }
+  var pendingGoogleAdminEmail by remember { mutableStateOf<String?>(null) }
+  var googleAdminPw by remember { mutableStateOf("") }
+  var showGoogleAdminPw by remember { mutableStateOf(false) }
   var showHelpSheet by remember { mutableStateOf(false) }
 
   val googleAccountPicker = rememberLauncherForActivityResult(
@@ -851,23 +909,18 @@ private fun LoginView(
     if (res.resultCode == Activity.RESULT_OK) {
       val chosen = res.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.trim().orEmpty()
       if (chosen.isNotBlank()) {
-        if (isAdmin) {
-          adminIdentifier = chosen
-          if (adminPin.isNotBlank()) {
-            vm.loginAdmin(adminPin, chosen, chosen)
-          }
-        } else {
-          val autoName = chosen.substringBefore("@")
-          vm.loginSurveyor(autoName, phone, pin, chosen)
+        vm.handleGoogleAccountChosen(chosen) { adminEmail ->
+          googleAdminPw = ""
+          pendingGoogleAdminEmail = adminEmail
         }
       }
     }
   }
 
-  LaunchedEffect(vm.voicePromptTick, isAdmin, vm.loginFlowStep) {
+  LaunchedEffect(vm.voicePromptTick, vm.loginIsAdminMatch, vm.loginFlowStep) {
     if (vm.voiceGuidanceEnabled && vm.voicePromptTick > 0) {
       val spoken = when {
-        isAdmin -> s.voiceAdminPinPrompt
+        vm.loginFlowStep == 1 && vm.loginIsAdminMatch -> s.voiceAdminPinPrompt
         vm.loginFlowStep == 1 -> s.voicePinPrompt
         vm.loginFlowStep == 2 -> s.voiceNewRegPrompt
         else -> s.voiceMobilePrompt
@@ -908,7 +961,7 @@ private fun LoginView(
         onClick = {
           haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           val textToSpeak = when {
-            isAdmin -> s.voiceAdminPinPrompt
+            vm.loginFlowStep == 1 && vm.loginIsAdminMatch -> s.voiceAdminPinPrompt
             vm.loginFlowStep == 1 -> s.voicePinPrompt
             vm.loginFlowStep == 2 -> s.voiceNewRegPrompt
             else -> s.voiceMobilePrompt
@@ -929,109 +982,8 @@ private fun LoginView(
       }
     }
 
-    // Role Selection Cards (Surveyor | Admin)
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Text(
-        text = s.whoAreYouLabel,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Bold,
-        color = NelInk
-      )
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-        RoleSelectCard(
-          icon = "👷",
-          title = s.roleSurveyor,
-          selected = !isAdmin,
-          onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            isAdmin = false
-            vm.resetLoginStep()
-          },
-          modifier = Modifier.weight(1f)
-        )
-        RoleSelectCard(
-          icon = "🛡",
-          title = s.roleAdmin,
-          selected = isAdmin,
-          onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            isAdmin = true
-            vm.resetLoginStep()
-          },
-          modifier = Modifier.weight(1f)
-        )
-      }
-    }
-
-    if (isAdmin) {
-      // Admin Role: Env Phone / Email + Password (validated against ScriptProperties)
-      Card(
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, NelLine),
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Column(
-          modifier = Modifier.fillMaxWidth().padding(16.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-          Text("🛡", fontSize = 28.sp)
-          Text(s.adminPinLabel, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = NelInk)
-          OutlinedTextField(
-            value = adminIdentifier,
-            onValueChange = { adminIdentifier = it },
-            label = { Text(s.adminIdentifierLabel) },
-            placeholder = { Text("9876543210 / admin@mail.com") },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth()
-          )
-          OutlinedTextField(
-            value = adminPin,
-            onValueChange = { adminPin = it },
-            label = { Text(s.adminPasswordLabel) },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth()
-          )
-          Button(
-            onClick = {
-              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-              vm.loginAdmin(adminPin, adminIdentifier)
-            },
-            enabled = !vm.isLoggingIn && adminPin.isNotBlank(),
-            colors = ButtonDefaults.buttonColors(containerColor = NelGreen, contentColor = Color.White),
-            shape = RoundedCornerShape(18.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp)
-          ) {
-            if (vm.isLoggingIn) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp))
-            else Text(s.enterBtn, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-          }
-          OutlinedButton(
-            onClick = {
-              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              val intent = AccountManager.newChooseAccountIntent(
-                null, null, arrayOf("com.google"), null, null, null, null
-              )
-              googleAccountPicker.launch(intent)
-            },
-            shape = RoundedCornerShape(16.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              GoogleGIcon(modifier = Modifier.size(18.dp))
-              Text(s.googleSignInBtn, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NelInk)
-            }
-          }
-        }
-      }
-    } else if (vm.loginFlowStep == 0) {
-      // State 1: Mobile Input -> Continue -> OR -> Google Login
+    if (vm.loginFlowStep == 0) {
+      // Unified State 1: Mobile / Email Input -> Continue -> OR -> Google Login
       Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
           text = s.yourMobileLabel,
@@ -1042,7 +994,7 @@ private fun LoginView(
         Surface(
           color = Color.White,
           shape = RoundedCornerShape(18.dp),
-          border = BorderStroke(1.5.dp, if (phone.length == 10) NelGreen else NelLine),
+          border = BorderStroke(1.5.dp, if (phone.contains("@") || phone.filter { it.isDigit() }.length == 10) NelGreen else NelLine),
           modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp)
         ) {
           Row(
@@ -1050,19 +1002,21 @@ private fun LoginView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
           ) {
-            Text("📞", fontSize = 18.sp)
-            Text("+91", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = NelInk)
-            VerticalDivider(modifier = Modifier.height(22.dp), color = NelLine)
+            Text(if (phone.contains("@")) "✉️" else "📞", fontSize = 18.sp)
+            if (!phone.contains("@")) {
+              Text("+91", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = NelInk)
+              VerticalDivider(modifier = Modifier.height(22.dp), color = NelLine)
+            }
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
               if (phone.isEmpty()) {
-                Text("98765 43210", fontSize = 17.sp, color = NelMuted.copy(alpha = 0.6f))
+                Text("9876543210 / email", fontSize = 16.sp, color = NelMuted.copy(alpha = 0.6f))
               }
               BasicTextField(
                 value = phone,
-                onValueChange = { raw -> phone = raw.filter { it.isDigit() }.take(10) },
+                onValueChange = { raw -> phone = raw.take(64) },
                 singleLine = true,
-                textStyle = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = NelInk),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                textStyle = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = NelInk),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.fillMaxWidth()
               )
             }
@@ -1076,7 +1030,7 @@ private fun LoginView(
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             vm.beginSurveyorPhoneStep(phone)
           },
-          enabled = !vm.isLoggingIn && phone.length == 10,
+          enabled = !vm.isLoggingIn && (phone.contains("@") || phone.filter { it.isDigit() }.length == 10),
           colors = ButtonDefaults.buttonColors(containerColor = NelGreen, contentColor = Color.White),
           shape = RoundedCornerShape(18.dp),
           contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
@@ -1116,8 +1070,9 @@ private fun LoginView(
         }
       }
     } else {
-      // State 2: Existing User PIN Verification OR New User Registration (Name + Set PIN)
+      // Unified State 2: Existing User PIN / Admin Password OR New User Registration (Name + Set PIN)
       val isNewUser = vm.loginFlowStep == 2
+      val isAdminAccount = vm.loginIsAdminMatch
       Card(
         colors = CardDefaults.cardColors(containerColor = Color.White),
         shape = RoundedCornerShape(20.dp),
@@ -1137,9 +1092,9 @@ private fun LoginView(
             color = NelInk,
             textAlign = TextAlign.Center
           )
+          val draftLabel = if (vm.loginPhoneDraft.contains("@")) vm.loginPhoneDraft else "+91 ${vm.loginPhoneDraft}"
           Text(
-            text = "+91 ${vm.loginPhoneDraft}" +
-              (if (!isNewUser && vm.loginExistingNameHint.isNotBlank()) " · ${vm.loginExistingNameHint}" else ""),
+            text = draftLabel + (if (!isNewUser && vm.loginExistingNameHint.isNotBlank()) " · ${vm.loginExistingNameHint}" else ""),
             fontSize = 14.sp,
             color = NelMuted,
             fontWeight = FontWeight.SemiBold,
@@ -1159,10 +1114,19 @@ private fun LoginView(
 
           OutlinedTextField(
             value = pin,
-            onValueChange = { raw -> pin = raw.filter { it.isDigit() }.take(6) },
-            label = { Text(s.pinPlaceholder) },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            onValueChange = { raw ->
+              pin = if (isAdminAccount) raw else raw.filter { it.isDigit() }.take(6)
+            },
+            label = { Text(if (isAdminAccount) s.passwordOrPinLabel else s.pinPlaceholder) },
+            visualTransformation = if (showPin) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+              IconButton(onClick = { showPin = !showPin }) {
+                Text(if (showPin) "🙈" else "👁", fontSize = 18.sp)
+              }
+            },
+            keyboardOptions = KeyboardOptions(
+              keyboardType = if (isAdminAccount) KeyboardType.Password else KeyboardType.NumberPassword
+            ),
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
@@ -1187,6 +1151,7 @@ private fun LoginView(
             onClick = {
               pin = ""
               name = ""
+              showPin = false
               vm.resetLoginStep()
             }
           ) {
@@ -1194,6 +1159,48 @@ private fun LoginView(
           }
         }
       }
+    }
+
+    pendingGoogleAdminEmail?.let { gEmail ->
+      AlertDialog(
+        onDismissRequest = { pendingGoogleAdminEmail = null },
+        title = { Text("🔒 ${s.pinStepHeading}", fontWeight = FontWeight.Bold) },
+        text = {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(gEmail, fontSize = 13.sp, color = NelMuted, fontWeight = FontWeight.SemiBold)
+            Text(s.googleAdminPasswordHint, fontSize = 12.sp, color = NelInk)
+            OutlinedTextField(
+              value = googleAdminPw,
+              onValueChange = { googleAdminPw = it },
+              label = { Text(s.passwordOrPinLabel) },
+              visualTransformation = if (showGoogleAdminPw) VisualTransformation.None else PasswordVisualTransformation(),
+              trailingIcon = {
+                IconButton(onClick = { showGoogleAdminPw = !showGoogleAdminPw }) {
+                  Text(if (showGoogleAdminPw) "🙈" else "👁", fontSize = 18.sp)
+                }
+              },
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth()
+            )
+          }
+        },
+        confirmButton = {
+          Button(
+            onClick = {
+              val chosen = gEmail
+              val pw = googleAdminPw
+              pendingGoogleAdminEmail = null
+              vm.loginSurveyor(chosen.substringBefore("@"), "", pw, chosen)
+            },
+            enabled = googleAdminPw.isNotBlank(),
+            colors = ButtonDefaults.buttonColors(containerColor = NelGreen)
+          ) { Text(s.enterBtn) }
+        },
+        dismissButton = {
+          TextButton(onClick = { pendingGoogleAdminEmail = null }) { Text(s.cancelBtn) }
+        }
+      )
     }
 
     // Footer Help Link
@@ -1418,10 +1425,14 @@ private fun SurveyorQuickSurveyPage(
             .height(195.dp)
             .clip(RoundedCornerShape(14.dp))
         ) {
+          val focusPole = vm.focusedMapPole
           OsmPoleMapView(
             markers = combinedMarkers,
             myLat = vm.currentFix?.lat,
             myLng = vm.currentFix?.lng,
+            focusLat = focusPole?.lat,
+            focusLng = focusPole?.lng,
+            focusLabel = focusPole?.poleId,
             myLocationLabel = s.legendMe,
             modifier = Modifier.fillMaxSize()
           )
@@ -1442,6 +1453,24 @@ private fun SurveyorQuickSurveyPage(
             )
           }
         }
+        vm.focusedMapPole?.let { fp ->
+          Surface(
+            onClick = { vm.clearFocusedMapPole() },
+            color = NelGoldBg,
+            shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(1.dp, Color(0xFFE0C870)),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Text(
+              text = "📍 ${s.viewingPolePrefix} ${fp.poleId} · ${s.backToMyGpsBtn}",
+              color = NelGoldInk,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+          }
+        }
         FlowRow(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -1456,10 +1485,14 @@ private fun SurveyorQuickSurveyPage(
           }
         }
         if (isMapFullView) {
+          val focusPole = vm.focusedMapPole
           FullScreenMapDialog(
             markers = combinedMarkers,
             myLat = vm.currentFix?.lat,
             myLng = vm.currentFix?.lng,
+            focusLat = focusPole?.lat,
+            focusLng = focusPole?.lng,
+            focusLabel = focusPole?.poleId,
             s = s,
             isLocating = vm.isLocating,
             hasFix = vm.currentFix != null,
@@ -1470,33 +1503,83 @@ private fun SurveyorQuickSurveyPage(
       }
     }
 
-    // Main 3-Click Card
+    // Main 3-Click Card + Auto GPS Interval Dropdown
     Card(
       colors = CardDefaults.cardColors(containerColor = Color.White),
       shape = RoundedCornerShape(22.dp),
       border = BorderStroke(1.dp, NelLine)
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(
-          onClick = onGetLocation,
-          enabled = !vm.isLocating,
-          colors = ButtonDefaults.buttonColors(containerColor = NelGoldBg, contentColor = NelInk),
-          shape = RoundedCornerShape(16.dp),
-          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-          modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        var intervalMenuOpen by remember { mutableStateOf(false) }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          if (vm.isLocating) {
-            CircularProgressIndicator(color = NelInk, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(s.gettingFastGps, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-          } else {
-            Text(
-              text = "📍 ${if (vm.currentFix == null) s.getLocationBtn else s.refreshLocationBtn}",
-              fontSize = 15.sp,
-              fontWeight = FontWeight.ExtraBold,
-              textAlign = TextAlign.Center
-            )
+          Button(
+            onClick = onGetLocation,
+            enabled = !vm.isLocating,
+            colors = ButtonDefaults.buttonColors(containerColor = NelGoldBg, contentColor = NelInk),
+            shape = RoundedCornerShape(16.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 52.dp)
+          ) {
+            if (vm.isLocating) {
+              CircularProgressIndicator(color = NelInk, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+              Spacer(Modifier.width(6.dp))
+              Text(s.gettingFastGps, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center)
+            } else {
+              Text(
+                text = "📍 ${if (vm.currentFix == null) s.getLocationBtn else s.refreshLocationBtn}",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center
+              )
+            }
           }
+          Box {
+            OutlinedButton(
+              onClick = { intervalMenuOpen = true },
+              shape = RoundedCornerShape(16.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+              modifier = Modifier.heightIn(min = 52.dp)
+            ) {
+              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(s.autoGpsIntervalLabel, fontSize = 9.sp, color = NelMuted, maxLines = 1)
+                Text("⏱ ${vm.locationIntervalSec}s ▾", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = NelGreen)
+              }
+            }
+            DropdownMenu(
+              expanded = intervalMenuOpen,
+              onDismissRequest = { intervalMenuOpen = false }
+            ) {
+              listOf(5, 10, 15, 30, 60, 120).forEach { sec ->
+                DropdownMenuItem(
+                  text = {
+                    Text(
+                      text = "$sec sec",
+                      fontWeight = if (sec == vm.locationIntervalSec) FontWeight.ExtraBold else FontWeight.Normal,
+                      color = if (sec == vm.locationIntervalSec) NelGreen else NelInk
+                    )
+                  },
+                  onClick = {
+                    vm.setGpsIntervalSec(sec)
+                    intervalMenuOpen = false
+                  }
+                )
+              }
+            }
+          }
+        }
+        if (vm.lastAutoSaveLabel.isNotBlank()) {
+          Text(
+            text = "🕒 ${s.autoGpsSavedPrefix}: ${vm.lastAutoSaveLabel}",
+            fontSize = 11.sp,
+            color = NelGreen,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
         }
 
         Surface(
@@ -1608,7 +1691,7 @@ private fun SurveyorQuickSurveyPage(
 private fun SurveyorDashboardPage(
   vm: MainScreenViewModel,
   s: UiStrings,
-  onOpenSalary: () -> Unit,
+  onOpenSpinWheel: () -> Unit,
   onOpenHistory: () -> Unit,
   onOpenNotifs: () -> Unit,
   onOpenEnquiry: () -> Unit,
@@ -1631,7 +1714,7 @@ private fun SurveyorDashboardPage(
     if (vm.isBlockedByAdmin) {
       BlockedAccountBanner(s = s, onOpenEnquiry = onOpenEnquiry)
     }
-    // Salary Card
+    // Survey & Gift Overview Card (100% Gift-based, zero salary terms)
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, NelLine)) {
       Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1647,23 +1730,24 @@ private fun SurveyorDashboardPage(
           }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          StatBox(s.monthlySalaryLabel, "₹${"%.0f".format(sal?.monthlySalary ?: 0.0)}", Modifier.weight(1f))
-          StatBox(s.paidLabel, "₹${"%.0f".format(sal?.paidSalary ?: 0.0)}", Modifier.weight(1f), NelGreen)
+          StatBox(s.totalTodayPolesLabel, "${d?.totalPoles ?: 0} / ${d?.todayPoles ?: 0}", Modifier.weight(1f))
+          StatBox("${s.todayLabel} ${s.giftShort}", "₹${"%.2f".format(d?.todayGift ?: 0.0)}", Modifier.weight(1f), NelGreen)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          StatBox(s.availableGiftLabel, "₹${"%.2f".format(wal?.availableBalance ?: 0.0)}", Modifier.weight(1f), NelGreen)
           StatBox(s.pendingLabel, "₹${"%.0f".format(sal?.pendingSalary ?: 0.0)}", Modifier.weight(1f), NelGoldInk)
-          StatBox(s.totalTodayPolesLabel, "${d?.totalPoles ?: 0} / ${d?.todayPoles ?: 0}", Modifier.weight(1f))
         }
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier = Modifier.fillMaxWidth()
         ) {
-          OutlinedButton(
-            onClick = onOpenSalary,
+          Button(
+            onClick = onOpenSpinWheel,
+            colors = ButtonDefaults.buttonColors(containerColor = NelGoldAccent, contentColor = NelInk),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
             modifier = Modifier.heightIn(min = 42.dp)
-          ) { Text("💰 ${s.salaryBtn}", fontSize = 11.sp, textAlign = TextAlign.Center) }
+          ) { Text("🎡 ${s.spinNowBtn}", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center) }
           OutlinedButton(
             onClick = onOpenHistory,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -2335,6 +2419,9 @@ private fun FullScreenMapDialog(
   markers: List<MapPoleMarker>,
   myLat: Double?,
   myLng: Double?,
+  focusLat: Double? = null,
+  focusLng: Double? = null,
+  focusLabel: String? = null,
   s: UiStrings,
   isLocating: Boolean,
   hasFix: Boolean,
@@ -2365,6 +2452,9 @@ private fun FullScreenMapDialog(
           markers = markers,
           myLat = myLat,
           myLng = myLng,
+          focusLat = focusLat,
+          focusLng = focusLng,
+          focusLabel = focusLabel,
           myLocationLabel = s.legendMe,
           modifier = Modifier.weight(1f).fillMaxWidth()
         )
@@ -2395,18 +2485,22 @@ private fun OsmPoleMapView(
   markers: List<MapPoleMarker>,
   myLat: Double?,
   myLng: Double?,
+  focusLat: Double? = null,
+  focusLng: Double? = null,
+  focusLabel: String? = null,
   myLocationLabel: String,
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
+  val lastFocusedKey = remember { mutableStateOf("") }
   AndroidView(
     modifier = modifier,
     factory = { ctx ->
       MapView(ctx).apply {
         setTileSource(TileSourceFactory.MAPNIK)
         setMultiTouchControls(true)
-        controller.setZoom(16.0)
-        controller.setCenter(GeoPoint(myLat ?: 11.1271, myLng ?: 78.6569))
+        controller.setZoom(if (focusLat != null) 18.5 else 16.5)
+        controller.setCenter(GeoPoint(focusLat ?: myLat ?: 11.1271, focusLng ?: myLng ?: 78.6569))
       }
     },
     update = { map ->
@@ -2414,6 +2508,7 @@ private fun OsmPoleMapView(
       val greenIcon = rememberPinDrawable(context, 0xFF26734D.toInt())
       val yellowIcon = rememberPinDrawable(context, 0xFFE2A900.toInt())
       val blueIcon = rememberPinDrawable(context, 0xFF1D70B8.toInt())
+      val focusIcon = rememberPinDrawable(context, 0xFFD93025.toInt())
 
       markers.forEach { m ->
         val mk = Marker(map).apply {
@@ -2433,7 +2528,28 @@ private fun OsmPoleMapView(
           setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
         }
         map.overlays.add(me)
-        map.controller.animateTo(GeoPoint(myLat, myLng))
+      }
+
+      if (focusLat != null && focusLng != null) {
+        val focusMk = Marker(map).apply {
+          position = GeoPoint(focusLat, focusLng)
+          title = focusLabel ?: "Pole"
+          icon = focusIcon
+          setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+        }
+        map.overlays.add(focusMk)
+        val fKey = "F:${"%.6f".format(focusLat)},${"%.6f".format(focusLng)}"
+        if (lastFocusedKey.value != fKey) {
+          lastFocusedKey.value = fKey
+          map.controller.setZoom(18.5)
+          map.controller.animateTo(GeoPoint(focusLat, focusLng))
+        }
+      } else if (myLat != null && myLng != null) {
+        val gKey = "G:${"%.5f".format(myLat)},${"%.5f".format(myLng)}"
+        if (lastFocusedKey.value != gKey) {
+          lastFocusedKey.value = gKey
+          map.controller.animateTo(GeoPoint(myLat, myLng))
+        }
       }
       map.invalidate()
     }
@@ -2908,4 +3024,172 @@ private fun openUrl(context: Context, url: String) {
 private fun copyToClipboard(context: Context, text: String) {
   val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
   cm?.setPrimaryClip(ClipData.newPlainText("Address", text))
+}
+
+@Composable
+private fun AppDisclaimerDialog(
+  s: UiStrings,
+  onAgree: () -> Unit
+) {
+  AlertDialog(
+    onDismissRequest = onAgree,
+    title = {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("⚠️", fontSize = 22.sp)
+        Text(s.disclaimerTitle, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = NelGreen)
+      }
+    },
+    text = {
+      Text(
+        text = s.disclaimerBody,
+        fontSize = 14.sp,
+        lineHeight = 21.sp,
+        color = NelInk
+      )
+    },
+    confirmButton = {
+      Button(
+        onClick = onAgree,
+        colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Text(s.disclaimerAgreeBtn, fontWeight = FontWeight.Bold)
+      }
+    }
+  )
+}
+
+@Composable
+private fun SpinWheelDialog(
+  s: UiStrings,
+  isSubmitting: Boolean,
+  onSpinComplete: (Double) -> Unit,
+  onDismiss: () -> Unit
+) {
+  val slices = remember { listOf(0.20, 0.50, 0.30, 0.80, 0.40, 1.00, 0.25, 0.75) }
+  val sliceColors = remember {
+    listOf(
+      Color(0xFF26734D), Color(0xFFE5A93B),
+      Color(0xFF2E8B57), Color(0xFF1D70B8),
+      Color(0xFF3E9C67), Color(0xFFD97706),
+      Color(0xFF185A3A), Color(0xFF0F766E)
+    )
+  }
+  val rotation = remember { Animatable(0f) }
+  val scope = rememberCoroutineScope()
+  var isAnimating by remember { mutableStateOf(false) }
+  var wonAmount by remember { mutableStateOf<Double?>(null) }
+
+  Dialog(onDismissRequest = { if (!isAnimating && !isSubmitting) onDismiss() }) {
+    Card(
+      colors = CardDefaults.cardColors(containerColor = Color.White),
+      shape = RoundedCornerShape(24.dp),
+      border = BorderStroke(1.5.dp, NelLine)
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+      ) {
+        Text("🎡 ${s.spinTitle}", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = NelGreen, textAlign = TextAlign.Center)
+        Text(s.spinSubtitle, fontSize = 12.sp, color = NelMuted, textAlign = TextAlign.Center)
+
+        // Pointer triangle + Wheel
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Text("▼", fontSize = 22.sp, color = Color(0xFFD93025), fontWeight = FontWeight.ExtraBold)
+          Box(modifier = Modifier.size(210.dp), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+              val n = slices.size
+              val sweep = 360f / n
+              val radius = size.minDimension / 2f - 6f
+              val cx = size.width / 2f
+              val cy = size.height / 2f
+              for (i in 0 until n) {
+                val startDeg = rotation.value + i * sweep - 90f - sweep / 2f
+                drawArc(
+                  color = sliceColors[i % sliceColors.size],
+                  startAngle = startDeg,
+                  sweepAngle = sweep,
+                  useCenter = true,
+                  topLeft = Offset(cx - radius, cy - radius),
+                  size = Size(radius * 2f, radius * 2f)
+                )
+              }
+              drawCircle(
+                color = Color.White,
+                radius = radius,
+                center = Offset(cx, cy),
+                style = Stroke(width = 6f)
+              )
+              drawCircle(
+                color = NelGoldAccent,
+                radius = 22f,
+                center = Offset(cx, cy)
+              )
+            }
+            Text("₹", color = NelInk, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+          }
+        }
+
+        // Amount legend chips
+        Text(
+          text = slices.joinToString("  ·  ") { "₹${"%.2f".format(it)}" },
+          fontSize = 11.sp,
+          color = NelMuted,
+          textAlign = TextAlign.Center
+        )
+
+        if (wonAmount != null) {
+          Surface(color = NelMint, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, NelGreen)) {
+            Text(
+              text = "🎁 ${s.spinWonPrefix}: +₹${"%.2f".format(wonAmount!!)}!",
+              color = NelGreen,
+              fontSize = 17.sp,
+              fontWeight = FontWeight.ExtraBold,
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            )
+          }
+          Button(
+            onClick = onDismiss,
+            enabled = !isSubmitting,
+            colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+          ) {
+            Text(s.spinCloseBtn, fontWeight = FontWeight.Bold)
+          }
+        } else {
+          Button(
+            onClick = {
+              if (isAnimating) return@Button
+              isAnimating = true
+              val winIdx = slices.indices.random()
+              val winVal = slices[winIdx]
+              val sweep = 360f / slices.size
+              val desiredMod = (360f - (winIdx * sweep)) % 360f
+              val currentMod = ((rotation.value % 360f) + 360f) % 360f
+              val delta = ((desiredMod - currentMod + 360f) % 360f)
+              val target = rotation.value + 5 * 360f + delta
+              scope.launch {
+                rotation.animateTo(
+                  targetValue = target,
+                  animationSpec = tween(durationMillis = 3000, easing = FastOutSlowInEasing)
+                )
+                wonAmount = winVal
+                isAnimating = false
+                onSpinComplete(winVal)
+              }
+            },
+            enabled = !isAnimating && !isSubmitting,
+            colors = ButtonDefaults.buttonColors(containerColor = NelGoldAccent, contentColor = NelInk),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+          ) {
+            Text(if (isAnimating) s.spinSpinningBtn else "🎯 ${s.spinBtn}", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+          }
+        }
+      }
+    }
+  }
 }

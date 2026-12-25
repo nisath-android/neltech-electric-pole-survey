@@ -146,6 +146,9 @@ function doGet(e) {
       if (role === 'ADMIN') assertAdminPin_(p.adminPin);
       return jsonResponse_(getChatMessages_(role, sanitizeText_(p.surveyorId), sanitizeText_(p.surveyor)));
     }
+    if (action === 'runMigration143') {
+      return jsonResponse_(migrateSurveysToEmail_('nisathmylu@gmail.com', 'nisathmylu'));
+    }
 
     return HtmlService.createHtmlOutputFromFile('Index')
       .setTitle('EPO SURVEY')
@@ -170,6 +173,7 @@ function doPost(e) {
     if (action === 'adminToggleSurveyor') return jsonResponse_(adminToggleSurveyor_(payload));
     if (action === 'sendChatMessage') return jsonResponse_(sendChatMessage_(payload));
     if (action === 'markChatRead') return jsonResponse_(markChatRead_(payload));
+    if (action === 'spinGiftReward') return jsonResponse_(spinGiftReward_(payload));
     if (action === 'placeGiftOrder' || action === 'requestGiftOrder') return jsonResponse_(submitGiftOrderRequest_(payload));
     if (action === 'cancelGiftOrder') return jsonResponse_(cancelGiftOrderRequest_(payload));
     if (action === 'markNotificationsRead') return jsonResponse_(markNotificationsRead_(payload));
@@ -266,16 +270,31 @@ function checkSurveyorAccount_(rawPhone, rawEmail) {
   const phone = sanitizeText_(rawPhone).replace(/\D+/g, '').slice(-10);
   const email = sanitizeText_(rawEmail).toLowerCase();
   if (!phone && !email) throw new Error('Phone or email required');
+
+  const env = getAdminEnvConfig_();
+  if ((phone && env.adminPhone && phone === env.adminPhone) || (email && env.adminMail && email === env.adminMail)) {
+    return {
+      ok: true,
+      exists: true,
+      isAdmin: true,
+      name: 'Admin',
+      active: true,
+      blocked: false,
+      requiresPin: true
+    };
+  }
+
   const rows = readAllSurveyors_(getSurveyorSheet_());
   const match = rows.find(function(r) {
     return (email && r.email && r.email.toLowerCase() === email) || (phone && r.phone === phone);
   });
   if (!match) {
-    return { ok: true, exists: false, name: '', active: true };
+    return { ok: true, exists: false, isAdmin: false, name: '', active: true };
   }
   return {
     ok: true,
     exists: true,
+    isAdmin: false,
     name: match.name,
     active: match.active,
     blocked: !match.active,
@@ -285,19 +304,45 @@ function checkSurveyorAccount_(rawPhone, rawEmail) {
 
 function loginSurveyor_(payload) {
   const cfg = getAppConfig_();
+  const email = sanitizeText_(payload.email).toLowerCase();
+  const rawName = sanitizeText_(payload.name);
+  const rawId = sanitizeText_(payload.identifier);
+  let phone = sanitizeText_(payload.phone).replace(/\D+/g, '').slice(-10);
+  if (!phone && rawId && rawId.indexOf('@') === -1) {
+    const d = rawId.replace(/\D+/g, '').slice(-10);
+    if (d.length === 10) phone = d;
+  }
+  let resolvedEmail = email;
+  if (!resolvedEmail && rawId && rawId.indexOf('@') !== -1) {
+    resolvedEmail = rawId.toLowerCase();
+  }
+
+  // Unified Login: check if identifier/phone/email matches Admin env first
+  const env = getAdminEnvConfig_();
+  const isAdminIdMatch = (phone && env.adminPhone && phone === env.adminPhone) ||
+    (resolvedEmail && env.adminMail && resolvedEmail === env.adminMail);
+  if (isAdminIdMatch) {
+    return loginAdmin_({
+      identifier: resolvedEmail || phone,
+      phone: phone,
+      email: resolvedEmail,
+      adminPassword: payload.adminPassword || payload.adminPin || payload.password || payload.pin,
+      deviceId: payload.deviceId,
+      deviceModel: payload.deviceModel,
+      deviceOs: payload.deviceOs
+    });
+  }
+
   if (!cfg.published) {
     return { ok: false, unpublished: true, error: cfg.unpublishMsg, appConfig: cfg };
   }
-  const email = sanitizeText_(payload.email).toLowerCase();
-  const rawName = sanitizeText_(payload.name);
-  const phone = sanitizeText_(payload.phone).replace(/\D+/g, '').slice(-10);
-  const name = rawName || (email ? email.split('@')[0] : (phone ? 'Surveyor ' + phone.slice(-4) : ''));
-  const pin = sanitizeText_(payload.pin);
+  const name = rawName || (resolvedEmail ? resolvedEmail.split('@')[0] : (phone ? 'Surveyor ' + phone.slice(-4) : ''));
+  const pin = sanitizeText_(payload.password || payload.pin);
   const deviceModel = sanitizeText_(payload.deviceModel);
   const deviceOs = sanitizeText_(payload.deviceOs);
   const appVersion = sanitizeText_(payload.appVersion);
   const deviceId = sanitizeText_(payload.deviceId);
-  if (!rawName && !email && phone.length < 10) throw new Error('Mobile number, name, or email required');
+  if (!rawName && !resolvedEmail && phone.length < 10) throw new Error('Mobile number, name, or email required');
 
   const sheet = getSurveyorSheet_();
   const lock = LockService.getScriptLock();
@@ -305,13 +350,13 @@ function loginSurveyor_(payload) {
   try {
     const rows = readAllSurveyors_(sheet);
     let match = rows.find(function(r) {
-      return (email && r.email && r.email.toLowerCase() === email)
+      return (resolvedEmail && r.email && r.email.toLowerCase() === resolvedEmail)
         || (phone && r.phone === phone)
         || (rawName && r.name.toLowerCase() === rawName.toLowerCase());
     });
     const nowIso = new Date().toISOString();
     if (match) {
-      if (match.pin && !email) {
+      if (match.pin && !resolvedEmail) {
         if (!pin || match.pin !== pin) {
           throw new Error('Incorrect PIN for ' + match.name);
         }
@@ -329,7 +374,7 @@ function loginSurveyor_(payload) {
         sheet.getRange(match.rowNum, 3).setValue(phone);
         match.phone = phone;
       }
-      const nextEmail = email || match.email || '';
+      const nextEmail = resolvedEmail || match.email || '';
       const nextModel = deviceModel || match.deviceModel || '';
       const nextOs = deviceOs || match.deviceOs || '';
       const nextAppVer = appVersion || match.appVersion || '';
@@ -343,22 +388,27 @@ function loginSurveyor_(payload) {
       match.appVersion = nextAppVer;
       match.deviceId = nextDevId;
     } else {
-      if (!rawName && !email) {
+      if (!rawName && !resolvedEmail) {
         throw new Error('Please enter your full name to register');
       }
       const sid = 'SRV-' + (rows.length + 1).toString().padStart(3, '0');
       const newRow = [
         sid, name, phone, pin || '1234', 'TRUE', 0, 0, 0, 'Not set yet', '', nowIso,
-        email, deviceModel, deviceOs, appVersion, deviceId, '', '', '', ''
+        resolvedEmail, deviceModel, deviceOs, appVersion, deviceId, '', '', '', ''
       ];
       sheet.getRange(sheet.getLastRow() + 1, 1, 1, SURVEYOR_HEADERS.length).setValues([newRow]);
       match = {
         surveyorId: sid, name: name, phone: phone, active: true,
-        email: email, deviceModel: deviceModel, deviceOs: deviceOs, appVersion: appVersion, deviceId: deviceId,
+        email: resolvedEmail, deviceModel: deviceModel, deviceOs: deviceOs, appVersion: appVersion, deviceId: deviceId,
         monthlySalary: 0, paidSalary: 0, pendingSalary: 0, salaryNote: 'Not set yet', lastPaidAt: '',
         receiverName: '', receiverMobile: '', deliveryAddress: '', deliveryPincode: ''
       };
     }
+
+    if ((match.email || '').toLowerCase() === 'nisathmylu@gmail.com') {
+      ensureNisathmyluMigrationOnce_();
+    }
+
     return {
       ok: true,
       role: 'SURVEYOR',
@@ -436,12 +486,24 @@ function updateSurveyorProfile_(payload) {
   }
 }
 
+function stripOuterQuotes_(s) {
+  let out = sanitizeText_(s);
+  if ((out.startsWith('"') && out.endsWith('"')) || (out.startsWith("'") && out.endsWith("'"))) {
+    out = out.slice(1, -1).trim();
+  }
+  return out;
+}
+
 function getAdminEnvConfig_() {
-  const props = PropertiesService.getScriptProperties();
-  const rawPhone = sanitizeText_(props.getProperty('ADMIN_PHONE'));
-  const rawMail = sanitizeText_(props.getProperty('ADMIN_MAIL'));
-  const rawPassword = sanitizeText_(props.getProperty('ADMIN_PASSWORD')) || sanitizeText_(props.getProperty('ADMIN_PIN')) || CONFIG.DEFAULT_ADMIN_PIN;
-  const rawMax = parseInt(sanitizeText_(props.getProperty('ADMIN_MAX_DEVICES')) || '3', 10);
+  const rawAll = PropertiesService.getScriptProperties().getProperties();
+  const norm = {};
+  Object.keys(rawAll).forEach(function(k) {
+    norm[String(k).trim().toUpperCase()] = rawAll[k];
+  });
+  const rawPhone = stripOuterQuotes_(norm['ADMIN_PHONE']);
+  const rawMail = stripOuterQuotes_(norm['ADMIN_MAIL']);
+  const rawPassword = stripOuterQuotes_(norm['ADMIN_PASSWORD']) || stripOuterQuotes_(norm['ADMIN_PIN']) || CONFIG.DEFAULT_ADMIN_PIN;
+  const rawMax = parseInt(stripOuterQuotes_(norm['ADMIN_MAX_DEVICES']) || '3', 10);
   return {
     adminPhone: rawPhone ? rawPhone.replace(/\D+/g, '').slice(-10) : '',
     adminMail: rawMail ? rawMail.toLowerCase() : '',
@@ -674,7 +736,7 @@ function saveSurvey(payload) {
       updateSurveyorTelemetry_(surveyorId, surveyorName, email, deviceModel, deviceOs, appVersion, deviceId);
     }
 
-    const giftAwarded = creditSurveyGift_(surveyorId, surveyorName, id);
+    const giftAwarded = 0; // Awarded via Spin Wheel animation (0 to 1.00 INR)
     const row = new Array(SURVEY_HEADERS.length).fill('');
     row[0] = id;
     row[1] = 'submitted';
@@ -727,6 +789,7 @@ function saveSurvey(payload) {
       accuracy: accuracy,
       address: [row[10], row[11], row[12], row[13], row[6]].filter(Boolean).join(', '),
       giftAwarded: giftAwarded,
+      spinAvailable: true,
       giftBalance: wallet.availableBalance,
       wallet: wallet,
       updatedAt: nowIso
@@ -1004,7 +1067,7 @@ function computeGiftWallet_(surveyorId, surveyorName) {
       if (!match) continue;
       const type = sanitizeText_(r[4]);
       const amt = Number(r[7] || 0);
-      if (type === 'Reward' || type === 'Survey Reward') lifetimeEarned += amt;
+      if (type === 'Reward' || type === 'Survey Reward' || type === 'Spin Reward') lifetimeEarned += amt;
       else if (type === 'Order Reserved') reservedAmount += Math.abs(amt);
       else if (type === 'Order Released') reservedAmount -= Math.abs(amt);
       else if (type === 'Order Spent' || type === 'Order Redeemed') spentAmount += Math.abs(amt);
@@ -1332,8 +1395,8 @@ function adminUpdateSalary_(payload) {
     monthly, paid, pending, note || match.salaryNote, paid > match.paidSalary ? nowIso : match.lastPaidAt, nowIso
   ]]);
 
-  createNotification_('SURVEYOR', match.name, 'Salary Updated',
-    'Monthly: ₹' + monthly.toFixed(0) + ' | Paid: ₹' + paid.toFixed(0) + ' | Pending: ₹' + pending.toFixed(0) + (note ? ' (' + note + ')' : ''),
+  createNotification_('SURVEYOR', match.name, 'Gift Bonus Updated',
+    'Bonus Limit: ₹' + monthly.toFixed(0) + ' | Released: ₹' + paid.toFixed(0) + ' | Pending: ₹' + pending.toFixed(0) + (note ? ' (' + note + ')' : ''),
     'SALARY_UPDATE', match.surveyorId);
 
   return getAdminOverview_();
@@ -1911,6 +1974,189 @@ function haversineMeters_(lat1, lng1, lat2, lng2) {
   const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function spinGiftReward_(payload) {
+  const cfg = getAppConfig_();
+  if (!cfg.published) {
+    return { ok: false, unpublished: true, error: cfg.unpublishMsg, appConfig: cfg };
+  }
+  const surveyorName = sanitizeText_(payload.surveyor || payload.surveyorName) || 'Surveyor';
+  const surveyorId = sanitizeText_(payload.surveyorId) || ensureSurveyorRecord_(surveyorName);
+  if (!findSurveyorActiveStatus_(surveyorId, surveyorName)) {
+    return { ok: false, blocked: true, error: 'Your account has been blocked by Admin.' };
+  }
+  const refSurveyId = sanitizeText_(payload.surveyId) || ('SPIN-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyMMdd-HHmmss') + '-' + Math.random().toString(36).slice(2, 5).toUpperCase());
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const giftSheet = getGiftSheet_();
+    const lastRow = giftSheet.getLastRow();
+    if (lastRow >= 2 && payload.surveyId) {
+      const existing = giftSheet.getRange(2, 5, lastRow - 1, 2).getValues();
+      for (let i = 0; i < existing.length; i++) {
+        if ((sanitizeText_(existing[i][0]) === 'Spin Reward' || sanitizeText_(existing[i][0]) === 'Reward') && sanitizeText_(existing[i][1]) === refSurveyId) {
+          const w0 = computeGiftWallet_(surveyorId, surveyorName);
+          return { ok: true, alreadySpun: true, spinAwarded: 0, wallet: w0 };
+        }
+      }
+    }
+
+    // Wheel options inside [0.00, 1.00] INR
+    let rewardInr = Number(payload.rewardInr);
+    if (isNaN(rewardInr) || rewardInr < 0 || rewardInr > 1.0) {
+      rewardInr = roundInr_(Math.floor(Math.random() * 101) / 100);
+    } else {
+      rewardInr = roundInr_(rewardInr);
+    }
+
+    if (rewardInr > 0) {
+      const txId = 'SPN-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyMMdd-HHmmss') + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
+      const rowNum = giftSheet.getLastRow() + 1;
+      giftSheet.getRange(rowNum, 8).setNumberFormat('0.00');
+      giftSheet.getRange(rowNum, 1, 1, GIFT_HEADERS.length).setValues([[
+        txId, new Date().toISOString(), surveyorId, surveyorName, 'Spin Reward', refSurveyId, '', rewardInr, 'Spin Wheel Reward'
+      ]]);
+
+      if (payload.surveyId) {
+        const sSheet = getSurveySheet_();
+        const sRow = findRowBySurveyId_(sSheet, refSurveyId);
+        if (sRow > 1) {
+          sSheet.getRange(sRow, 4).setNumberFormat('0.00').setValue(rewardInr);
+        }
+      }
+    }
+
+    const wallet = computeGiftWallet_(surveyorId, surveyorName);
+    return {
+      ok: true,
+      surveyId: refSurveyId,
+      spinAwarded: rewardInr,
+      giftBalance: wallet.availableBalance,
+      wallet: wallet
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function ensureNisathmyluMigrationOnce_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('MIGRATED_143_NISATHMYLU_V1') === 'DONE') return;
+  try {
+    migrateSurveysToEmail_('nisathmylu@gmail.com', 'nisathmylu');
+    props.setProperty('MIGRATED_143_NISATHMYLU_V1', 'DONE');
+  } catch (ignore) {}
+}
+
+function migrateSurveysToEmail_(targetEmail, preferredName) {
+  const cleanEmail = sanitizeText_(targetEmail).toLowerCase() || 'nisathmylu@gmail.com';
+  const fallbackName = sanitizeText_(preferredName) || cleanEmail.split('@')[0];
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const srvSheet = getSurveyorSheet_();
+    let rows = readAllSurveyors_(srvSheet);
+    let srv = rows.find(function(r) { return r.email && r.email.toLowerCase() === cleanEmail; });
+    if (!srv) {
+      const sid = 'SRV-' + (rows.length + 1).toString().padStart(3, '0');
+      srvSheet.getRange(srvSheet.getLastRow() + 1, 1, 1, SURVEYOR_HEADERS.length).setValues([[
+        sid, fallbackName, '', '1234', 'TRUE', 0, 0, 0, '', '', new Date().toISOString(),
+        cleanEmail, '', '', '', '', '', '', '', ''
+      ]]);
+      srv = { surveyorId: sid, name: fallbackName, email: cleanEmail };
+    }
+
+    const sSheet = getSurveySheet_();
+    const sLast = sSheet.getLastRow();
+    let migratedSurveys = 0;
+    const surveyGiftPairs = {};
+
+    if (sLast >= 2) {
+      const cols = Math.max(sSheet.getLastColumn(), SURVEY_HEADERS.length);
+      const sVals = sSheet.getRange(2, 1, sLast - 1, cols).getValues();
+      for (let i = 0; i < sVals.length; i++) {
+        const r = sVals[i];
+        const sid = sanitizeText_(r[0]);
+        if (!sid) continue;
+        const rowEmail = sanitizeText_(r[50]).toLowerCase();
+        const rowName = sanitizeText_(r[2]).toLowerCase();
+        const rowSrvId = sanitizeText_(r[46]);
+        // Reassign unowned/legacy "Surveyor" rows or rows already belonging to targetEmail
+        const shouldClaim = (!rowEmail && (!rowSrvId || rowName === 'surveyor')) || rowEmail === cleanEmail || rowSrvId === srv.surveyorId;
+        if (shouldClaim) {
+          if (r[2] !== srv.name || r[46] !== srv.surveyorId || rowEmail !== cleanEmail) {
+            sSheet.getRange(i + 2, 3).setValue(srv.name);
+            sSheet.getRange(i + 2, 47).setValue(srv.surveyorId);
+            sSheet.getRange(i + 2, 51).setValue(cleanEmail);
+            migratedSurveys++;
+          }
+          const amt = roundInr_(Number(r[3] || 0));
+          if (amt > 0) surveyGiftPairs[sid] = amt;
+        }
+      }
+    }
+
+    const giftSheet = getGiftSheet_();
+    const gLast = giftSheet.getLastRow();
+    const existingGiftBySurvey = {};
+    let claimedGifts = 0;
+    if (gLast >= 2) {
+      const gVals = giftSheet.getRange(2, 1, gLast - 1, GIFT_HEADERS.length).getValues();
+      for (let i = 0; i < gVals.length; i++) {
+        const gr = gVals[i];
+        const refSid = sanitizeText_(gr[5]);
+        const gName = sanitizeText_(gr[3]).toLowerCase();
+        const gSrvId = sanitizeText_(gr[2]);
+        const eType = sanitizeText_(gr[4]);
+        if (refSid) existingGiftBySurvey[refSid] = true;
+        const belongsToMigratedSurvey = Boolean(refSid && surveyGiftPairs[refSid] !== undefined);
+        const isUnownedGift = (!gSrvId && (gName === 'surveyor' || !gName)) || gSrvId === srv.surveyorId;
+        if (belongsToMigratedSurvey || isUnownedGift) {
+          const nextType = (eType === 'Reward' || eType === 'Survey Reward' || eType === 'Spin Reward' ||
+            eType === 'Order Reserved' || eType === 'Order Released' || eType === 'Order Spent' || eType === 'Order Redeemed')
+            ? eType : 'Reward';
+          if (gSrvId !== srv.surveyorId || gr[3] !== srv.name || eType !== nextType) {
+            giftSheet.getRange(i + 2, 3, 1, 3).setValues([[srv.surveyorId, srv.name, nextType]]);
+            claimedGifts++;
+          }
+        }
+      }
+    }
+
+    // Backfill any survey gift amounts missing from Gift ledger
+    const missingRows = [];
+    const nowIso = new Date().toISOString();
+    Object.keys(surveyGiftPairs).forEach(function(sid) {
+      if (!existingGiftBySurvey[sid]) {
+        missingRows.push([
+          'MIG-' + sid, nowIso, srv.surveyorId, srv.name, 'Reward', sid, '', surveyGiftPairs[sid], 'Migrated survey gift reward'
+        ]);
+      }
+    });
+    if (missingRows.length > 0) {
+      const startRow = giftSheet.getLastRow() + 1;
+      giftSheet.getRange(startRow, 8, missingRows.length, 1).setNumberFormat('0.00');
+      giftSheet.getRange(startRow, 1, missingRows.length, GIFT_HEADERS.length).setValues(missingRows);
+    }
+
+    SpreadsheetApp.flush();
+    const wallet = computeGiftWallet_(srv.surveyorId, srv.name);
+    return {
+      ok: true,
+      surveyorId: srv.surveyorId,
+      name: srv.name,
+      email: cleanEmail,
+      migratedSurveys: migratedSurveys,
+      claimedGifts: claimedGifts,
+      backfilledGifts: missingRows.length,
+      wallet: wallet
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function roundInr_(n) { return Math.round(Number(n || 0) * 100) / 100; }

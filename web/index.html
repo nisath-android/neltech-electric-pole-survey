@@ -118,9 +118,25 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .splash-sub-pill{position:relative;z-index:2;margin-top:340px;background:rgba(24,43,34,.72);color:#FFE59E;padding:8px 18px;border-radius:999px;font-weight:800;font-size:13px;border:1px solid #E9BD5D}
 .bottom-banner-card{border-radius:18px;overflow:hidden;border:1px solid var(--line);box-shadow:var(--shadow);margin-bottom:12px;cursor:pointer;background:var(--primary)}
 .bottom-banner-card img{width:100%;height:auto;display:block}
+.pw-wrap{position:relative;display:flex;align-items:center}
+.pw-wrap input{padding-right:46px}
+.pw-eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:transparent;font-size:18px;padding:6px;cursor:pointer;color:var(--muted)}
+.disclaimer-overlay{position:fixed;inset:0;z-index:95;background:rgba(15,32,23,.72);display:none;align-items:center;justify-content:center;padding:18px}
+.disclaimer-overlay.open{display:flex}
+.disclaimer-card{background:#fff;border-radius:24px;max-width:460px;width:100%;padding:22px 20px;box-shadow:0 16px 40px rgba(0,0,0,.28);text-align:center}
+.spin-stage{position:relative;width:270px;height:270px;margin:10px auto}
+.spin-pointer{position:absolute;top:-10px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-top:24px solid var(--err);z-index:4;filter:drop-shadow(0 2px 4px rgba(0,0,0,.3))}
 </style>
 </head>
 <body>
+<div class="disclaimer-overlay" id="disclaimerBackdrop">
+  <div class="disclaimer-card">
+    <div style="font-size:38px;margin-bottom:8px">📜</div>
+    <h3 id="disclaimerTitle" style="margin:0 0 8px;color:var(--primary)">முக்கிய அறிவிப்பு</h3>
+    <p id="disclaimerBody" style="margin:0 0 18px;color:var(--ink);font-size:14px;line-height:1.55">பரிசு உடனே வராது. உங்களுடைய சர்வே விவரங்கள் சரிபார்க்கப்பட்டு (Validate), தகுதியான சர்வே புள்ளிகள் அடிப்படையில் பரிசு வாங்குவதற்கு தகுதியான நபர் தேர்ந்தெடுக்கப்படுவார்கள்.</p>
+    <button class="big-btn" id="acceptDisclaimerBtn" type="button">புரிந்துகொண்டேன் — தொடரவும் →</button>
+  </div>
+</div>
 <div class="splash-overlay" id="webSplash">
   <img class="splash-bg" id="splashImg" alt="EPO SURVEY">
   <div class="splash-sub-pill" id="splashSubText">EPO SURVEY · கள கணக்கெடுப்பு</div>
@@ -172,23 +188,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
       <p class="welcome-sub" id="welcomeSub">மின்கம்பத்தை பதிவு செய்யுங்கள்.<br>பரிசுகளைப் பெறுங்கள்.</p>
       <button class="voice-pill" id="voiceGuideBtn" type="button">🔊 குரல் உதவி</button>
 
-      <div style="width:100%">
-        <div style="font-size:14px;font-weight:800;margin-bottom:8px" id="whoAreYouLabel">நீங்கள் யார்?</div>
-        <div class="role-grid">
-          <button class="role-card active" id="roleSurveyorBtn" type="button">
-            <span class="role-check">✓</span>
-            <span style="font-size:24px">👷</span>
-            <span id="roleSurveyorTxt">கணக்கெடுப்பாளர்</span>
-          </button>
-          <button class="role-card" id="roleAdminBtn" type="button">
-            <span class="role-check">✓</span>
-            <span style="font-size:24px">🛡</span>
-            <span id="roleAdminTxt">நிர்வாகி</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- STEP 1: MOBILE INPUT + GOOGLE -->
+      <!-- STEP 1: UNIFIED MOBILE / GOOGLE INPUT -->
       <div id="srvStepMobile" style="width:100%;display:flex;flex-direction:column;gap:10px">
         <label for="loginPhone" id="lblYourMobile" style="font-size:14px;font-weight:800;color:var(--primary)">உங்கள் கைபேசி எண்</label>
         <div class="phone-box">
@@ -205,36 +205,24 @@ button:disabled{opacity:.5;cursor:not-allowed}
         </button>
       </div>
 
-      <!-- STEP 2: PIN OR NEW USER REGISTRATION -->
+      <!-- STEP 2: UNIFIED PASSWORD / PIN OR NEW REGISTRATION -->
       <div id="srvStepPin" class="card hide" style="width:100%;text-align:center;margin-bottom:0">
         <div style="font-size:28px;margin-bottom:4px" id="stepPinIcon">🔒</div>
-        <h3 style="margin:0 0 4px" id="stepPinTitle">உங்கள் ரகசிய எண்</h3>
+        <h3 style="margin:0 0 4px" id="stepPinTitle">உங்கள் கடவுச்சொல் / PIN</h3>
         <div id="stepPinSub" style="font-size:13px;color:var(--muted);font-weight:700;margin-bottom:12px">+91 9876543210</div>
         <div class="field hide" id="regNameField" style="text-align:left">
           <label for="loginName" id="lblLoginName">முழு பெயர்</label>
           <input class="input" id="loginName" placeholder="">
         </div>
         <div class="field" style="text-align:left">
-          <label for="loginPin" id="lblLoginPin">4 இலக்க PIN எண்</label>
-          <input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="••••">
+          <label for="loginPin" id="lblLoginPin">கடவுச்சொல் / PIN</label>
+          <div class="pw-wrap">
+            <input class="input" id="loginPin" type="password" placeholder="••••">
+            <button class="pw-eye" id="togglePinVisBtn" type="button" aria-label="Show/Hide Password">👁</button>
+          </div>
         </div>
         <button class="big-btn" id="loginSubmitBtn" type="button" style="min-height:60px;font-size:17px">உள்ளே செல்லவும்</button>
         <button class="text-link-btn" id="changeMobileBtn" type="button" style="margin-top:8px">கைபேசி எண்ணை மாற்ற</button>
-      </div>
-
-      <!-- ADMIN ENV AUTH CARD -->
-      <div id="adminLoginFields" class="card hide" style="width:100%;text-align:center;margin-bottom:0">
-        <div style="font-size:28px;margin-bottom:4px">🛡</div>
-        <h3 style="margin:0 0 10px" id="lblAdminPin">நிர்வாகி உள்நுழைவு</h3>
-        <div class="field" style="text-align:left">
-          <label for="adminIdentifierInput" id="lblAdminIdentifier">கைபேசி எண் அல்லது மின்னஞ்சல்</label>
-          <input class="input" id="adminIdentifierInput" type="text" autocomplete="username" placeholder="9876543210 / admin@mail.com">
-        </div>
-        <div class="field" style="text-align:left">
-          <label for="adminPinInput" id="lblAdminPassword">நிர்வாகி கடவுச்சொல்</label>
-          <input class="input" id="adminPinInput" type="password" autocomplete="current-password" placeholder="••••">
-        </div>
-        <button class="big-btn" id="adminSubmitBtn" type="button" style="min-height:60px;font-size:17px">உள்ளே செல்லவும்</button>
       </div>
 
       <button class="help-link" id="loginHelpBtn" type="button">🎧 உதவி வேண்டுமா?</button>
@@ -274,6 +262,10 @@ button:disabled{opacity:.5;cursor:not-allowed}
 
       <div class="card" id="srvMapCard">
         <div class="map-box" id="osmMap"></div>
+        <div class="row hide" id="focusedPoleBar" style="margin-top:8px;justify-content:space-between;background:var(--pastel);padding:7px 10px;border-radius:12px">
+          <span id="focusedPoleText" style="font-size:12px;font-weight:800;color:var(--primary)"></span>
+          <button class="btn-sm primary" id="backToMyLocBtn" type="button" style="min-height:28px;padding:3px 9px;font-size:11px">📍 My GPS</button>
+        </div>
         <div class="map-legend">
           <span id="legendPole">🟢 Pole</span>
           <span id="legendPending">🟡 Pending</span>
@@ -285,7 +277,17 @@ button:disabled{opacity:.5;cursor:not-allowed}
       </div>
 
       <div class="card">
-        <button class="big-btn yellow" id="getLocBtn" type="button">📍 Get Current Location</button>
+        <div class="row" style="gap:8px;align-items:center">
+          <button class="big-btn yellow" id="getLocBtn" type="button" style="flex:1">📍 Get Current Location</button>
+          <select id="gpsIntervalSelect" style="width:auto;min-width:96px;margin-top:0;min-height:50px;font-weight:800;font-size:13px" aria-label="GPS Interval">
+            <option value="5" selected>⏱ 5s</option>
+            <option value="10">⏱ 10s</option>
+            <option value="15">⏱ 15s</option>
+            <option value="30">⏱ 30s</option>
+            <option value="60">⏱ 60s</option>
+            <option value="120">⏱ 120s</option>
+          </select>
+        </div>
         <div class="addr-box">
           <div class="addr-title"><span id="addrLabel">Detected Address</span><span id="accBadge"></span></div>
           <div class="addr-text" id="detectedAddrText">Tap "Get Current Location" above</div>
@@ -303,24 +305,24 @@ button:disabled{opacity:.5;cursor:not-allowed}
       </div>
     </div>
 
-    <!-- PAGE 2: SALARY & GIFT DASHBOARD -->
+    <!-- PAGE 2: REWARDS & GIFT DASHBOARD -->
     <div id="srvPage2" class="hide">
       <div class="card">
         <div class="row" style="justify-content:space-between;margin-bottom:10px">
           <div>
-            <div style="font-size:12px;font-weight:800;color:var(--primary)" id="salaryOverviewHeading">SALARY OVERVIEW</div>
+            <div style="font-size:12px;font-weight:800;color:var(--primary)" id="rewardsOverviewHeading">SURVEY &amp; GIFT OVERVIEW</div>
             <div style="font-size:13px;color:var(--muted)" id="dashSurveyorTitle">Surveyor</div>
           </div>
           <button class="btn-sm soft" id="refreshDashBtn" type="button">↻ Refresh</button>
         </div>
         <div class="stat-grid">
-          <div class="stat-box"><small id="lblSalMonthly">Monthly Salary</small><strong id="salMonthly">₹0</strong></div>
-          <div class="stat-box"><small id="lblSalPaid">Paid</small><strong id="salPaid" style="color:var(--primary)">₹0</strong></div>
-          <div class="stat-box"><small id="lblSalPending">Pending</small><strong id="salPending" style="color:#B45309">₹0</strong></div>
           <div class="stat-box"><small id="lblPoleCounts">Total / Today Poles</small><strong id="dashPoleCounts">0 / 0</strong></div>
+          <div class="stat-box"><small id="lblTodayGiftStat">Today Gift</small><strong id="dashTodayGift" style="color:var(--primary)">₹0.00</strong></div>
+          <div class="stat-box"><small id="lblLifetimeGiftStat">Lifetime Gift</small><strong id="dashLifetimeGift" style="color:var(--primary)">₹0.00</strong></div>
+          <div class="stat-box"><small id="lblPendingSpinStat">Spin Rewards Ready</small><strong id="dashSpinsCount" style="color:#B45309">1</strong></div>
         </div>
         <div class="row" style="margin-top:10px">
-          <button class="btn-sm soft" id="openSalarySheetBtn" type="button">💰 Salary Details</button>
+          <button class="btn-sm primary" id="openSpinWheelBtn" type="button">🎡 <span id="lblSpinBtn">Spin &amp; Win</span></button>
           <button class="btn-sm" id="openHistorySheetBtn" type="button">📜 Survey History</button>
           <button class="btn-sm" id="openNotifSheetBtn" type="button">🔔 <span id="lblNotifsBtn">Notifications</span> (<span id="notifInlineCount">0</span>)</button>
           <button class="btn-sm primary" id="openEnquirySheetBtn" type="button">💬 <span id="lblEnquiryBtn">Enquiry</span> (<span id="chatInlineCount">0</span>)</button>
@@ -362,7 +364,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
         <div class="stat-grid">
           <div class="stat-box"><small id="lblAdmPoles">Total / Today Poles</small><strong id="admPolesStat">0 / 0</strong></div>
           <div class="stat-box"><small id="lblAdmSurveyors">Surveyors</small><strong id="admSurveyorsStat">0</strong></div>
-          <div class="stat-box"><small id="lblAdmSalary">Pending Salary</small><strong id="admSalaryStat">₹0</strong></div>
+          <div class="stat-box"><small id="lblAdmBonusPool">Total Gift Rewards</small><strong id="admBonusStat">₹0</strong></div>
           <div class="stat-box"><small id="lblAdmOrders">Gift Requests</small><strong id="admOrdersStat">0</strong></div>
         </div>
         <div class="row" style="margin-top:10px;align-items:center">
@@ -381,7 +383,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
         </div>
       </div>
       <div class="card">
-        <strong style="display:block;margin-bottom:8px" id="admSurveyorsHeading">Surveyors &amp; Salary</strong>
+        <strong style="display:block;margin-bottom:8px" id="admSurveyorsHeading">Surveyors &amp; Gift Rewards</strong>
         <div id="adminSurveyorList"></div>
       </div>
     </div>

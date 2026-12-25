@@ -67,6 +67,7 @@ export default {
       const routeActionMap = {
         '/api/login': 'loginSurveyor',
         '/api/profile': 'updateProfile',
+        '/api/gift/spin': 'spinGiftReward',
         '/api/admin/login': 'loginAdmin',
         '/api/admin/logout': 'logoutAdmin',
         '/api/admin/remove-device': 'adminRemoveDevice',
