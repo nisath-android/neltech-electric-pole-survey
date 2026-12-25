@@ -152,7 +152,9 @@ data class UiStrings(
   val turnOnGpsMsg: String,
   val locationPermDeniedMsg: String,
   val addressCopiedMsg: String,
-  val surveyorDefaultName: String
+  val surveyorDefaultName: String,
+  val fullViewBtn: String,
+  val minimizeBtn: String
 ) {
   fun poleName(pt: PoleType): String = when (pt) {
     PoleType.CONCRETE -> if (isTamil) "கான்கிரீட் மின்கம்பம்" else "Concrete Pole"
@@ -347,7 +349,9 @@ object AppStrings {
     turnOnGpsMsg = "Please turn ON device GPS to capture pole location.",
     locationPermDeniedMsg = "Location permission denied",
     addressCopiedMsg = "Address copied",
-    surveyorDefaultName = "Surveyor"
+    surveyorDefaultName = "Surveyor",
+    fullViewBtn = "Full View",
+    minimizeBtn = "Minimize"
   )
 
   private val tamil = UiStrings(
@@ -496,7 +500,9 @@ object AppStrings {
     turnOnGpsMsg = "இடம் எடுக்க போனில் ஜி.பி.எஸ் (இருப்பிடம்) இயக்கவும்.",
     locationPermDeniedMsg = "இருப்பிட அனுமதி மறுக்கப்பட்டது",
     addressCopiedMsg = "முகவரி நகலெடுக்கப்பட்டது",
-    surveyorDefaultName = "கணக்கெடுப்பாளர்"
+    surveyorDefaultName = "கணக்கெடுப்பாளர்",
+    fullViewBtn = "முழு திரை",
+    minimizeBtn = "சுருக்கு"
   )
 
   fun forLang(lang: String): UiStrings = if (lang == "ta") tamil else english

@@ -32,7 +32,9 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .chip-pill.warn{background:var(--yellow);color:#755400}
 .chip-pill.err{background:var(--errbg);color:var(--err)}
 .map-box{height:210px;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:#EBF2ED;position:relative;z-index:1}
-.map-legend{display:flex;gap:12px;font-size:11px;color:var(--muted);margin-top:8px;flex-wrap:wrap}
+.map-legend{display:flex;gap:12px;font-size:11px;color:var(--muted);margin-top:8px;flex-wrap:wrap;align-items:center}
+.map-card-fs{position:fixed;inset:0;z-index:80;background:#fff;margin:0!important;border-radius:0!important;border:0!important;padding:12px;display:flex;flex-direction:column;gap:8px}
+.map-card-fs .map-box{flex:1;height:auto!important;min-height:0;border-radius:14px}
 .big-btn{width:100%;min-height:58px;border:0;border-radius:18px;background:var(--primary);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;padding:12px 16px}
 .big-btn.yellow{background:var(--yellow);color:var(--ink)}
 .big-btn.soft{background:var(--pastel);color:var(--primary)}
@@ -153,13 +155,14 @@ button:disabled{opacity:.5;cursor:not-allowed}
         <span class="chip-pill" id="poleSerialPill">Serial: ecpo-1</span>
       </div>
 
-      <div class="card">
+      <div class="card" id="srvMapCard">
         <div class="map-box" id="osmMap"></div>
         <div class="map-legend">
           <span id="legendPole">🟢 Pole</span>
           <span id="legendPending">🟡 Pending</span>
           <span id="legendMe">🔵 Me</span>
           <span class="spacer"></span>
+          <button class="btn-sm soft" id="toggleSrvMapFsBtn" type="button" style="min-height:30px;padding:4px 9px;font-size:11px">⛶ Full View</button>
           <button class="btn-sm" id="openLocDetailsBtn" type="button" style="min-height:30px;padding:4px 9px;font-size:11px">📊 Accuracy &amp; Steps</button>
         </div>
       </div>
@@ -241,8 +244,12 @@ button:disabled{opacity:.5;cursor:not-allowed}
           <span class="chip-pill" id="admPublishBadge">LIVE</span>
         </div>
       </div>
-      <div class="card">
+      <div class="card" id="admMapCard">
         <div class="map-box" id="adminOsmMap"></div>
+        <div class="map-legend">
+          <span class="spacer"></span>
+          <button class="btn-sm soft" id="toggleAdmMapFsBtn" type="button" style="min-height:30px;padding:4px 9px;font-size:11px">⛶ Full View</button>
+        </div>
       </div>
       <div class="card">
         <strong style="display:block;margin-bottom:8px" id="admSurveyorsHeading">Surveyors &amp; Salary</strong>
@@ -555,7 +562,9 @@ const STR = {
     noNotifsYet: 'No notifications yet.',
     installApk: 'Install APK',
     liveTag: 'LIVE',
-    pausedTag: 'PAUSED'
+    pausedTag: 'PAUSED',
+    fullViewBtn: '⛶ Full View',
+    minimizeBtn: '✕ Minimize'
   },
   ta: {
     appTitle: 'நெல்டெக் மின்கம்பம்',
@@ -645,7 +654,9 @@ const STR = {
     noNotifsYet: 'அறிவிப்புகள் இல்லை.',
     installApk: 'நிறுவுக',
     liveTag: 'செயலில்',
-    pausedTag: 'நிறுத்தம்'
+    pausedTag: 'நிறுத்தம்',
+    fullViewBtn: '⛶ முழு திரை',
+    minimizeBtn: '✕ சுருக்கு'
   }
 };
 function tr(k) { return (STR[lang] || STR.en)[k] || STR.en[k] || k; }
@@ -733,6 +744,7 @@ function applyLanguage() {
   $('#admPollGmailBtn').textContent = tr('admPollGmailBtn');
   $('#webUpdateLink').textContent = tr('installApk');
   $('#poleSerialPill').textContent = tr('serialPrefix') + ': ' + nextPoleSerial;
+  updateMapFsButtons();
   renderOfflinePill();
   renderPoleGrid();
   if (dashboardData) renderSurveyorDashboard();
@@ -947,6 +959,28 @@ function initAdminMap() {
   }).addTo(adminMap);
   adminLayer = L.layerGroup().addTo(adminMap);
 }
+
+function updateMapFsButtons() {
+  const srvFs = $('#srvMapCard')?.classList.contains('map-card-fs');
+  const admFs = $('#admMapCard')?.classList.contains('map-card-fs');
+  if ($('#toggleSrvMapFsBtn')) $('#toggleSrvMapFsBtn').textContent = srvFs ? tr('minimizeBtn') : tr('fullViewBtn');
+  if ($('#toggleAdmMapFsBtn')) $('#toggleAdmMapFsBtn').textContent = admFs ? tr('minimizeBtn') : tr('fullViewBtn');
+}
+
+function toggleMapFullscreen(cardId, mapInstance) {
+  const card = $(cardId);
+  if (!card) return;
+  card.classList.toggle('map-card-fs');
+  updateMapFsButtons();
+  if (mapInstance) setTimeout(() => mapInstance.invalidateSize(), 120);
+}
+$('#toggleSrvMapFsBtn').onclick = () => toggleMapFullscreen('#srvMapCard', leafletMap);
+$('#toggleAdmMapFsBtn').onclick = () => toggleMapFullscreen('#admMapCard', adminMap);
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if ($('#srvMapCard')?.classList.contains('map-card-fs')) toggleMapFullscreen('#srvMapCard', leafletMap);
+  if ($('#admMapCard')?.classList.contains('map-card-fs')) toggleMapFullscreen('#admMapCard', adminMap);
+});
 
 function makePoleIcon(cls) {
   return L.divIcon({

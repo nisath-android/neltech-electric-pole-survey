@@ -80,6 +80,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.neltech.polesurvey.BuildConfig
@@ -729,6 +731,7 @@ private fun SurveyorQuickSurveyPage(
 ) {
   val dash = vm.dashboardData
   val pendingCount = vm.offlineQueue.size
+  var isMapFullView by remember { mutableStateOf(false) }
 
   Column(
     modifier = Modifier
@@ -795,21 +798,54 @@ private fun SurveyorQuickSurveyPage(
         val pendingMarkers = vm.offlineQueue.map {
           MapPoleMarker(it.localPoleId, it.poleType, it.lat, it.lng, isOwn = true, isPendingOffline = true)
         }
-        OsmPoleMapView(
-          markers = vm.mapMarkers + pendingMarkers,
-          myLat = vm.currentFix?.lat,
-          myLng = vm.currentFix?.lng,
-          myLocationLabel = s.legendMe,
+        val combinedMarkers = vm.mapMarkers + pendingMarkers
+        Box(
           modifier = Modifier
             .fillMaxWidth()
             .height(195.dp)
             .clip(RoundedCornerShape(14.dp))
-        )
+        ) {
+          OsmPoleMapView(
+            markers = combinedMarkers,
+            myLat = vm.currentFix?.lat,
+            myLng = vm.currentFix?.lng,
+            myLocationLabel = s.legendMe,
+            modifier = Modifier.fillMaxSize()
+          )
+          Surface(
+            onClick = { isMapFullView = true },
+            color = Color.White.copy(alpha = 0.94f),
+            shape = RoundedCornerShape(999.dp),
+            shadowElevation = 4.dp,
+            border = BorderStroke(1.dp, NelLine),
+            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+          ) {
+            Text(
+              text = "⛶ ${s.fullViewBtn}",
+              color = NelGreen,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.ExtraBold,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+          }
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
           Text("🟢 ${s.legendPole}   🟡 ${s.legendPending}   🔵 ${s.legendMe}", fontSize = 11.sp, color = NelMuted)
           TextButton(onClick = onOpenLocDetails) {
             Text("📊 ${s.accuracyAndStepsBtn}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
           }
+        }
+        if (isMapFullView) {
+          FullScreenMapDialog(
+            markers = combinedMarkers,
+            myLat = vm.currentFix?.lat,
+            myLng = vm.currentFix?.lng,
+            s = s,
+            isLocating = vm.isLocating,
+            hasFix = vm.currentFix != null,
+            onGetLocation = onGetLocation,
+            onMinimize = { isMapFullView = false }
+          )
         }
       }
     }
@@ -1035,6 +1071,7 @@ private fun AdminOverviewPage(
 ) {
   val adm = vm.adminData
   val cfg = adm?.appConfig ?: vm.appConfig
+  var isAdminMapFullView by remember { mutableStateOf(false) }
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -1074,13 +1111,49 @@ private fun AdminOverviewPage(
     }
 
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, NelLine)) {
-      OsmPoleMapView(
-        markers = adm?.markers ?: emptyList(),
-        myLat = null,
-        myLng = null,
-        myLocationLabel = s.legendMe,
-        modifier = Modifier.fillMaxWidth().height(190.dp).padding(10.dp).clip(RoundedCornerShape(14.dp))
-      )
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(210.dp)
+          .padding(10.dp)
+          .clip(RoundedCornerShape(14.dp))
+      ) {
+        OsmPoleMapView(
+          markers = adm?.markers ?: emptyList(),
+          myLat = null,
+          myLng = null,
+          myLocationLabel = s.legendMe,
+          modifier = Modifier.fillMaxSize()
+        )
+        Surface(
+          onClick = { isAdminMapFullView = true },
+          color = Color.White.copy(alpha = 0.94f),
+          shape = RoundedCornerShape(999.dp),
+          shadowElevation = 4.dp,
+          border = BorderStroke(1.dp, NelLine),
+          modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+        ) {
+          Text(
+            text = "⛶ ${s.fullViewBtn}",
+            color = NelGreen,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+          )
+        }
+      }
+      if (isAdminMapFullView) {
+        FullScreenMapDialog(
+          markers = adm?.markers ?: emptyList(),
+          myLat = null,
+          myLng = null,
+          s = s,
+          isLocating = false,
+          hasFix = false,
+          onGetLocation = null,
+          onMinimize = { isAdminMapFullView = false }
+        )
+      }
     }
 
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, NelLine)) {
@@ -1483,6 +1556,66 @@ private fun poleDrawableRes(type: PoleType): Int = when (type) {
   PoleType.TRANSFORMER -> R.drawable.pole_transformer
   PoleType.WOODEN -> R.drawable.pole_wooden
   PoleType.STREETLIGHT -> R.drawable.pole_streetlight
+}
+
+@Composable
+private fun FullScreenMapDialog(
+  markers: List<MapPoleMarker>,
+  myLat: Double?,
+  myLng: Double?,
+  s: UiStrings,
+  isLocating: Boolean,
+  hasFix: Boolean,
+  onGetLocation: (() -> Unit)?,
+  onMinimize: () -> Unit
+) {
+  Dialog(
+    onDismissRequest = onMinimize,
+    properties = DialogProperties(usePlatformDefaultWidth = false)
+  ) {
+    Surface(modifier = Modifier.fillMaxSize(), color = Color.White) {
+      Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text("🟢 ${s.legendPole}   🟡 ${s.legendPending}   🔵 ${s.legendMe}", fontSize = 12.sp, color = NelInk, fontWeight = FontWeight.Bold)
+          Button(
+            onClick = onMinimize,
+            colors = ButtonDefaults.buttonColors(containerColor = NelMint, contentColor = NelGreen),
+            shape = RoundedCornerShape(999.dp)
+          ) {
+            Text("✕ ${s.minimizeBtn}", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+          }
+        }
+        OsmPoleMapView(
+          markers = markers,
+          myLat = myLat,
+          myLng = myLng,
+          myLocationLabel = s.legendMe,
+          modifier = Modifier.weight(1f).fillMaxWidth()
+        )
+        if (onGetLocation != null) {
+          Button(
+            onClick = onGetLocation,
+            enabled = !isLocating,
+            colors = ButtonDefaults.buttonColors(containerColor = NelGoldBg, contentColor = NelInk),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(12.dp).height(52.dp)
+          ) {
+            if (isLocating) {
+              CircularProgressIndicator(color = NelInk, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+              Spacer(Modifier.width(8.dp))
+              Text(s.gettingFastGps, fontWeight = FontWeight.Bold)
+            } else {
+              Text("📍 ${if (hasFix) s.refreshLocationBtn else s.getLocationBtn}", fontWeight = FontWeight.ExtraBold)
+            }
+          }
+        }
+      }
+    }
+  }
 }
 
 @Composable

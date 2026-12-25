@@ -253,7 +253,9 @@ const STR = {
     noNotifsYet: 'No notifications yet.',
     installApk: 'Install APK',
     liveTag: 'LIVE',
-    pausedTag: 'PAUSED'
+    pausedTag: 'PAUSED',
+    fullViewBtn: '⛶ Full View',
+    minimizeBtn: '✕ Minimize'
   },
   ta: {
     appTitle: 'நெல்டெக் மின்கம்பம்',
@@ -343,7 +345,9 @@ const STR = {
     noNotifsYet: 'அறிவிப்புகள் இல்லை.',
     installApk: 'நிறுவுக',
     liveTag: 'செயலில்',
-    pausedTag: 'நிறுத்தம்'
+    pausedTag: 'நிறுத்தம்',
+    fullViewBtn: '⛶ முழு திரை',
+    minimizeBtn: '✕ சுருக்கு'
   }
 };
 function tr(k) { return (STR[lang] || STR.en)[k] || STR.en[k] || k; }
@@ -431,6 +435,7 @@ function applyLanguage() {
   $('#admPollGmailBtn').textContent = tr('admPollGmailBtn');
   $('#webUpdateLink').textContent = tr('installApk');
   $('#poleSerialPill').textContent = tr('serialPrefix') + ': ' + nextPoleSerial;
+  updateMapFsButtons();
   renderOfflinePill();
   renderPoleGrid();
   if (dashboardData) renderSurveyorDashboard();
@@ -645,6 +650,28 @@ function initAdminMap() {
   }).addTo(adminMap);
   adminLayer = L.layerGroup().addTo(adminMap);
 }
+
+function updateMapFsButtons() {
+  const srvFs = $('#srvMapCard')?.classList.contains('map-card-fs');
+  const admFs = $('#admMapCard')?.classList.contains('map-card-fs');
+  if ($('#toggleSrvMapFsBtn')) $('#toggleSrvMapFsBtn').textContent = srvFs ? tr('minimizeBtn') : tr('fullViewBtn');
+  if ($('#toggleAdmMapFsBtn')) $('#toggleAdmMapFsBtn').textContent = admFs ? tr('minimizeBtn') : tr('fullViewBtn');
+}
+
+function toggleMapFullscreen(cardId, mapInstance) {
+  const card = $(cardId);
+  if (!card) return;
+  card.classList.toggle('map-card-fs');
+  updateMapFsButtons();
+  if (mapInstance) setTimeout(() => mapInstance.invalidateSize(), 120);
+}
+$('#toggleSrvMapFsBtn').onclick = () => toggleMapFullscreen('#srvMapCard', leafletMap);
+$('#toggleAdmMapFsBtn').onclick = () => toggleMapFullscreen('#admMapCard', adminMap);
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if ($('#srvMapCard')?.classList.contains('map-card-fs')) toggleMapFullscreen('#srvMapCard', leafletMap);
+  if ($('#admMapCard')?.classList.contains('map-card-fs')) toggleMapFullscreen('#admMapCard', adminMap);
+});
 
 function makePoleIcon(cls) {
   return L.divIcon({
