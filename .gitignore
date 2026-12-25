@@ -1,0 +1,13 @@
+# Gradle & Android Studio
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
+android/.idea/
+*.iml
+.DS_Store
+
+# Node & Cloudflare Wrangler
+node_modules/
+.wrangler/
+.dev.vars
