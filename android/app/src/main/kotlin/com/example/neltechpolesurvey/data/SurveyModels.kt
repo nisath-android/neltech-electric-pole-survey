@@ -17,6 +17,9 @@ data class PoleSurveyState(
   val taluk: String = "",
   val ward: String = "",
   val street: String = "",
+  val area: String = "",
+  val village: String = "",
+  val pincode: String = "",
   val landmark: String = "",
   val poleId: String = "",
   val noPoleId: Boolean = false,
@@ -45,6 +48,8 @@ data class SavedSurveyRecord(
   val synced: Boolean,
   val rowNumber: Int? = null,
   val folderUrl: String = "",
+  val sheetRowUrl: String = "",
+  val qrData: String = "",
   val state: PoleSurveyState
 )
 
@@ -71,8 +76,11 @@ data class GiftSummary(
 data class SurveySubmitResponse(
   val ok: Boolean,
   val id: String = "",
+  val poleId: String = "",
   val rowNumber: Int? = null,
   val folderUrl: String = "",
+  val sheetRowUrl: String = "",
+  val qrData: String = "",
   val giftAwarded: Double = 0.0,
   val giftBalance: Double = 0.0,
   val totalEarned: Double = 0.0,

@@ -2,10 +2,14 @@ package com.example.neltechpolesurvey.ui.main
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color as AndroidColor
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -18,10 +22,9 @@ import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +42,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -55,7 +57,6 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -73,11 +74,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,12 +106,14 @@ import com.example.neltechpolesurvey.ui.theme.NelBg
 import com.example.neltechpolesurvey.ui.theme.NelGoldBg
 import com.example.neltechpolesurvey.ui.theme.NelGoldInk
 import com.example.neltechpolesurvey.ui.theme.NelGreen
-import com.example.neltechpolesurvey.ui.theme.NelGreenLight
 import com.example.neltechpolesurvey.ui.theme.NelInk
 import com.example.neltechpolesurvey.ui.theme.NelLine
 import com.example.neltechpolesurvey.ui.theme.NelMint
 import com.example.neltechpolesurvey.ui.theme.NelMuted
 import com.example.neltechpolesurvey.ui.theme.NelRed
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 import java.io.File
 import java.util.Locale
 
@@ -127,6 +139,7 @@ fun MainScreen(
   var pendingCameraSlot by remember { mutableStateOf<String?>(null) }
   var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
   var pendingGallerySlot by remember { mutableStateOf<String?>(null) }
+  var pendingQuickMode by remember { mutableStateOf(false) }
 
   val takePictureLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.TakePicture()
@@ -164,17 +177,47 @@ fun MainScreen(
     pendingGallerySlot = null
   }
 
+  val triggerGpsCapture: (Boolean) -> Unit = { isQuick ->
+    if (isQuick) {
+      vm.setStep(0)
+      vm.startQuickLocate()
+    }
+    fetchSingleGps(
+      context,
+      onResult = { lat, lng, acc ->
+        vm.setGpsLocation(lat, lng, acc, "GPS", isQuick = isQuick)
+      },
+      onError = { err ->
+        if (isQuick) vm.onQuickLocateFailed(err) else vm.showMessage(err)
+      }
+    )
+  }
+
   val locationPermLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.RequestMultiplePermissions()
   ) { perms ->
     val ok = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
       perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+    val isQuick = pendingQuickMode
+    pendingQuickMode = false
     if (ok) {
-      fetchSingleGps(context, onResult = { lat, lng, acc ->
-        vm.setGpsLocation(lat, lng, acc, "GPS")
-      }, onError = { vm.showMessage(it) })
+      triggerGpsCapture(isQuick)
     } else {
-      vm.showMessage("Location permission denied")
+      val msg = "Location permission denied"
+      if (isQuick) vm.onQuickLocateFailed(msg) else vm.showMessage(msg)
+    }
+  }
+
+  val requestLocationAndCapture: (Boolean) -> Unit = { isQuick ->
+    val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+    val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
+    if (fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED) {
+      triggerGpsCapture(isQuick)
+    } else {
+      pendingQuickMode = isQuick
+      locationPermLauncher.launch(
+        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+      )
     }
   }
 
@@ -189,6 +232,7 @@ fun MainScreen(
         giftBalance = vm.giftSummary.balance,
         pendingCount = pendingCount,
         savedCount = vm.savedRecords.size,
+        onQuickClick = { requestLocationAndCapture(true) },
         onGiftClick = {
           vm.refreshGift(silent = true)
           vm.showGiftDialog = true
@@ -222,37 +266,44 @@ fun MainScreen(
       if (success != null) {
         SuccessScreen(
           state = success,
+          onCopyQr = { text ->
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("NelTech Pole QR", text))
+            vm.showMessage("QR details copied")
+          },
           onOpenGift = { vm.showGiftDialog = true },
-          onOpenSheet = { openExternalUrl(context, SurveyCatalog.SPREADSHEET_URL) },
+          onOpenSheet = {
+            openExternalUrl(context, success.sheetRowUrl.ifBlank { SurveyCatalog.SPREADSHEET_URL })
+          },
           onOpenFolder = {
             if (success.folderUrl.isNotBlank()) openExternalUrl(context, success.folderUrl)
           },
           onNewSurvey = { vm.newSurvey() }
         )
       } else {
+        QuickSurveyCard(
+          poleId = vm.survey.poleId,
+          bannerMsg = vm.quickSurveyBannerMsg,
+          isLocating = vm.isQuickLocating,
+          onQuickClick = { requestLocationAndCapture(true) }
+        )
+
         StepProgressHeader(
           currentStep = vm.currentStep,
           onStepSelect = { vm.setStep(it) }
         )
 
         when (vm.currentStep) {
-          0 -> StepBasicDetails(vm.survey, vm::updateSurvey)
+          0 -> StepBasicDetails(
+            survey = vm.survey,
+            isSubmitting = vm.isSubmitting,
+            onUpdate = vm::updateSurvey,
+            onQuickSubmit = vm::submitSurvey
+          )
           1 -> StepGpsLocation(
             survey = vm.survey,
             onUpdate = vm::updateSurvey,
-            onCaptureGps = {
-              val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
-              val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
-              if (fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED) {
-                fetchSingleGps(context, onResult = { lat, lng, acc ->
-                  vm.setGpsLocation(lat, lng, acc, "GPS")
-                }, onError = { vm.showMessage(it) })
-              } else {
-                locationPermLauncher.launch(
-                  arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-                )
-              }
-            }
+            onCaptureGps = { requestLocationAndCapture(false) }
           )
           2 -> StepPoleTypeAndPurpose(vm.survey, vm::updateSurvey, vm::togglePurpose)
           3 -> StepConditionAndChecklist(vm.survey, vm::updateSurvey, vm::setChecklistAnswer)
@@ -316,6 +367,7 @@ fun MainScreen(
       records = vm.savedRecords,
       isSyncing = vm.isSyncing,
       onSyncAll = vm::syncPending,
+      onViewQr = vm::viewRecordQr,
       onLoadRecord = vm::loadRecord,
       onDismiss = { vm.showSavedDialog = false }
     )
@@ -327,14 +379,12 @@ private fun SurveyTopBar(
   giftBalance: Double,
   pendingCount: Int,
   savedCount: Int,
+  onQuickClick: () -> Unit,
   onGiftClick: () -> Unit,
   onSyncClick: () -> Unit,
   onSavedClick: () -> Unit
 ) {
-  Surface(
-    color = Color.White,
-    shadowElevation = 2.dp
-  ) {
+  Surface(color = Color.White, shadowElevation = 2.dp) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
@@ -357,11 +407,25 @@ private fun SurveyTopBar(
             overflow = TextOverflow.Ellipsis
           )
           Text(
-            text = "Electric Pole -> Google Sheet & Drive",
+            text = "Electric Pole -> Sheet, Drive & QR",
             fontSize = 11.sp,
             color = NelMuted
           )
         }
+        Surface(
+          onClick = onQuickClick,
+          color = NelGreen,
+          shape = RoundedCornerShape(999.dp)
+        ) {
+          Text(
+            text = "⚡ Quick",
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+          )
+        }
+        Spacer(Modifier.width(6.dp))
         Surface(
           onClick = onGiftClick,
           color = NelGoldBg,
@@ -411,6 +475,62 @@ private fun SurveyTopBar(
             fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
           )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun QuickSurveyCard(
+  poleId: String,
+  bannerMsg: String,
+  isLocating: Boolean,
+  onQuickClick: () -> Unit
+) {
+  Card(
+    colors = CardDefaults.cardColors(containerColor = NelMint),
+    shape = RoundedCornerShape(16.dp),
+    border = BorderStroke(1.dp, Color(0xFFC5E3CF))
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "⚡ Quick Survey (${poleId.ifBlank { "ecpo-1" }})",
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            color = NelInk
+          )
+          Text(
+            text = bannerMsg.ifBlank {
+              "Auto GPS + Street, Area, Village, Pincode, District & ecpo-N (editable)"
+            },
+            fontSize = 12.sp,
+            color = NelMuted
+          )
+        }
+        Spacer(Modifier.width(8.dp))
+        Button(
+          onClick = onQuickClick,
+          enabled = !isLocating,
+          colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+          shape = RoundedCornerShape(12.dp)
+        ) {
+          if (isLocating) {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+          } else {
+            Text("⚡ Quick GPS", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
         }
       }
     }
@@ -481,7 +601,9 @@ private fun StepProgressHeader(
 @Composable
 private fun StepBasicDetails(
   survey: PoleSurveyState,
-  onUpdate: ((PoleSurveyState) -> PoleSurveyState) -> Unit
+  isSubmitting: Boolean,
+  onUpdate: ((PoleSurveyState) -> PoleSurveyState) -> Unit,
+  onQuickSubmit: () -> Unit
 ) {
   var districtExpanded by remember { mutableStateOf(false) }
 
@@ -494,32 +616,88 @@ private fun StepBasicDetails(
       modifier = Modifier.fillMaxWidth()
     )
 
-    ExposedDropdownMenuBox(
-      expanded = districtExpanded,
-      onExpandedChange = { districtExpanded = !districtExpanded }
-    ) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
       OutlinedTextField(
-        value = survey.district,
-        onValueChange = {},
-        readOnly = true,
-        label = { Text("District / மாவட்டம் *") },
-        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = districtExpanded) },
-        modifier = Modifier
-          .fillMaxWidth()
-          .menuAnchor()
+        value = survey.poleId,
+        onValueChange = { value -> onUpdate { it.copy(poleId = value) } },
+        enabled = !survey.noPoleId,
+        label = { Text("Pole Name / ID (ecpo-1, ecpo-2...)") },
+        singleLine = true,
+        modifier = Modifier.weight(1f)
       )
-      ExposedDropdownMenu(
+      Spacer(Modifier.width(8.dp))
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Checkbox(
+          checked = survey.noPoleId,
+          onCheckedChange = { checked ->
+            onUpdate { it.copy(noPoleId = checked, poleId = if (checked) "" else it.poleId) }
+          }
+        )
+        Text("No ID", fontSize = 11.sp, color = NelMuted)
+      }
+    }
+
+    OutlinedTextField(
+      value = survey.street,
+      onValueChange = { value -> onUpdate { it.copy(street = value) } },
+      label = { Text("Street / தெரு (Auto-filled, editable)") },
+      singleLine = true,
+      modifier = Modifier.fillMaxWidth()
+    )
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+      OutlinedTextField(
+        value = survey.area,
+        onValueChange = { value -> onUpdate { it.copy(area = value) } },
+        label = { Text("Area / பகுதி") },
+        singleLine = true,
+        modifier = Modifier.weight(1f)
+      )
+      OutlinedTextField(
+        value = survey.village,
+        onValueChange = { value -> onUpdate { it.copy(village = value) } },
+        label = { Text("Village / ஊர்") },
+        singleLine = true,
+        modifier = Modifier.weight(1f)
+      )
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+      OutlinedTextField(
+        value = survey.pincode,
+        onValueChange = { value -> onUpdate { it.copy(pincode = value) } },
+        label = { Text("Pincode") },
+        singleLine = true,
+        modifier = Modifier.weight(1f)
+      )
+      ExposedDropdownMenuBox(
         expanded = districtExpanded,
-        onDismissRequest = { districtExpanded = false }
+        onExpandedChange = { districtExpanded = !districtExpanded },
+        modifier = Modifier.weight(1.4f)
       ) {
-        SurveyCatalog.districts.forEach { d ->
-          DropdownMenuItem(
-            text = { Text(d) },
-            onClick = {
-              onUpdate { it.copy(district = d) }
-              districtExpanded = false
-            }
-          )
+        OutlinedTextField(
+          value = survey.district,
+          onValueChange = { value -> onUpdate { it.copy(district = value) } },
+          label = { Text("District / மாவட்டம்") },
+          trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = districtExpanded) },
+          singleLine = true,
+          modifier = Modifier
+            .fillMaxWidth()
+            .menuAnchor()
+        )
+        ExposedDropdownMenu(
+          expanded = districtExpanded,
+          onDismissRequest = { districtExpanded = false }
+        ) {
+          SurveyCatalog.districts.forEach { d ->
+            DropdownMenuItem(
+              text = { Text(d) },
+              onClick = {
+                onUpdate { it.copy(district = d) }
+                districtExpanded = false
+              }
+            )
+          }
         }
       }
     }
@@ -550,41 +728,12 @@ private fun StepBasicDetails(
     }
 
     OutlinedTextField(
-      value = survey.street,
-      onValueChange = { value -> onUpdate { it.copy(street = value) } },
-      label = { Text("Street / Road Name") },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth()
-    )
-
-    OutlinedTextField(
       value = survey.landmark,
       onValueChange = { value -> onUpdate { it.copy(landmark = value) } },
       label = { Text("Nearest Landmark") },
       singleLine = true,
       modifier = Modifier.fillMaxWidth()
     )
-
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-      OutlinedTextField(
-        value = survey.poleId,
-        onValueChange = { value -> onUpdate { it.copy(poleId = value) } },
-        enabled = !survey.noPoleId,
-        label = { Text("Pole ID / கம்ப எண்") },
-        singleLine = true,
-        modifier = Modifier.weight(1f)
-      )
-      Spacer(Modifier.width(8.dp))
-      Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Checkbox(
-          checked = survey.noPoleId,
-          onCheckedChange = { checked ->
-            onUpdate { it.copy(noPoleId = checked, poleId = if (checked) "" else it.poleId) }
-          }
-        )
-        Text("No ID", fontSize = 11.sp, color = NelMuted)
-      }
-    }
 
     Text("கம்ப எண் உள்ளதா? (Pole number present)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -595,6 +744,26 @@ private fun StepBasicDetails(
           onClick = { onUpdate { it.copy(poleNumberPresent = k) } }
         )
       }
+    }
+
+    HorizontalDivider(color = NelLine)
+    Text("Type of Pole (Visual Selection)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NelInk)
+    PoleTypeVisualGrid(
+      selectedType = survey.poleType,
+      onSelect = { key -> onUpdate { it.copy(poleType = key) } }
+    )
+
+    Button(
+      onClick = onQuickSubmit,
+      enabled = !isSubmitting,
+      colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+      modifier = Modifier.fillMaxWidth(),
+      shape = RoundedCornerShape(12.dp)
+    ) {
+      Text(
+        text = if (isSubmitting) "Saving to Google Sheet..." else "⚡ Submit Quick Survey & Generate QR",
+        fontWeight = FontWeight.Bold
+      )
     }
   }
 }
@@ -613,7 +782,7 @@ private fun StepGpsLocation(
       modifier = Modifier.fillMaxWidth(),
       shape = RoundedCornerShape(12.dp)
     ) {
-      Text("📍 Capture Current GPS Location", fontWeight = FontWeight.Bold)
+      Text("📍 Capture GPS & Auto-fill Address", fontWeight = FontWeight.Bold)
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -662,27 +831,19 @@ private fun StepPoleTypeAndPurpose(
   onTogglePurpose: (String) -> Unit
 ) {
   SectionCard {
-    Text("Pole Material / Type *", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NelInk)
-    SurveyCatalog.poleTypes.forEach { (key, eng, tam) ->
-      val selected = survey.poleType == key
-      Surface(
-        onClick = { onUpdate { it.copy(poleType = key) } },
-        color = if (selected) NelMint else Color.White,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) NelGreen else NelLine),
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Row(
-          modifier = Modifier.padding(12.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Column {
-            Text(tam, fontWeight = FontWeight.Bold, color = NelInk, fontSize = 14.sp)
-            Text(eng, color = NelMuted, fontSize = 12.sp)
-          }
-          if (selected) Text("✓ Selected", color = NelGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-        }
+    Text("Type of Pole *", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NelInk)
+    PoleTypeVisualGrid(
+      selectedType = survey.poleType,
+      onSelect = { key -> onUpdate { it.copy(poleType = key) } }
+    )
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      SurveyCatalog.poleTypes.drop(4).forEach { (key, eng, tam) ->
+        ChoiceChip(
+          selected = survey.poleType == key,
+          label = "$tam ($eng)",
+          onClick = { onUpdate { it.copy(poleType = key) } }
+        )
       }
     }
 
@@ -717,6 +878,198 @@ private fun StepPoleTypeAndPurpose(
   }
 }
 
+@Composable
+private fun PoleTypeVisualGrid(
+  selectedType: String,
+  onSelect: (String) -> Unit
+) {
+  val mainFour = SurveyCatalog.poleTypes.take(4)
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    mainFour.chunked(2).forEach { pair ->
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        pair.forEach { (key, eng, tam) ->
+          val selected = selectedType == key
+          Surface(
+            onClick = { onSelect(key) },
+            color = if (selected) NelMint else Color.White,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) NelGreen else NelLine),
+            modifier = Modifier.weight(1f)
+          ) {
+            Column {
+              PoleIllustration(
+                type = key,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(104.dp)
+              )
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(eng, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NelInk)
+                  Text(tam, fontSize = 10.sp, color = NelMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (selected) {
+                  Text("✓", color = NelGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PoleIllustration(type: String, modifier: Modifier = Modifier) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val sky = when (type) {
+      "steel" -> Color(0xFFE4EDF2)
+      "lattice" -> Color(0xFFE8EFE9)
+      "wood" -> Color(0xFFF3EFE6)
+      else -> Color(0xFFE6EFEA)
+    }
+    val ground = when (type) {
+      "steel" -> Color(0xFFC3D4DE)
+      "lattice" -> Color(0xFFC9D9CC)
+      "wood" -> Color(0xFFD9CFB9)
+      else -> Color(0xFFC7D8CE)
+    }
+    drawRect(color = sky, size = Size(w, h))
+    drawRect(color = ground, topLeft = Offset(0f, h * 0.78f), size = Size(w, h * 0.22f))
+
+    val cx = w / 2f
+    when (type) {
+      "concrete" -> {
+        val path = Path().apply {
+          moveTo(cx - w * 0.04f, h * 0.12f)
+          lineTo(cx + w * 0.04f, h * 0.12f)
+          lineTo(cx + w * 0.06f, h * 0.84f)
+          lineTo(cx - w * 0.06f, h * 0.84f)
+          close()
+        }
+        drawPath(path, color = Color(0xFF9EA7A3))
+        drawPath(path, color = Color(0xFF5F6B66), style = Stroke(width = 3f))
+        drawRoundRect(
+          color = Color(0xFF6B7772),
+          topLeft = Offset(cx - w * 0.18f, h * 0.22f),
+          size = Size(w * 0.36f, h * 0.05f),
+          cornerRadius = CornerRadius(4f, 4f)
+        )
+        listOf(-0.12f, 0f, 0.12f).forEach { dx ->
+          drawCircle(color = NelGreen, radius = 6f, center = Offset(cx + w * dx, h * 0.19f))
+        }
+        drawLine(Color(0xFF31443C), Offset(w * 0.08f, h * 0.17f), Offset(w * 0.92f, h * 0.17f), strokeWidth = 2.5f)
+      }
+      "steel" -> {
+        drawRoundRect(
+          color = Color(0xFF607D8B),
+          topLeft = Offset(cx - w * 0.035f, h * 0.14f),
+          size = Size(w * 0.07f, h * 0.70f),
+          cornerRadius = CornerRadius(5f, 5f)
+        )
+        drawRect(Color(0xFF455A64), topLeft = Offset(cx - w * 0.05f, h * 0.56f), size = Size(w * 0.10f, h * 0.05f))
+        drawRect(Color(0xFF455A64), topLeft = Offset(cx - w * 0.06f, h * 0.78f), size = Size(w * 0.12f, h * 0.07f))
+        val arm = Path().apply {
+          moveTo(cx, h * 0.18f)
+          quadraticTo(cx + w * 0.12f, h * 0.08f, cx + w * 0.20f, h * 0.18f)
+        }
+        drawPath(arm, color = Color(0xFF37474F), style = Stroke(width = 6f, cap = StrokeCap.Round))
+        drawOval(color = Color(0xFFF6DF88), topLeft = Offset(cx + w * 0.16f, h * 0.16f), size = Size(w * 0.08f, h * 0.06f))
+      }
+      "lattice" -> {
+        val frame = Path().apply {
+          moveTo(cx - w * 0.05f, h * 0.13f)
+          lineTo(cx + w * 0.05f, h * 0.13f)
+          lineTo(cx + w * 0.11f, h * 0.84f)
+          lineTo(cx - w * 0.11f, h * 0.84f)
+          close()
+        }
+        drawPath(frame, color = Color(0xFF455A64), style = Stroke(width = 4f))
+        listOf(0.28f to 0.46f, 0.46f to 0.65f, 0.65f to 0.84f).forEach { (y1, y2) ->
+          drawLine(Color(0xFF455A64), Offset(cx - w * 0.06f, h * y1), Offset(cx + w * 0.08f, h * y2), strokeWidth = 2.5f)
+          drawLine(Color(0xFF455A64), Offset(cx + w * 0.06f, h * y1), Offset(cx - w * 0.08f, h * y2), strokeWidth = 2.5f)
+        }
+        drawRect(Color(0xFF37474F), topLeft = Offset(cx - w * 0.17f, h * 0.18f), size = Size(w * 0.34f, h * 0.04f))
+      }
+      "wood" -> {
+        drawRoundRect(
+          color = Color(0xFF8D6E63),
+          topLeft = Offset(cx - w * 0.04f, h * 0.13f),
+          size = Size(w * 0.08f, h * 0.71f),
+          cornerRadius = CornerRadius(6f, 6f)
+        )
+        drawLine(Color(0xFF6D4C41), Offset(cx - w * 0.015f, h * 0.25f), Offset(cx - w * 0.015f, h * 0.72f), strokeWidth = 2f)
+        drawLine(Color(0xFF6D4C41), Offset(cx + w * 0.015f, h * 0.34f), Offset(cx + w * 0.015f, h * 0.77f), strokeWidth = 2f)
+        drawRoundRect(
+          color = Color(0xFF5D4037),
+          topLeft = Offset(cx - w * 0.15f, h * 0.21f),
+          size = Size(w * 0.30f, h * 0.045f),
+          cornerRadius = CornerRadius(3f, 3f)
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ConditionBadgeIllustration(condition: String, modifier: Modifier = Modifier) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val cx = w / 2f
+    val cy = h / 2f
+    when (condition) {
+      "good" -> {
+        drawCircle(color = NelGreen, radius = w * 0.38f)
+        val p = Path().apply {
+          moveTo(cx - w * 0.18f, cy)
+          lineTo(cx - w * 0.04f, cy + h * 0.15f)
+          lineTo(cx + w * 0.22f, cy - h * 0.16f)
+        }
+        drawPath(p, color = Color.White, style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+      }
+      "crack" -> {
+        drawRoundRect(Color(0xFF9EA7A3), Offset(cx - w * 0.16f, h * 0.1f), Size(w * 0.32f, h * 0.8f), CornerRadius(4f, 4f))
+        val crack = Path().apply {
+          moveTo(cx, h * 0.18f)
+          lineTo(cx - w * 0.07f, h * 0.42f)
+          lineTo(cx + w * 0.06f, h * 0.62f)
+          lineTo(cx - w * 0.04f, h * 0.82f)
+        }
+        drawPath(crack, color = NelRed, style = Stroke(width = 4f, cap = StrokeCap.Round))
+      }
+      "tilted" -> {
+        rotate(degrees = 18f, pivot = Offset(cx, h * 0.85f)) {
+          drawRoundRect(Color(0xFF7D8A84), Offset(cx - w * 0.09f, h * 0.15f), Size(w * 0.18f, h * 0.72f), CornerRadius(4f, 4f))
+        }
+      }
+      "critical" -> {
+        val tri = Path().apply {
+          moveTo(cx, h * 0.14f)
+          lineTo(cx + w * 0.38f, h * 0.84f)
+          lineTo(cx - w * 0.38f, h * 0.84f)
+          close()
+        }
+        drawPath(tri, color = NelRed)
+        drawLine(Color.White, Offset(cx, h * 0.38f), Offset(cx, h * 0.62f), strokeWidth = 4f, cap = StrokeCap.Round)
+        drawCircle(Color.White, radius = 3f, center = Offset(cx, h * 0.73f))
+      }
+      else -> {
+        drawCircle(color = Color(0xFFE5E7EB), radius = w * 0.34f)
+      }
+    }
+  }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StepConditionAndChecklist(
@@ -736,11 +1089,12 @@ private fun StepConditionAndChecklist(
         modifier = Modifier.fillMaxWidth()
       ) {
         Row(
-          modifier = Modifier.padding(12.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.padding(10.dp),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
           verticalAlignment = Alignment.CenterVertically
         ) {
-          Column {
+          ConditionBadgeIllustration(condition = key, modifier = Modifier.size(38.dp))
+          Column(modifier = Modifier.weight(1f)) {
             Text(tam, fontWeight = FontWeight.Bold, color = NelInk, fontSize = 14.sp)
             Text(eng, color = NelMuted, fontSize = 12.sp)
           }
@@ -889,9 +1243,10 @@ private fun StepReviewAndSubmit(
   SectionCard {
     Text("Survey Summary", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NelInk)
     SummaryLine("Surveyor", survey.surveyor)
-    SummaryLine("District", survey.district.ifBlank { "-" })
-    SummaryLine("Local Body / Ward", "${survey.localBody} ${survey.ward}".trim().ifBlank { "-" })
-    SummaryLine("Pole ID", if (survey.noPoleId) "No ID" else survey.poleId.ifBlank { "-" })
+    SummaryLine("Pole Name / ID", if (survey.noPoleId) "No ID" else survey.poleId.ifBlank { "-" })
+    SummaryLine("Street", survey.street.ifBlank { "-" })
+    SummaryLine("Area / Village", "${survey.area} ${survey.village}".trim().ifBlank { "-" })
+    SummaryLine("Pincode / District", "${survey.pincode} ${survey.district}".trim().ifBlank { "-" })
     SummaryLine("GPS", if (survey.lat.isNotBlank()) "${survey.lat}, ${survey.lng}" else "Not captured")
     SummaryLine("Pole Type", survey.poleType.ifBlank { "-" })
     SummaryLine("Condition", survey.condition.ifBlank { "-" })
@@ -904,9 +1259,9 @@ private fun StepReviewAndSubmit(
       modifier = Modifier.fillMaxWidth()
     ) {
       Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("🎁 Surveyor Gift Reward", fontWeight = FontWeight.Bold, color = NelGoldInk, fontSize = 13.sp)
+        Text("🎁 Surveyor Gift Reward + QR", fontWeight = FontWeight.Bold, color = NelGoldInk, fontSize = 13.sp)
         Text(
-          text = "Submitting adds a random ₹0.20 – ₹1.00 Gift to ${survey.surveyor.ifBlank { "Surveyor" }}. Current balance: ₹${String.format(Locale.US, "%.2f", giftSummary.balance)} / ₹100.00 (Amazon / Flipkart unlock).",
+          text = "Submitting adds ₹0.20–₹1.00 Gift to ${survey.surveyor.ifBlank { "Surveyor" }} (Bal: ₹${String.format(Locale.US, "%.2f", giftSummary.balance)} / ₹100) and generates a QR code from Google Spreadsheet details.",
           color = NelGoldInk,
           fontSize = 12.sp
         )
@@ -918,11 +1273,16 @@ private fun StepReviewAndSubmit(
 @Composable
 private fun SuccessScreen(
   state: SuccessBannerState,
+  onCopyQr: (String) -> Unit,
   onOpenGift: () -> Unit,
   onOpenSheet: () -> Unit,
   onOpenFolder: () -> Unit,
   onNewSurvey: () -> Unit
 ) {
+  val qrBitmap = remember(state.qrData) {
+    generateQrBitmap(state.qrData.ifBlank { "NELTECH ELECTRIC POLE\nID: ${state.recordId}" })
+  }
+
   SectionCard {
     Text(
       text = if (state.synced) "✅ Saved to Google Sheet & Drive!" else "💾 Saved Offline (Pending Sync)",
@@ -930,12 +1290,59 @@ private fun SuccessScreen(
       fontSize = 18.sp,
       color = if (state.synced) NelGreen else NelGoldInk
     )
-    Text("Survey ID: ${state.recordId}", fontWeight = FontWeight.SemiBold, color = NelInk)
+    Text(
+      text = "Pole: ${state.poleId.ifBlank { "-" }}  •  ID: ${state.recordId}",
+      fontWeight = FontWeight.SemiBold,
+      color = NelInk
+    )
     if (state.rowNumber != null) {
-      Text("Spreadsheet Row #${state.rowNumber}", color = NelMuted, fontSize = 13.sp)
+      Text("Google Sheet Row #${state.rowNumber}", color = NelMuted, fontSize = 13.sp)
     }
     if (state.errorNote.isNotBlank()) {
       Text(state.errorNote, color = NelRed, fontSize = 13.sp)
+    }
+
+    if (qrBitmap != null) {
+      Surface(
+        color = Color(0xFFF9FBFA),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, NelLine),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(
+          modifier = Modifier.padding(14.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Text("Google Spreadsheet Pole QR", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = NelGreen)
+          Surface(
+            color = Color.White,
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, NelLine)
+          ) {
+            Image(
+              bitmap = qrBitmap,
+              contentDescription = "Survey QR Code",
+              modifier = Modifier
+                .size(210.dp)
+                .padding(8.dp)
+            )
+          }
+          Text(
+            text = state.qrData,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            color = NelInk,
+            modifier = Modifier
+              .fillMaxWidth()
+              .background(Color.White, RoundedCornerShape(8.dp))
+              .padding(8.dp)
+          )
+          OutlinedButton(onClick = { onCopyQr(state.qrData) }, modifier = Modifier.fillMaxWidth()) {
+            Text("📋 Copy QR Details")
+          }
+        }
+      }
     }
 
     if (state.synced && state.giftAwarded > 0) {
@@ -985,7 +1392,7 @@ private fun SuccessScreen(
       colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
       modifier = Modifier.fillMaxWidth()
     ) {
-      Text("+ Start New Pole Survey", fontWeight = FontWeight.Bold)
+      Text("+ Start Next Pole Survey", fontWeight = FontWeight.Bold)
     }
   }
 }
@@ -1034,7 +1441,7 @@ private fun SurveyBottomBar(
           if (isSubmitting) {
             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
           } else {
-            Text("Submit & Save")
+            Text("Submit & QR")
           }
         }
       }
@@ -1254,6 +1661,7 @@ private fun SavedSurveysDialog(
   records: List<SavedSurveyRecord>,
   isSyncing: Boolean,
   onSyncAll: () -> Unit,
+  onViewQr: (SavedSurveyRecord) -> Unit,
   onLoadRecord: (SavedSurveyRecord) -> Unit,
   onDismiss: () -> Unit
 ) {
@@ -1270,27 +1678,28 @@ private fun SavedSurveysDialog(
         } else {
           records.forEach { rec ->
             Surface(
-              onClick = { onLoadRecord(rec) },
               shape = RoundedCornerShape(10.dp),
               border = BorderStroke(1.dp, NelLine),
               color = Color.White,
               modifier = Modifier.fillMaxWidth()
             ) {
-              Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                  Text(rec.id, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              Row(
+                modifier = Modifier.padding(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(rec.state.poleId.ifBlank { rec.id }, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                   Text(
-                    text = if (rec.synced) "Synced" else if (rec.status == "draft") "Draft" else "Pending",
-                    color = if (rec.synced) NelGreen else NelGoldInk,
+                    text = "${rec.state.district.ifBlank { "-" }} • ${if (rec.synced) "Synced" else if (rec.status == "draft") "Draft" else "Pending"}",
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
+                    color = if (rec.synced) NelGreen else NelGoldInk
                   )
                 }
-                Text(
-                  text = "${rec.state.district.ifBlank { "-" }} • ${rec.state.poleType.ifBlank { "pole" }}",
-                  fontSize = 12.sp,
-                  color = NelMuted
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                  TextButton(onClick = { onViewQr(rec) }) { Text("QR", fontSize = 12.sp) }
+                  TextButton(onClick = { onLoadRecord(rec) }) { Text("Open", fontSize = 12.sp) }
+                }
               }
             }
           }
@@ -1366,6 +1775,20 @@ private fun StatPill(title: String, value: String, modifier: Modifier = Modifier
       Text(value, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NelInk)
     }
   }
+}
+
+private fun generateQrBitmap(content: String, sizePx: Int = 520): ImageBitmap? {
+  return runCatching {
+    val hints = mapOf(EncodeHintType.CHARACTER_SET to "UTF-8", EncodeHintType.MARGIN to 1)
+    val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
+    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    for (x in 0 until sizePx) {
+      for (y in 0 until sizePx) {
+        bmp.setPixel(x, y, if (matrix[x, y]) AndroidColor.rgb(24, 49, 41) else AndroidColor.WHITE)
+      }
+    }
+    bmp.asImageBitmap()
+  }.getOrNull()
 }
 
 private fun createTempPhotoUri(context: Context, slot: String): Uri {

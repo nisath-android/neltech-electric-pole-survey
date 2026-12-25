@@ -40,6 +40,103 @@ class SurveyRepository(private val context: Context) {
     prefs.edit().putString("surveyor_name", name.trim().ifEmpty { "Surveyor" }).apply()
   }
 
+  private fun parseEcpoNumber(poleId: String?): Int {
+    val m = Regex("^ecpo-(\\d+)$", RegexOption.IGNORE_CASE).find(poleId?.trim().orEmpty()) ?: return 0
+    return m.groupValues[1].toIntOrNull() ?: 0
+  }
+
+  fun getNextLocalPoleCode(): String {
+    var maxNum = prefs.getInt("last_ecpo_num", 0)
+    readRecords().forEach { rec ->
+      val n = parseEcpoNumber(rec.state.poleId)
+      if (n > maxNum) maxNum = n
+    }
+    return "ecpo-${maxNum + 1}"
+  }
+
+  fun bumpEcpoCounter(poleId: String?) {
+    val n = parseEcpoNumber(poleId)
+    if (n > prefs.getInt("last_ecpo_num", 0)) {
+      prefs.edit().putInt("last_ecpo_num", n).apply()
+    }
+  }
+
+  suspend fun fetchNextPoleCode(): String = withContext(Dispatchers.IO) {
+    var maxNum = parseEcpoNumber(getNextLocalPoleCode()) - 1
+    runCatching {
+      val base = getEndpointUrl()
+      val url = if (base.contains("/api/survey")) {
+        base.replace("/api/survey", "/api/next-pole")
+      } else {
+        base + (if (base.contains("?")) "&" else "?") + "action=nextPoleNumber"
+      }
+      val text = httpGet(url)
+      val json = JSONObject(text)
+      if (json.optBoolean("ok", false)) {
+        val remoteNext = json.optInt("nextNumber", 0)
+        if (remoteNext - 1 > maxNum) maxNum = remoteNext - 1
+      }
+    }
+    "ecpo-${maxNum + 1}"
+  }
+
+  data class ReverseAddress(
+    val street: String = "",
+    val area: String = "",
+    val village: String = "",
+    val pincode: String = "",
+    val district: String = ""
+  )
+
+  suspend fun reverseGeocode(lat: Double, lng: Double): ReverseAddress = withContext(Dispatchers.IO) {
+    var street = ""
+    var area = ""
+    var village = ""
+    var pincode = ""
+    var district = ""
+
+    runCatching {
+      @Suppress("DEPRECATION")
+      val list = android.location.Geocoder(context, java.util.Locale.getDefault()).getFromLocation(lat, lng, 1)
+      val addr = list?.firstOrNull()
+      if (addr != null) {
+        street = listOfNotNull(addr.thoroughfare, addr.featureName?.takeIf { it != addr.postalCode })
+          .distinct().joinToString(" ").trim()
+        area = addr.subLocality?.trim().orEmpty()
+        village = addr.locality?.trim().orEmpty()
+        pincode = addr.postalCode?.trim().orEmpty()
+        district = (addr.subAdminArea ?: addr.adminArea ?: "").replace(Regex("\\s+district$", RegexOption.IGNORE_CASE), "").trim()
+      }
+    }
+
+    if (street.isBlank() || village.isBlank() || pincode.isBlank() || district.isBlank()) {
+      runCatching {
+        val url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$lat&lon=$lng&addressdetails=1"
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+          requestMethod = "GET"
+          connectTimeout = 8000
+          readTimeout = 8000
+          setRequestProperty("User-Agent", "NelTechPoleSurvey/1.0")
+        }
+        val text = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
+        val a = JSONObject(text).optJSONObject("address")
+        if (a != null) {
+          if (street.isBlank()) street = a.optString("road").ifBlank { a.optString("pedestrian") }.ifBlank { a.optString("residential") }
+          if (area.isBlank()) area = a.optString("neighbourhood").ifBlank { a.optString("suburb") }.ifBlank { a.optString("quarter") }
+          if (village.isBlank()) village = a.optString("village").ifBlank { a.optString("town") }.ifBlank { a.optString("city") }
+          if (pincode.isBlank()) pincode = a.optString("postcode")
+          if (district.isBlank()) district = a.optString("state_district").ifBlank { a.optString("county") }.replace(Regex("\\s+district$", RegexOption.IGNORE_CASE), "").trim()
+        }
+      }
+    }
+
+    val matchedDist = SurveyCatalog.districts.firstOrNull {
+      it.equals(district, ignoreCase = true) || district.contains(it, ignoreCase = true)
+    } ?: district
+
+    ReverseAddress(street = street, area = area, village = village, pincode = pincode, district = matchedDist)
+  }
+
   fun getCachedGiftSummary(surveyor: String): GiftSummary {
     val raw = prefs.getString("gift_cache_$surveyor", null) ?: return GiftSummary(surveyor = surveyor)
     return runCatching { parseGiftSummary(JSONObject(raw), surveyor) }.getOrDefault(GiftSummary(surveyor = surveyor))
@@ -139,8 +236,11 @@ class SurveyRepository(private val context: Context) {
     val resp = SurveySubmitResponse(
       ok = true,
       id = json.optString("id", record.id),
+      poleId = json.optString("poleId", record.state.poleId),
       rowNumber = if (json.has("rowNumber") && !json.isNull("rowNumber")) json.optInt("rowNumber") else null,
       folderUrl = json.optString("folderUrl", ""),
+      sheetRowUrl = json.optString("sheetRowUrl", ""),
+      qrData = json.optString("qrData", ""),
       giftAwarded = json.optDouble("giftAwarded", 0.0),
       giftBalance = json.optDouble("giftBalance", 0.0),
       totalEarned = json.optDouble("totalEarned", 0.0),
@@ -149,6 +249,7 @@ class SurveyRepository(private val context: Context) {
       photoUrls = photoUrlsMap,
       photoFileIds = photoIdsMap
     )
+    bumpEcpoCounter(resp.poleId)
 
     val surveyor = record.state.surveyor.ifBlank { "Surveyor" }
     val prev = getCachedGiftSummary(surveyor)
@@ -282,6 +383,9 @@ class SurveyRepository(private val context: Context) {
     if (s.taluk.isNotBlank()) put("taluk", s.taluk)
     if (s.ward.isNotBlank()) put("ward", s.ward)
     if (s.street.isNotBlank()) put("street", s.street)
+    if (s.area.isNotBlank()) put("area", s.area)
+    if (s.village.isNotBlank()) put("village", s.village)
+    if (s.pincode.isNotBlank()) put("pincode", s.pincode)
     if (s.landmark.isNotBlank()) put("landmark", s.landmark)
     if (s.poleId.isNotBlank()) put("poleId", s.poleId)
     if (s.noPoleId) put("noPoleId", true)
@@ -320,6 +424,8 @@ class SurveyRepository(private val context: Context) {
     put("synced", r.synced)
     if (r.rowNumber != null) put("rowNumber", r.rowNumber)
     put("folderUrl", r.folderUrl)
+    if (r.sheetRowUrl.isNotBlank()) put("sheetRowUrl", r.sheetRowUrl)
+    if (r.qrData.isNotBlank()) put("qrData", r.qrData)
     put("answers", serializeAnswers(r.state))
   }
 
@@ -354,6 +460,8 @@ class SurveyRepository(private val context: Context) {
       synced = o.optBoolean("synced", false),
       rowNumber = if (o.has("rowNumber") && !o.isNull("rowNumber")) o.optInt("rowNumber") else null,
       folderUrl = o.optString("folderUrl", ""),
+      sheetRowUrl = o.optString("sheetRowUrl", ""),
+      qrData = o.optString("qrData", ""),
       state = PoleSurveyState(
         surveyor = a.optString("surveyor", "Surveyor"),
         district = a.optString("district"),
@@ -361,6 +469,9 @@ class SurveyRepository(private val context: Context) {
         taluk = a.optString("taluk"),
         ward = a.optString("ward"),
         street = a.optString("street"),
+        area = a.optString("area"),
+        village = a.optString("village"),
+        pincode = a.optString("pincode"),
         landmark = a.optString("landmark"),
         poleId = a.optString("poleId"),
         noPoleId = a.optBoolean("noPoleId", false),

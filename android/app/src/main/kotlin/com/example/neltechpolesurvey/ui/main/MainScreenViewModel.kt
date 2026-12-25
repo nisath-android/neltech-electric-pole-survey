@@ -22,9 +22,12 @@ import kotlinx.coroutines.withContext
 
 data class SuccessBannerState(
   val recordId: String,
+  val poleId: String = "",
   val synced: Boolean,
   val rowNumber: Int? = null,
   val folderUrl: String = "",
+  val sheetRowUrl: String = "",
+  val qrData: String = "",
   val giftAwarded: Double = 0.0,
   val giftBalance: Double = 0.0,
   val canOrder: Boolean = false,
@@ -32,7 +35,13 @@ data class SuccessBannerState(
 )
 
 class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
-  var survey by mutableStateOf(PoleSurveyState(surveyor = repo.getSavedSurveyor()))
+  var survey by mutableStateOf(
+    PoleSurveyState(
+      surveyor = repo.getSavedSurveyor(),
+      poleId = repo.getNextLocalPoleCode(),
+      poleNumberPresent = "yes"
+    )
+  )
     private set
 
   var currentStep by mutableStateOf(0)
@@ -51,6 +60,12 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
     private set
 
   var isSubmitting by mutableStateOf(false)
+    private set
+
+  var isQuickLocating by mutableStateOf(false)
+    private set
+
+  var quickSurveyBannerMsg by mutableStateOf("")
     private set
 
   var isSyncing by mutableStateOf(false)
@@ -77,6 +92,16 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
 
   init {
     refreshGift(silent = true)
+    refreshNextPoleIdSilently()
+  }
+
+  private fun refreshNextPoleIdSilently() {
+    viewModelScope.launch {
+      val next = repo.fetchNextPoleCode()
+      if (editingRecordId == null && (survey.poleId.isBlank() || survey.poleId.startsWith("ecpo-", ignoreCase = true))) {
+        survey = survey.copy(poleId = next, poleNumberPresent = "yes")
+      }
+    }
   }
 
   fun setStep(step: Int) {
@@ -84,7 +109,7 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
   }
 
   fun nextStep() {
-    if (currentStep == 0 && !validateStepZero()) return
+    if (currentStep == 0 && !validateStepZero(requireDistrict = false)) return
     if (currentStep < SurveyCatalog.stepTitles.lastIndex) {
       currentStep += 1
     }
@@ -94,12 +119,12 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
     if (currentStep > 0) currentStep -= 1
   }
 
-  private fun validateStepZero(): Boolean {
+  private fun validateStepZero(requireDistrict: Boolean = false): Boolean {
     if (survey.surveyor.isBlank()) {
       toastMessage = "Please enter Surveyor Name"
       return false
     }
-    if (survey.district.isBlank()) {
+    if (requireDistrict && survey.district.isBlank()) {
       toastMessage = "Please select District"
       return false
     }
@@ -126,14 +151,53 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
     survey = survey.copy(checklist = next)
   }
 
-  fun setGpsLocation(lat: String, lng: String, accuracy: String, source: String = "GPS") {
+  fun startQuickLocate() {
+    isQuickLocating = true
+    quickSurveyBannerMsg = "Capturing GPS & fetching address (Street, Area, Village, Pincode, District)..."
+  }
+
+  fun onQuickLocateFailed(msg: String) {
+    isQuickLocating = false
+    quickSurveyBannerMsg = msg
+    toastMessage = msg
+  }
+
+  fun setGpsLocation(lat: String, lng: String, accuracy: String, source: String = "GPS", isQuick: Boolean = false) {
     survey = survey.copy(
       lat = lat,
       lng = lng,
       accuracy = accuracy,
       locationSource = source
     )
-    toastMessage = "GPS coordinates captured"
+    viewModelScope.launch {
+      if (isQuick && (!survey.noPoleId && (survey.poleId.isBlank() || survey.poleId.startsWith("ecpo-", ignoreCase = true)))) {
+        val nextPole = repo.fetchNextPoleCode()
+        survey = survey.copy(poleId = nextPole, poleNumberPresent = "yes")
+      }
+      val latD = lat.toDoubleOrNull()
+      val lngD = lng.toDoubleOrNull()
+      if (latD != null && lngD != null) {
+        val addr = repo.reverseGeocode(latD, lngD)
+        survey = survey.copy(
+          street = addr.street.ifBlank { survey.street },
+          area = addr.area.ifBlank { survey.area },
+          village = addr.village.ifBlank { survey.village },
+          pincode = addr.pincode.ifBlank { survey.pincode },
+          district = addr.district.ifBlank { survey.district }
+        )
+        val parts = listOf(addr.street, addr.area, addr.village, addr.pincode, addr.district).filter { it.isNotBlank() }
+        quickSurveyBannerMsg = if (parts.isNotEmpty()) {
+          "Auto-filled (${survey.poleId}): ${parts.joinToString(", ")} (Editable)"
+        } else {
+          "GPS saved (${survey.poleId}). Address unavailable; edit fields manually."
+        }
+        toastMessage = "GPS & Address auto-filled (${survey.poleId})"
+      } else {
+        quickSurveyBannerMsg = "GPS captured"
+        toastMessage = "GPS coordinates captured"
+      }
+      isQuickLocating = false
+    }
   }
 
   fun showMessage(msg: String) {
@@ -186,6 +250,8 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
       synced = false,
       rowNumber = existing?.rowNumber,
       folderUrl = existing?.folderUrl.orEmpty(),
+      sheetRowUrl = existing?.sheetRowUrl.orEmpty(),
+      qrData = existing?.qrData.orEmpty(),
       state = survey
     )
     repo.saveLocalRecord(record)
@@ -195,7 +261,7 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
   }
 
   fun submitSurvey() {
-    if (!validateStepZero()) {
+    if (!validateStepZero(requireDistrict = false)) {
       currentStep = 0
       return
     }
@@ -204,6 +270,14 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
     viewModelScope.launch {
       isSubmitting = true
       try {
+        if (!survey.noPoleId && survey.poleId.isBlank()) {
+          val nextPole = repo.fetchNextPoleCode()
+          survey = survey.copy(poleId = nextPole, poleNumberPresent = "yes")
+        }
+        if (survey.poleId.isNotBlank()) {
+          repo.bumpEcpoCounter(survey.poleId)
+        }
+
         val now = nowIso()
         val id = editingRecordId ?: generateSurveyId()
         val existing = savedRecords.firstOrNull { it.id == id }
@@ -215,6 +289,8 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
           synced = false,
           rowNumber = existing?.rowNumber,
           folderUrl = existing?.folderUrl.orEmpty(),
+          sheetRowUrl = existing?.sheetRowUrl.orEmpty(),
+          qrData = existing?.qrData.orEmpty(),
           state = survey
         )
         repo.saveLocalRecord(baseRecord)
@@ -222,20 +298,24 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
 
         val res = withContext(Dispatchers.IO) { repo.submitSurveyToBackend(baseRecord) }
         if (res.ok) {
-          val updatedPhotos = baseRecord.state.photos.mapValues { (slot, item) ->
+          val finalState = if (res.poleId.isNotBlank() && !baseRecord.state.noPoleId) {
+            baseRecord.state.copy(poleId = res.poleId)
+          } else baseRecord.state
+          val updatedPhotos = finalState.photos.mapValues { (slot, item) ->
             val driveUrl = res.photoUrls[slot].orEmpty()
             val fileId = res.photoFileIds[slot].orEmpty()
-            if (driveUrl.isNotBlank()) {
-              item.copy(driveUrl = driveUrl, driveFileId = fileId, uploaded = true)
-            } else {
-              item
-            }
+            if (driveUrl.isNotBlank()) item.copy(driveUrl = driveUrl, driveFileId = fileId, uploaded = true) else item
+          }
+          val qrText = res.qrData.ifBlank {
+            buildFallbackQrData(id, finalState, res.rowNumber, res.sheetRowUrl)
           }
           val syncedRecord = baseRecord.copy(
             synced = true,
             rowNumber = res.rowNumber ?: baseRecord.rowNumber,
             folderUrl = res.folderUrl.ifBlank { baseRecord.folderUrl },
-            state = baseRecord.state.copy(photos = updatedPhotos)
+            sheetRowUrl = res.sheetRowUrl.ifBlank { baseRecord.sheetRowUrl },
+            qrData = qrText,
+            state = finalState.copy(photos = updatedPhotos)
           )
           repo.saveLocalRecord(syncedRecord)
           savedRecords = repo.readRecords()
@@ -248,9 +328,12 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
           )
           successState = SuccessBannerState(
             recordId = id,
+            poleId = finalState.poleId,
             synced = true,
             rowNumber = res.rowNumber,
             folderUrl = syncedRecord.folderUrl,
+            sheetRowUrl = syncedRecord.sheetRowUrl,
+            qrData = qrText,
             giftAwarded = res.giftAwarded,
             giftBalance = res.giftBalance,
             canOrder = res.canOrder
@@ -260,15 +343,20 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
           savedRecords = repo.readRecords()
           successState = SuccessBannerState(
             recordId = id,
+            poleId = survey.poleId,
             synced = false,
-            errorNote = res.error.ifBlank { "Saved locally. Sync when online." }
+            qrData = buildFallbackQrData(id, survey, null, ""),
+            errorNote = res.error.ifBlank { "Saved locally. Sync when online for Sheet Row QR." }
           )
         }
       } catch (t: Throwable) {
         savedRecords = repo.readRecords()
+        val id = editingRecordId ?: "LOCAL"
         successState = SuccessBannerState(
-          recordId = editingRecordId ?: "LOCAL",
+          recordId = id,
+          poleId = survey.poleId,
           synced = false,
+          qrData = buildFallbackQrData(id, survey, null, ""),
           errorNote = t.message ?: "Saved offline"
         )
       } finally {
@@ -297,12 +385,16 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
               val fileId = res.photoFileIds[slot].orEmpty()
               if (driveUrl.isNotBlank()) item.copy(driveUrl = driveUrl, driveFileId = fileId, uploaded = true) else item
             }
+            val finalState = if (res.poleId.isNotBlank() && !rec.state.noPoleId) rec.state.copy(poleId = res.poleId) else rec.state
+            val qrText = res.qrData.ifBlank { buildFallbackQrData(rec.id, finalState, res.rowNumber, res.sheetRowUrl) }
             repo.saveLocalRecord(
               rec.copy(
                 synced = true,
                 rowNumber = res.rowNumber ?: rec.rowNumber,
                 folderUrl = res.folderUrl.ifBlank { rec.folderUrl },
-                state = rec.state.copy(photos = updatedPhotos)
+                sheetRowUrl = res.sheetRowUrl.ifBlank { rec.sheetRowUrl },
+                qrData = qrText,
+                state = finalState.copy(photos = updatedPhotos)
               )
             )
             syncedCount += 1
@@ -323,6 +415,22 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
     }
   }
 
+  fun viewRecordQr(record: SavedSurveyRecord) {
+    val qr = record.qrData.ifBlank {
+      buildFallbackQrData(record.id, record.state, record.rowNumber, record.sheetRowUrl)
+    }
+    successState = SuccessBannerState(
+      recordId = record.id,
+      poleId = record.state.poleId,
+      synced = record.synced,
+      rowNumber = record.rowNumber,
+      folderUrl = record.folderUrl,
+      sheetRowUrl = record.sheetRowUrl,
+      qrData = qr
+    )
+    showSavedDialog = false
+  }
+
   fun loadRecord(record: SavedSurveyRecord) {
     survey = record.state
     editingRecordId = record.id
@@ -334,11 +442,17 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
 
   fun newSurvey() {
     val keepSurveyor = survey.surveyor
-    val keepDistrict = survey.district
-    survey = PoleSurveyState(surveyor = keepSurveyor, district = keepDistrict)
+    val nextLocal = repo.getNextLocalPoleCode()
+    survey = PoleSurveyState(
+      surveyor = keepSurveyor,
+      poleId = nextLocal,
+      poleNumberPresent = "yes"
+    )
     editingRecordId = null
     successState = null
+    quickSurveyBannerMsg = ""
     currentStep = 0
+    refreshNextPoleIdSilently()
   }
 
   fun updateEndpoint(url: String) {
@@ -347,6 +461,7 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
     endpointUrl = trimmed
     connectionStatus = "Endpoint saved"
     refreshGift(silent = true)
+    refreshNextPoleIdSilently()
   }
 
   fun resetEndpoint() {
@@ -407,6 +522,25 @@ class MainScreenViewModel(private val repo: SurveyRepository) : ViewModel() {
         isPlacingOrder = false
       }
     }
+  }
+
+  private fun buildFallbackQrData(id: String, s: PoleSurveyState, rowNum: Int?, rowUrl: String): String {
+    return listOf(
+      "NELTECH ELECTRIC POLE",
+      "Pole: ${s.poleId.ifBlank { id }}",
+      "Survey ID: $id",
+      "Sheet Row: #${rowNum ?: "Pending"}",
+      "Type: ${s.poleType.ifBlank { "-" }}",
+      "Condition: ${s.condition.ifBlank { "-" }}",
+      "Street: ${s.street.ifBlank { "-" }}",
+      "Area: ${s.area.ifBlank { "-" }}",
+      "Village: ${s.village.ifBlank { "-" }}",
+      "Pincode: ${s.pincode.ifBlank { "-" }}",
+      "District: ${s.district.ifBlank { "-" }}",
+      "GPS: ${if (s.lat.isNotBlank() && s.lng.isNotBlank()) "${s.lat},${s.lng}" else "-"}",
+      "Surveyor: ${s.surveyor.ifBlank { "Surveyor" }}",
+      "Sheet: ${rowUrl.ifBlank { SurveyCatalog.SPREADSHEET_URL }}"
+    ).joinToString("\n")
   }
 
   private fun nowIso(): String {

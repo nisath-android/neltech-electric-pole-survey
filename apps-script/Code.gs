@@ -30,7 +30,10 @@ const HEADERS = [
   'Local Body',
   'Taluk',
   'Ward',
-  'Street / Village',
+  'Street',
+  'Area',
+  'Village',
+  'Pincode',
   'Landmark',
   'Pole ID',
   'No Pole ID Marked',
@@ -60,7 +63,9 @@ const HEADERS = [
   'Photo: Full Pole',
   'Photo: Pole Number',
   'Photo: Base Condition',
-  'Photo: Damage'
+  'Photo: Damage',
+  'QR Data',
+  'QR Code'
 ];
 
 const GIFT_HEADERS = [
@@ -122,6 +127,18 @@ function doGet(e) {
     const surveyor = sanitizeText_(e.parameter.surveyor) || 'Surveyor';
     return jsonResponse_(getGiftSummary(surveyor));
   }
+  if (action === 'nextPoleNumber') {
+    const sheet = getOrCreateSurveySheet_();
+    const nextCode = peekNextPoleCode_(sheet);
+    return jsonResponse_({ ok: true, nextPoleId: nextCode.poleId, nextNumber: nextCode.number });
+  }
+  if (action === 'getSurveyDetails') {
+    const id = sanitizeText_(e.parameter.id);
+    const sheet = getOrCreateSurveySheet_();
+    const rowNum = findRowBySurveyId_(sheet, id);
+    if (rowNum <= 1) return jsonResponse_({ ok: false, error: 'Survey ID not found in sheet.' });
+    return jsonResponse_(buildQrDetailsFromSheetRow_(sheet, rowNum));
+  }
 
   return HtmlService.createHtmlOutputFromFile('Index')
     .setTitle('NelTech • Electric Pole Survey')
@@ -177,12 +194,27 @@ function saveSurvey(payload) {
 
     const sheet = getOrCreateSurveySheet_();
     const existingRow = findRowBySurveyId_(sheet, id);
+
+    // Ensure automatic ecpo-1, ecpo-2, ecpo-3... pole naming if not explicitly skipped
+    if (!answers.noPoleId) {
+      const providedPole = sanitizeText_(answers.poleId);
+      if (!providedPole) {
+        answers.poleId = allocateNextPoleCode_(sheet).poleId;
+      } else {
+        recordHighestPoleNumber_(providedPole);
+      }
+    }
+
     const driveResult = uploadSurveyPhotos_(id, answers);
 
     // Credit random Gift (₹0.20 to ₹1.00) once per submitted survey ID
     const giftResult = awardSurveyGiftIfEligible_(surveyor, id, status);
     const existingGiftVal = existingRow > 1 ? Number(sheet.getRange(existingRow, 4).getValue() || 0) : 0;
     const rowGiftAmount = giftResult.giftAwarded > 0 ? giftResult.giftAwarded : existingGiftVal;
+
+    const rowNumber = existingRow > 1 ? existingRow : (sheet.getLastRow() + 1);
+    const sheetRowUrl = 'https://docs.google.com/spreadsheets/d/' + CONFIG.SPREADSHEET_ID + '/edit#gid=' + sheet.getSheetId() + '&range=A' + rowNumber;
+    const qrColLetter = columnToLetter_(HEADERS.length - 1);
 
     const row = buildSheetRow_({
       id: id,
@@ -193,19 +225,29 @@ function saveSurvey(payload) {
       updatedAt: updatedAt,
       answers: answers,
       folderUrl: driveResult.folderUrl,
-      photoUrls: driveResult.photoUrls
+      photoUrls: driveResult.photoUrls,
+      sheetRowUrl: sheetRowUrl,
+      rowNumber: rowNumber,
+      qrFormula: '=IMAGE("https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" & ENCODEURL(' + qrColLetter + rowNumber + '))'
     });
 
-    const rowNumber = existingRow > 1 ? existingRow : (sheet.getLastRow() + 1);
     formatDataRow_(sheet, rowNumber);
     sheet.getRange(rowNumber, 1, 1, HEADERS.length).setValues([row]);
+    SpreadsheetApp.flush();
+
+    // Generate final QR payload directly from the saved Google Spreadsheet row
+    const qrBundle = buildQrDetailsFromSheetRow_(sheet, rowNumber);
 
     return {
       ok: true,
       id: id,
+      poleId: sanitizeText_(answers.poleId),
       status: status,
       surveyor: surveyor,
       rowNumber: rowNumber,
+      sheetRowUrl: sheetRowUrl,
+      qrData: qrBundle.qrData,
+      sheetDetails: qrBundle.sheetDetails,
       updatedAt: updatedAt,
       folderUrl: driveResult.folderUrl,
       photoUrls: driveResult.photoUrls,
@@ -463,8 +505,107 @@ function formatDataRow_(sheet, rowNumber) {
   sheet.getRange(rowNumber, 1).setNumberFormat('@');
   sheet.getRange(rowNumber, 4).setNumberFormat('0.00');
   sheet.getRange(rowNumber, 10).setNumberFormat('@');
-  sheet.getRange(rowNumber, 13).setNumberFormat('@');
-  sheet.getRange(rowNumber, 16, 1, 2).setNumberFormat('0.000000');
+  sheet.getRange(rowNumber, 14).setNumberFormat('@');
+  sheet.getRange(rowNumber, 16).setNumberFormat('@');
+  sheet.getRange(rowNumber, 19, 1, 2).setNumberFormat('0.000000');
+}
+
+function getNextPoleNumber() {
+  const sheet = getOrCreateSurveySheet_();
+  return peekNextPoleCode_(sheet);
+}
+
+function peekNextPoleCode_(sheet) {
+  let maxNum = Number(PropertiesService.getScriptProperties().getProperty('LAST_ECPO_NUM') || 0);
+  const poleColIdx = HEADERS.indexOf('Pole ID') + 1;
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2 && poleColIdx > 0) {
+    const vals = sheet.getRange(2, poleColIdx, lastRow - 1, 1).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      const m = String(vals[i][0] || '').trim().match(/^ecpo-(\d+)$/i);
+      if (m) {
+        const n = Number(m[1]);
+        if (n > maxNum) maxNum = n;
+      }
+    }
+  }
+  const nextNum = maxNum + 1;
+  return { ok: true, number: nextNum, poleId: 'ecpo-' + nextNum };
+}
+
+function allocateNextPoleCode_(sheet) {
+  const next = peekNextPoleCode_(sheet);
+  PropertiesService.getScriptProperties().setProperty('LAST_ECPO_NUM', String(next.number));
+  return next;
+}
+
+function recordHighestPoleNumber_(poleId) {
+  const m = String(poleId || '').trim().match(/^ecpo-(\d+)$/i);
+  if (!m) return;
+  const n = Number(m[1]);
+  const prev = Number(PropertiesService.getScriptProperties().getProperty('LAST_ECPO_NUM') || 0);
+  if (n > prev) {
+    PropertiesService.getScriptProperties().setProperty('LAST_ECPO_NUM', String(n));
+  }
+}
+
+function columnToLetter_(col) {
+  let temp = '';
+  let letter = '';
+  while (col > 0) {
+    temp = (col - 1) % 26;
+    letter = String.fromCharCode(temp + 65) + letter;
+    col = (col - temp - 1) / 26;
+  }
+  return letter;
+}
+
+function buildQrDetailsFromSheetRow_(sheet, rowNumber) {
+  const vals = sheet.getRange(rowNumber, 1, 1, HEADERS.length).getValues()[0];
+  const map = {};
+  for (let i = 0; i < HEADERS.length - 1; i++) {
+    map[HEADERS[i]] = vals[i] === undefined || vals[i] === null ? '' : String(vals[i]);
+  }
+  const sheetRowUrl = 'https://docs.google.com/spreadsheets/d/' + CONFIG.SPREADSHEET_ID + '/edit#gid=' + sheet.getSheetId() + '&range=A' + rowNumber;
+  const details = {
+    surveyId: map['Survey ID'] || '',
+    poleId: map['Pole ID'] || '',
+    rowNumber: rowNumber,
+    surveyor: map['Surveyor'] || '',
+    district: map['District'] || '',
+    street: map['Street'] || '',
+    area: map['Area'] || '',
+    village: map['Village'] || '',
+    pincode: map['Pincode'] || '',
+    latitude: map['Latitude'] || '',
+    longitude: map['Longitude'] || '',
+    poleType: map['Pole Type'] || '',
+    condition: map['Current Condition'] || '',
+    giftInr: map['Gift (INR)'] || '',
+    updatedAt: map['Updated At'] || '',
+    sheetRowUrl: sheetRowUrl
+  };
+  const qrLines = [
+    'NELTECH ELECTRIC POLE',
+    'Pole: ' + (details.poleId || details.surveyId),
+    'Survey ID: ' + details.surveyId,
+    'Sheet Row: #' + rowNumber,
+    'Type: ' + (details.poleType || '-'),
+    'Condition: ' + (details.condition || '-'),
+    'Street: ' + (details.street || '-'),
+    'Area: ' + (details.area || '-'),
+    'Village: ' + (details.village || '-'),
+    'Pincode: ' + (details.pincode || '-'),
+    'District: ' + (details.district || '-'),
+    'GPS: ' + (details.latitude && details.longitude ? (details.latitude + ',' + details.longitude) : '-'),
+    'Surveyor: ' + (details.surveyor || 'Surveyor'),
+    'Sheet: ' + sheetRowUrl
+  ];
+  return {
+    ok: true,
+    qrData: qrLines.join('\n'),
+    sheetDetails: details
+  };
 }
 
 function findRowBySurveyId_(sheet, id) {
@@ -604,6 +745,23 @@ function buildSheetRow_(rec) {
     return VALUE_LABELS.choice[val] || String(val);
   };
 
+  const qrDataText = [
+    'NELTECH ELECTRIC POLE',
+    'Pole: ' + (sanitizeText_(a.poleId) || rec.id),
+    'Survey ID: ' + rec.id,
+    'Sheet Row: #' + (rec.rowNumber || ''),
+    'Type: ' + (a.poleType ? (VALUE_LABELS.poleType[a.poleType] || String(a.poleType)) : '-'),
+    'Condition: ' + (a.condition ? (VALUE_LABELS.condition[a.condition] || String(a.condition)) : '-'),
+    'Street: ' + (sanitizeText_(a.street) || '-'),
+    'Area: ' + (sanitizeText_(a.area) || '-'),
+    'Village: ' + (sanitizeText_(a.village) || '-'),
+    'Pincode: ' + (sanitizeText_(a.pincode) || '-'),
+    'District: ' + (sanitizeText_(a.district) || '-'),
+    'GPS: ' + ((lat && lng) ? (lat + ',' + lng) : '-'),
+    'Surveyor: ' + (rec.surveyor || 'Surveyor'),
+    'Sheet: ' + (rec.sheetRowUrl || '')
+  ].join('\n');
+
   return [
     rec.id,
     rec.status,
@@ -616,6 +774,9 @@ function buildSheetRow_(rec) {
     sanitizeText_(a.taluk),
     sanitizeText_(a.ward),
     sanitizeText_(a.street),
+    sanitizeText_(a.area),
+    sanitizeText_(a.village),
+    sanitizeText_(a.pincode),
     sanitizeText_(a.landmark),
     sanitizeText_(a.poleId),
     a.noPoleId ? 'Yes' : 'No',
@@ -645,7 +806,9 @@ function buildSheetRow_(rec) {
     rec.photoUrls.full || '',
     rec.photoUrls.number || '',
     rec.photoUrls.base || '',
-    rec.photoUrls.damage || ''
+    rec.photoUrls.damage || '',
+    qrDataText,
+    rec.qrFormula || ''
   ];
 }
 

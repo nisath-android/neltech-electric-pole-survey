@@ -10,6 +10,8 @@ const STORAGE = 'neltech-pole-surveys-v1';
 const STORAGE_ENDPOINT = 'neltech-electric-pole-endpoint-v1';
 const STORAGE_GIFT = 'neltech-electric-pole-gift-v1';
 const STORAGE_SURVEYOR = 'neltech-electric-pole-surveyor-v1';
+const STORAGE_ECPO_NUM = 'neltech-ecpo-seq-v1';
+const SPREADSHEET_BASE_URL = 'https://docs.google.com/spreadsheets/d/189tQcG8aax78dRjsFhjVzHftUkYSn0N5wgCc4UVKMsU/edit';
 
 const districts = ['Ariyalur','Chengalpattu','Chennai','Coimbatore','Cuddalore','Dharmapuri','Dindigul','Erode','Kallakurichi','Kancheepuram','Kanniyakumari','Karur','Krishnagiri','Madurai','Mayiladuthurai','Nagapattinam','Namakkal','Nilgiris','Perambalur','Pudukkottai','Ramanathapuram','Ranipet','Salem','Sivaganga','Tenkasi','Thanjavur','Theni','Thoothukudi','Tiruchirappalli','Tirunelveli','Tirupathur','Tiruppur','Tiruvallur','Tiruvannamalai','Tiruvarur','Vellore','Viluppuram','Virudhunagar'];
 districts.forEach(d => { const o = document.createElement('option'); o.value = o.textContent = d; $('#district').append(o); });
@@ -37,7 +39,7 @@ const questions = [
 ];
 const photos = [['full','முழு கம்பம்','Full pole'],['number','கம்ப எண்','Pole number'],['base','அடிப்பகுதி','Base condition'],['damage','சேதப் பகுதி','Damage']];
 const fieldGroups = [
-  ['Basic details', [['surveyor','Surveyor'],['district','District'],['localBody','Local body'],['taluk','Taluk'],['ward','Ward'],['street','Street'],['landmark','Landmark'],['poleId','Pole ID'],['noPoleId','No ID marked'],['poleNumberPresent','ID present']]],
+  ['Basic details', [['surveyor','Surveyor'],['district','District'],['localBody','Local body'],['taluk','Taluk'],['ward','Ward'],['street','Street'],['area','Area'],['village','Village'],['pincode','Pincode'],['landmark','Landmark'],['poleId','Pole Name / ID'],['noPoleId','No ID marked'],['poleNumberPresent','ID present']]],
   ['GPS location', [['lat','Latitude'],['lng','Longitude'],['accuracy','GPS accuracy'],['locationSource','Source']]],
   ['Pole type & purpose', [['poleType','Pole type'],['purpose','Purpose'],['height','Height (m)'],['installation','Installation date']]],
   ['Condition', [['condition','Current condition'], ...questions.map(q => [q[0], q[2]]), ['lastInspection','Last inspection'],['maintenance','Maintenance']]],
@@ -103,6 +105,8 @@ function saveRecord(status, extra = {}) {
     synced: extra.synced ?? (record?.synced || false),
     rowNumber: extra.rowNumber ?? record?.rowNumber ?? null,
     folderUrl: extra.folderUrl ?? record?.folderUrl ?? '',
+    sheetRowUrl: extra.sheetRowUrl ?? record?.sheetRowUrl ?? '',
+    qrData: extra.qrData ?? record?.qrData ?? '',
     answers: JSON.parse(JSON.stringify(state)),
     step,
     schemaVersion: 2
@@ -272,6 +276,7 @@ function makeCard(parent, key, item) {
 }
 
 poleTypes.forEach(t => makeCard($('#poleChoices'), 'poleType', t));
+poleTypes.forEach(t => makeCard($('#quickPoleChoices'), 'poleType', t));
 conditions.forEach(c => makeCard($('#conditionChoices'), 'condition', c));
 [['other','வேறு வகை'],['unknown','தெரியவில்லை']].forEach(x => makeChip($('#otherType'), 'poleType', ...x));
 [['unknown','தெரியவில்லை'],['na','பொருந்தாது']].forEach(x => makeChip($('#otherCondition'), 'condition', ...x));
@@ -447,6 +452,12 @@ async function sendToBackend(payload) {
 }
 
 function applyBackendResult(rec, res) {
+  if (res.poleId && !state.noPoleId) {
+    state.poleId = res.poleId;
+    bumpLocalEcpo(res.poleId);
+  } else if (state.poleId) {
+    bumpLocalEcpo(state.poleId);
+  }
   photos.forEach(([k]) => {
     const photoObj = state['photo_' + k];
     if (photoObj && res.photoUrls && res.photoUrls[k]) {
@@ -455,7 +466,13 @@ function applyBackendResult(rec, res) {
       photoObj.uploaded = true;
     }
   });
-  return saveRecord('submitted', { synced: true, rowNumber: res.rowNumber, folderUrl: res.folderUrl || '' });
+  return saveRecord('submitted', {
+    synced: true,
+    rowNumber: res.rowNumber,
+    folderUrl: res.folderUrl || '',
+    sheetRowUrl: res.sheetRowUrl || '',
+    qrData: res.qrData || ''
+  });
 }
 
 async function submit() {
@@ -465,6 +482,14 @@ async function submit() {
   $('#submitReview').textContent = 'Saving to Google Sheet…';
   $('#nextBtn').disabled = true;
   $('#nextBtn').textContent = 'Saving…';
+  if ($('#quickSubmitBtn')) $('#quickSubmitBtn').disabled = true;
+
+  if (!state.poleId && !state.noPoleId) {
+    const next = await fetchNextPoleId();
+    state.poleId = next.poleId;
+    state.poleNumberPresent = state.poleNumberPresent || 'yes';
+  }
+  if (state.poleId) bumpLocalEcpo(state.poleId);
 
   const rec = saveRecord('submitted', { synced: false });
   const surveyor = getActiveSurveyor();
@@ -505,12 +530,16 @@ async function submit() {
     $('#submitReview').textContent = 'Submit survey';
     $('#nextBtn').disabled = false;
     $('#nextBtn').textContent = step === 5 ? 'Submit survey' : 'Next →';
+    if ($('#quickSubmitBtn')) $('#quickSubmitBtn').disabled = false;
     updateSyncBadge();
   }
 }
 
 function showSuccessScreen(rec, synced, errMsg, res = null) {
   $('#successId').textContent = rec.id;
+  $('#successPoleBadge').textContent = rec.answers?.poleId || 'No Pole ID';
+  const sheetUrl = (res && res.sheetRowUrl) || rec.sheetRowUrl || SPREADSHEET_BASE_URL;
+  $('#openSheetLink').href = sheetUrl;
   const giftBadge = $('#successGiftBadge');
   if (synced) {
     $('#successTitle').textContent = 'Saved to Google Sheet & Drive';
@@ -538,11 +567,12 @@ function showSuccessScreen(rec, synced, errMsg, res = null) {
     }
   } else {
     $('#successTitle').textContent = 'Saved locally (Pending Sync)';
-    $('#successMsg').textContent = 'இப்போது இணைப்பு கிடைக்கவில்லை (' + (errMsg || 'Offline') + '). சாதனத்தில் சேமிக்கப்பட்டது; Sync செய்யும்போது Gift ₹0.20–₹1.00 சேரும்.';
+    $('#successMsg').textContent = 'இப்போது இணைப்பு கிடைக்கவில்லை (' + (errMsg || 'Offline') + '). சாதனத்தில் சேமிக்கப்பட்டது; Sync செய்யும்போது Sheet Row QR & Gift ₹0.20–₹1.00 கிடைக்கும்.';
     $('#successRowBadge').classList.add('hide');
     giftBadge.classList.add('hide');
     $('#openDriveFolder').classList.add('hide');
   }
+  renderSuccessQr(rec, res);
   $('#formArea').classList.add('hide');
   $('#footer').classList.add('hide');
   $('#success').style.display = 'block';
@@ -568,27 +598,230 @@ function exportJSON(rec) {
 $('#exportDraft').onclick = () => exportJSON();
 $('#exportSaved').onclick = () => exportJSON(lastSaved);
 $('#editSaved').onclick = () => showStep(0);
-$('#newSurvey').onclick = () => {
+$('#newSurvey').onclick = async () => {
   const keepSurveyor = state.surveyor || localStorage.getItem(STORAGE_SURVEYOR) || '';
-  state = keepSurveyor ? { surveyor: keepSurveyor } : {};
+  const next = await fetchNextPoleId();
+  state = keepSurveyor ? { surveyor: keepSurveyor, poleId: next.poleId, poleNumberPresent: 'yes' } : { poleId: next.poleId, poleNumberPresent: 'yes' };
   record = null;
   lastSaved = null;
+  updateNextPolePreview(next.poleId);
   updateRecordBadge();
   $('#gpsStatus').textContent = 'GPS கிடைக்காவிட்டாலும் தொடரலாம்.';
+  if ($('#quickSurveyStatus')) $('#quickSurveyStatus').textContent = 'Click to auto-capture GPS, fill Street / Area / Village / Pincode / District & increment Pole ID';
+  if ($('#quickGpsInline')) $('#quickGpsInline').textContent = '';
   document.activeElement?.blur();
   showStep(0);
+};
+
+function parseEcpoNumber(val) {
+  const m = String(val || '').trim().match(/^ecpo-(\d+)$/i);
+  return m ? Number(m[1]) : 0;
+}
+
+function getLocalMaxEcpo() {
+  let maxNum = Number(localStorage.getItem(STORAGE_ECPO_NUM) || 0);
+  readRecords().forEach(r => {
+    const n = parseEcpoNumber(r?.answers?.poleId);
+    if (n > maxNum) maxNum = n;
+  });
+  return maxNum;
+}
+
+function bumpLocalEcpo(poleId) {
+  const n = parseEcpoNumber(poleId);
+  if (n > Number(localStorage.getItem(STORAGE_ECPO_NUM) || 0)) {
+    localStorage.setItem(STORAGE_ECPO_NUM, String(n));
+  }
+}
+
+async function fetchNextPoleId() {
+  let nextNum = getLocalMaxEcpo() + 1;
+  try {
+    if (isAppsScriptEnv()) {
+      const r = await new Promise((resolve, reject) => {
+        google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getNextPoleNumber();
+      });
+      if (r && r.nextNumber) nextNum = Math.max(nextNum, Number(r.nextNumber));
+    } else {
+      const base = getEndpointUrl();
+      const url = base.includes('/api/survey') ? base.replace('/api/survey', '/api/next-pole') : (base + (base.includes('?') ? '&' : '?') + 'action=nextPoleNumber');
+      const r = await fetch(url);
+      const j = await r.json();
+      if (r.ok && j.ok && j.nextNumber) nextNum = Math.max(nextNum, Number(j.nextNumber));
+    }
+  } catch {}
+  return { number: nextNum, poleId: 'ecpo-' + nextNum };
+}
+
+function updateNextPolePreview(customCode) {
+  const el = $('#nextPolePreview');
+  if (el) el.textContent = customCode || ('ecpo-' + (getLocalMaxEcpo() + 1));
+}
+
+function matchDistrictName(rawDistrict) {
+  const clean = String(rawDistrict || '').replace(/\s+district$/i, '').trim();
+  if (!clean) return '';
+  const found = districts.find(d => d.toLowerCase() === clean.toLowerCase() || clean.toLowerCase().includes(d.toLowerCase()));
+  if (found) return found;
+  // Ensure custom district/city is selectable if not in TN 38 list
+  const sel = $('#district');
+  if (sel && ![...sel.options].some(o => o.value === clean)) {
+    const o = document.createElement('option');
+    o.value = o.textContent = clean;
+    sel.append(o);
+  }
+  return clean;
+}
+
+async function reverseGeocodeAndFill(lat, lng) {
+  const url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng) + '&addressdetails=1';
+  const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+  if (!res.ok) throw new Error('Geocoder HTTP ' + res.status);
+  const data = await res.json();
+  const addr = data.address || {};
+  const street = addr.road || addr.pedestrian || addr.residential || addr.hamlet || addr.suburb || '';
+  const area = addr.neighbourhood || addr.suburb || addr.quarter || addr.city_district || '';
+  const village = addr.village || addr.town || addr.city || addr.municipality || addr.county || '';
+  const pincode = addr.postcode || '';
+  const district = matchDistrictName(addr.state_district || addr.county || addr.city || '');
+  if (street) state.street = street;
+  if (area) state.area = area;
+  if (village) state.village = village;
+  if (pincode) state.pincode = pincode;
+  if (district) state.district = district;
+  renderState();
+  return { street, area, village, pincode, district };
+}
+
+function captureGpsCoords() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('GPS unavailable on this browser/device'));
+    navigator.geolocation.getCurrentPosition(pos => {
+      const c = pos.coords;
+      resolve({
+        lat: c.latitude.toFixed(6),
+        lng: c.longitude.toFixed(6),
+        accuracy: c.accuracy.toFixed(1)
+      });
+    }, () => reject(new Error('GPS permission denied or location unavailable')), {
+      enableHighAccuracy: true, timeout: 12000, maximumAge: 0
+    });
+  });
+}
+
+async function runQuickSurvey() {
+  const statusEl = $('#quickSurveyStatus');
+  const inlineEl = $('#quickGpsInline');
+  showStep(0);
+  if (statusEl) statusEl.textContent = 'Capturing current location & generating ecpo-N…';
+  if (inlineEl) inlineEl.textContent = 'Locating…';
+
+  // Ensure poleId is assigned ecpo-1, ecpo-2, ecpo-3...
+  if (!state.poleId || /^ecpo-\d+$/i.test(state.poleId)) {
+    const next = await fetchNextPoleId();
+    state.poleId = next.poleId;
+    delete state.noPoleId;
+    state.poleNumberPresent = 'yes';
+    updateNextPolePreview(next.poleId);
+  }
+  renderState();
+
+  try {
+    const gps = await captureGpsCoords();
+    Object.assign(state, { lat: gps.lat, lng: gps.lng, accuracy: gps.accuracy, locationSource: 'GPS' });
+    $('#gpsStatus').textContent = 'GPS captured · Accuracy ±' + gps.accuracy + ' m';
+    renderState();
+    if (statusEl) statusEl.textContent = 'GPS saved (' + gps.lat + ', ' + gps.lng + '). Detecting Street, Area, Village, Pincode, District…';
+
+    try {
+      const addr = await reverseGeocodeAndFill(gps.lat, gps.lng);
+      const summary = [addr.street, addr.area, addr.village, addr.pincode, addr.district].filter(Boolean).join(', ');
+      if (statusEl) statusEl.textContent = 'Auto-filled (' + state.poleId + '): ' + (summary || 'Coordinates saved') + ' — Edit any field below.';
+      if (inlineEl) inlineEl.textContent = '✓ ' + state.poleId + ' · GPS & Address ready';
+      toast('Quick Survey ready: ' + state.poleId + ' + Location auto-filled!');
+    } catch {
+      if (statusEl) statusEl.textContent = 'GPS saved (' + gps.lat + ', ' + gps.lng + '). Address lookup offline — enter fields manually.';
+      if (inlineEl) inlineEl.textContent = '✓ GPS saved (' + state.poleId + ')';
+      toast('GPS & ' + state.poleId + ' saved!');
+    }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = err.message + '. Auto Pole ID ' + state.poleId + ' assigned; enter fields manually.';
+    if (inlineEl) inlineEl.textContent = 'Pole ID: ' + state.poleId;
+    toast(err.message);
+  }
+}
+
+$('#quickSurveyBtn').onclick = runQuickSurvey;
+$('#quickSurveyCardBtn').onclick = runQuickSurvey;
+$('#quickSubmitBtn').onclick = submit;
+
+function buildFallbackQrText(rec) {
+  const a = rec.answers || {};
+  return [
+    'NELTECH ELECTRIC POLE',
+    'Pole: ' + (a.poleId || rec.id),
+    'Survey ID: ' + rec.id,
+    'Sheet Row: #' + (rec.rowNumber || 'Pending'),
+    'Type: ' + (a.poleType || '-'),
+    'Condition: ' + (a.condition || '-'),
+    'Street: ' + (a.street || '-'),
+    'Area: ' + (a.area || '-'),
+    'Village: ' + (a.village || '-'),
+    'Pincode: ' + (a.pincode || '-'),
+    'District: ' + (a.district || '-'),
+    'GPS: ' + ((a.lat && a.lng) ? (a.lat + ',' + a.lng) : '-'),
+    'Surveyor: ' + (a.surveyor || getActiveSurveyor()),
+    'Sheet: ' + (rec.sheetRowUrl || SPREADSHEET_BASE_URL)
+  ].join('\n');
+}
+
+function renderSuccessQr(rec, res = null) {
+  const qrText = (res && res.qrData) || rec.qrData || buildFallbackQrText(rec);
+  const canvas = $('#successQrCanvas');
+  if (typeof renderQrCanvas === 'function' && canvas) {
+    renderQrCanvas(canvas, qrText, 220);
+  }
+  $('#successQrText').textContent = qrText;
+  $('#successQrBox').dataset.qrText = qrText;
+  $('#successQrBox').dataset.poleName = rec.answers?.poleId || rec.id;
+}
+
+$('#downloadQrBtn').onclick = () => {
+  const canvas = $('#successQrCanvas');
+  if (!canvas) return;
+  const a = document.createElement('a');
+  a.href = canvas.toDataURL('image/png');
+  a.download = ($('#successQrBox').dataset.poleName || 'electric-pole') + '-qr.png';
+  a.click();
+  toast('QR PNG downloaded');
+};
+
+$('#copyQrBtn').onclick = async () => {
+  const text = $('#successQrBox').dataset.qrText || '';
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('QR details copied');
+  } catch {
+    toast('Select text in box to copy');
+  }
 };
 
 $('#gpsBtn').onclick = () => {
   if (!navigator.geolocation) { $('#gpsStatus').textContent = 'GPS unavailable. Enter coordinates manually or skip.'; return; }
   $('#gpsBtn').disabled = true;
   $('#gpsStatus').textContent = 'Waiting for GPS permission / position…';
-  navigator.geolocation.getCurrentPosition(pos => {
+  navigator.geolocation.getCurrentPosition(async pos => {
     const c = pos.coords;
-    Object.assign(state, { lat: c.latitude.toFixed(6), lng: c.longitude.toFixed(6), accuracy: c.accuracy.toFixed(1), locationSource: 'GPS' });
+    const lat = c.latitude.toFixed(6), lng = c.longitude.toFixed(6);
+    Object.assign(state, { lat, lng, accuracy: c.accuracy.toFixed(1), locationSource: 'GPS' });
     $('#gpsBtn').disabled = false;
     $('#gpsStatus').textContent = 'GPS captured · Accuracy ±' + c.accuracy.toFixed(1) + ' m';
     renderState();
+    try {
+      await reverseGeocodeAndFill(lat, lng);
+      toast('GPS & Address fields auto-filled!');
+    } catch {}
   }, () => {
     $('#gpsBtn').disabled = false;
     $('#gpsStatus').textContent = 'GPS unavailable or permission denied. Manual entry and Skip are available.';
@@ -635,6 +868,12 @@ async function syncPendingRecords() {
       r.synced = true;
       r.rowNumber = res.rowNumber;
       r.folderUrl = res.folderUrl || '';
+      r.sheetRowUrl = res.sheetRowUrl || '';
+      r.qrData = res.qrData || '';
+      if (res.poleId && !r.answers.noPoleId) {
+        r.answers.poleId = res.poleId;
+        bumpLocalEcpo(res.poleId);
+      }
       photos.forEach(([k]) => {
         if (r.answers['photo_' + k] && res.photoUrls && res.photoUrls[k]) {
           r.answers['photo_' + k].driveUrl = res.photoUrls[k];
@@ -687,7 +926,14 @@ function openHistory() {
       showStep(rec.step || 0);
       toast('Saved survey opened');
     };
-    row.append(label, b);
+    const qrBtn = document.createElement('button');
+    qrBtn.className = 'btn soft';
+    qrBtn.textContent = 'QR';
+    qrBtn.onclick = () => {
+      $('#historyDialog').classList.remove('open');
+      showSuccessScreen(rec, !!rec.synced, rec.synced ? null : 'Pending Sync');
+    };
+    row.append(label, qrBtn, b);
     list.append(row);
   });
   $('#historyDialog').classList.add('open');
@@ -881,5 +1127,17 @@ $('#placeOrderBtn').onclick = async () => {
 if (!state.surveyor && localStorage.getItem(STORAGE_SURVEYOR)) {
   state.surveyor = localStorage.getItem(STORAGE_SURVEYOR);
 }
+if (!state.poleId && !state.noPoleId) {
+  state.poleId = 'ecpo-' + (getLocalMaxEcpo() + 1);
+  state.poleNumberPresent = 'yes';
+}
+updateNextPolePreview(state.poleId);
 renderGiftWalletButton();
 showStep(0, false);
+fetchNextPoleId().then(next => {
+  if (!record && (!state.poleId || /^ecpo-\d+$/i.test(state.poleId))) {
+    state.poleId = next.poleId;
+    updateNextPolePreview(next.poleId);
+    renderState();
+  }
+}).catch(() => {});
