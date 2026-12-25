@@ -323,24 +323,23 @@ fun MainScreen(
           modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 6.dp, vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(5.dp)
+          horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
           Image(
             painter = painterResource(id = R.drawable.epo_app_logo),
             contentDescription = s.appTitle,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(28.dp).clip(CircleShape)
+            modifier = Modifier.size(24.dp).clip(CircleShape)
           )
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text = s.appTitle,
               color = Color.White,
               fontWeight = FontWeight.ExtraBold,
-              fontSize = 14.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
+              fontSize = 13.sp,
+              maxLines = 1
             )
             Text(
               text = s.appSubtitle,
@@ -361,7 +360,7 @@ fun MainScreen(
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 10.sp,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
                 maxLines = 1
               )
             }
@@ -374,8 +373,8 @@ fun MainScreen(
                 Text(
                   "👤",
                   color = if (showProfileScreen) NelInk else Color.White,
-                  fontSize = 11.sp,
-                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                  fontSize = 10.sp,
+                  modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp)
                 )
               }
             }
@@ -396,7 +395,7 @@ fun MainScreen(
                   color = Color.White,
                   fontSize = 10.sp,
                   fontWeight = FontWeight.Bold,
-                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                  modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
                   maxLines = 1
                 )
               }
@@ -411,7 +410,7 @@ fun MainScreen(
                 color = Color.White.copy(alpha = 0.16f),
                 shape = RoundedCornerShape(999.dp)
               ) {
-                Text("🔔 $unread", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp), maxLines = 1)
+                Text("🔔 $unread", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp), maxLines = 1)
               }
             }
             if (activeSession != null) {
@@ -423,7 +422,7 @@ fun MainScreen(
                 color = Color.White.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(999.dp)
               ) {
-                Text(s.logout, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp), maxLines = 1)
+                Text(s.logout, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp), maxLines = 1)
               }
             }
           }
