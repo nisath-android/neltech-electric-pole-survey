@@ -11,8 +11,8 @@ android {
     applicationId = "com.neltech.polesurvey"
     minSdk = 24
     targetSdk = 36
-    versionCode = 14
-    versionName = "2.9.4"
+    versionCode = 15
+    versionName = "3.0.0"
   }
 
   buildTypes {
@@ -87,4 +87,8 @@ dependencies {
 
   // Google Play Services Location for 1-tap in-app GPS enable dialog
   implementation("com.google.android.gms:play-services-location:21.3.0")
+
+  // QR Code PNG generator/decoder (ZXing core) + Google Play Services Code Scanner
+  implementation("com.google.zxing:core:3.5.3")
+  implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 }

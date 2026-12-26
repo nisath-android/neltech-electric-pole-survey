@@ -538,6 +538,8 @@ class SurveyRepository(private val context: Context) {
     val duplicate: Boolean = false,
     val unpublished: Boolean = false,
     val poleId: String = "",
+    val fiveDigitCode: String = "",
+    val qrPayload: String = "",
     val nextPoleId: String = "",
     val giftAwarded: Double = 0.0,
     val spinAvailable: Boolean = false,
@@ -588,11 +590,32 @@ class SurveyRepository(private val context: Context) {
       duplicate = json.optBoolean("duplicate", false),
       unpublished = json.optBoolean("unpublished", false),
       poleId = json.optString("poleId"),
+      fiveDigitCode = json.optString("fiveDigitCode"),
+      qrPayload = json.optString("qrPayload"),
       nextPoleId = json.optString("nextPoleId"),
       giftAwarded = json.optDouble("giftAwarded", 0.0),
       spinAvailable = json.optBoolean("spinAvailable", true),
       error = json.optString("error")
     )
+  }
+
+  suspend fun uploadSurveyQrImage(
+    surveyId: String,
+    poleId: String,
+    fiveDigitCode: String,
+    qrData: String,
+    imageBase64: String
+  ): String = withContext(Dispatchers.IO) {
+    val body = JSONObject().apply {
+      put("surveyId", surveyId)
+      put("poleId", poleId)
+      put("fiveDigitCode", fiveDigitCode)
+      put("qrData", qrData)
+      put("imageBase64", imageBase64)
+    }
+    val json = JSONObject(httpPost("$apiBase/survey/qr-upload", body.toString()))
+    if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "QR upload failed"))
+    json.optString("driveUrl")
   }
 
   private fun todayIstDate(): String {

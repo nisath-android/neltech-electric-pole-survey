@@ -65,6 +65,7 @@ export default {
       }
 
       const routeActionMap = {
+        '/api/survey/qr-upload': 'uploadSurveyQr',
         '/api/login': 'loginSurveyor',
         '/api/profile': 'updateProfile',
         '/api/gift/spin': 'spinGiftReward',

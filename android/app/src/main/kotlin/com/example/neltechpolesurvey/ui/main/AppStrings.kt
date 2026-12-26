@@ -237,7 +237,20 @@ data class UiStrings(
   val dualFreqLabel: String,
   val movementLabel: String,
   val movingWord: String,
-  val stationaryWord: String
+  val stationaryWord: String,
+  val qrScanBtn: String,
+  val qrScanGalleryBtn: String,
+  val qrGeneratedTitle: String,
+  val qrCode5Label: String,
+  val qrUploadingMsg: String,
+  val qrSavedDriveMsg: String,
+  val qrUploadFailedMsg: String,
+  val qrDistanceTitle: String,
+  val qrDistanceFromYou: String,
+  val qrSpeakAgainBtn: String,
+  val qrViewOnMapBtn: String,
+  val qrInvalidMsg: String,
+  val qrLocatingForDistMsg: String
 ) {
   fun poleName(pt: PoleType): String = when (pt) {
     PoleType.CONCRETE -> if (isTamil) "கான்கிரீட் மின்கம்பம்" else "Concrete Pole"
@@ -517,7 +530,20 @@ object AppStrings {
     dualFreqLabel = "Dual-Frequency",
     movementLabel = "Movement",
     movingWord = "Moving",
-    stationaryWord = "Stationary"
+    stationaryWord = "Stationary",
+    qrScanBtn = "Scan QR",
+    qrScanGalleryBtn = "From Gallery",
+    qrGeneratedTitle = "Pole QR Generated",
+    qrCode5Label = "5-Digit Code",
+    qrUploadingMsg = "Saving QR image to Drive & Sheet...",
+    qrSavedDriveMsg = "QR saved to Drive & Spreadsheet!",
+    qrUploadFailedMsg = "Saved locally — Drive upload pending",
+    qrDistanceTitle = "QR Pole Distance",
+    qrDistanceFromYou = "away from your current location",
+    qrSpeakAgainBtn = "Speak Distance",
+    qrViewOnMapBtn = "Show on Map",
+    qrInvalidMsg = "Invalid Pole QR Code — no location found.",
+    qrLocatingForDistMsg = "Getting your current GPS to measure distance..."
   )
 
   private val tamil = UiStrings(
@@ -751,7 +777,20 @@ object AppStrings {
     dualFreqLabel = "இரட்டை அலைவரிசை",
     movementLabel = "இயக்கம்",
     movingWord = "நடக்கிறது",
-    stationaryWord = "நிலையாக"
+    stationaryWord = "நிலையாக",
+    qrScanBtn = "QR ஸ்கேன்",
+    qrScanGalleryBtn = "கேலரியில் இருந்து",
+    qrGeneratedTitle = "மின்கம்ப QR தயார்",
+    qrCode5Label = "5-இலக்க எண்",
+    qrUploadingMsg = "QR படம் Drive & Sheet-இல் சேமிக்கப்படுகிறது...",
+    qrSavedDriveMsg = "QR படம் Drive & Sheet-இல் சேமிக்கப்பட்டது!",
+    qrUploadFailedMsg = "உள்ளூரில் சேமித்தது — இணையம் வந்ததும் Drive இணையும்",
+    qrDistanceTitle = "QR மின்கம்ப தூரம்",
+    qrDistanceFromYou = "உங்கள் தற்போதைய இடத்திலிருந்து தூரம்",
+    qrSpeakAgainBtn = "மீண்டும் சொல்லு",
+    qrViewOnMapBtn = "வரைபடத்தில் பார்",
+    qrInvalidMsg = "செல்லாத QR குறியீடு — இடம் இதில் இல்லை.",
+    qrLocatingForDistMsg = "தூரத்தைக் கணக்கிட உங்கள் GPS இடம் எடுக்கப்படுகிறது..."
   )
 
   fun forLang(lang: String): UiStrings = if (lang == "ta") tamil else english

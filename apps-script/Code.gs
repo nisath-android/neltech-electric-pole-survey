@@ -14,6 +14,7 @@
 
 const CONFIG = {
   SPREADSHEET_ID: '189tQcG8aax78dRjsFhjVzHftUkYSn0N5wgCc4UVKMsU',
+  DRIVE_FOLDER_ID: '1kvyeYnT4z9Up2Kn2lD1tsz9N7JKA651v',
   SURVEY_SHEET: 'Electric Pole Surveys',
   SURVEYOR_SHEET: 'Surveyors',
   GIFT_SHEET: 'Gift',
@@ -185,6 +186,9 @@ function doPost(e) {
     if (action === 'adminPollEmails') {
       assertAdminPin_(payload.adminPin);
       return jsonResponse_(pollGiftOrderEmails());
+    }
+    if (action === 'uploadSurveyQr') {
+      return jsonResponse_(uploadSurveyQrImage_(payload));
     }
 
     return jsonResponse_(saveSurvey(payload));
@@ -691,12 +695,18 @@ function saveSurvey(payload) {
     if (existingRow > 1) {
       const existingPole = sanitizeText_(sheet.getRange(existingRow, 16).getValue());
       const existingGift = Number(sheet.getRange(existingRow, 4).getValue() || 0);
+      const existingQrRaw = sanitizeText_(sheet.getRange(existingRow, 45).getValue());
+      let existingCode5 = '';
+      const cm = existingQrRaw.match(/"code5"\s*:\s*"?(\d{5})"?/);
+      if (cm) existingCode5 = cm[1];
+      if (!existingCode5) existingCode5 = allocateUniqueFiveDigitCode_(sheet);
       const wallet = computeGiftWallet_(surveyorId, surveyorName);
       return {
         ok: true,
         alreadySynced: true,
         id: id,
         poleId: existingPole,
+        fiveDigitCode: existingCode5,
         poleType: poleTypeLabel,
         giftAwarded: existingGift,
         giftBalance: wallet.availableBalance,
@@ -719,6 +729,7 @@ function saveSurvey(payload) {
     }
 
     const allocated = allocateNextPoleCode_(sheet);
+    const fiveDigitCode = allocateUniqueFiveDigitCode_(sheet);
     const nowIso = new Date().toISOString();
     const createdAt = sanitizeText_(payload.createdAt) || nowIso;
     const accuracy = sanitizeText_(answers.accuracy);
@@ -760,6 +771,17 @@ function saveSurvey(payload) {
     row[21] = hybridFlag ? 'HYBRID_KALMAN' : (locProvider || 'GPS');
     row[22] = 'https://www.openstreetmap.org/?mlat=' + lat.toFixed(6) + '&mlon=' + lng.toFixed(6) + '#map=19/' + lat.toFixed(6) + '/' + lng.toFixed(6);
     row[23] = poleTypeLabel;
+    row[39] = 'https://drive.google.com/drive/folders/' + CONFIG.DRIVE_FOLDER_ID;
+    const qrUrl = 'https://neltech-electric-pole-survey.neltech2021.workers.dev/?qr=1&pole=' +
+      encodeURIComponent(allocated.poleId) + '&code=' + encodeURIComponent(fiveDigitCode) +
+      '&lat=' + lat.toFixed(6) + '&lng=' + lng.toFixed(6);
+    row[44] = JSON.stringify({
+      pole: allocated.poleId,
+      code5: fiveDigitCode,
+      lat: lat.toFixed(6),
+      lng: lng.toFixed(6),
+      qrUrl: qrUrl
+    });
     row[46] = surveyorId;
     row[47] = stepCount;
     row[48] = stepDelta;
@@ -795,6 +817,8 @@ function saveSurvey(payload) {
       ok: true,
       id: id,
       poleId: allocated.poleId,
+      fiveDigitCode: fiveDigitCode,
+      qrPayload: qrUrl,
       nextPoleId: nextAfter.poleId,
       poleType: normalizedType,
       poleTypeLabel: poleTypeLabel,
@@ -2395,4 +2419,120 @@ function extractProductNameFromSlug_(u) {
     }
   } catch (ignore) {}
   return '';
+}
+
+/* ==================== UNIQUE 5-DIGIT CODE & DRIVE QR UPLOAD ==================== */
+
+function allocateUniqueFiveDigitCode_(sheet) {
+  const used = {};
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    const qrVals = sheet.getRange(2, 45, lastRow - 1, 1).getValues();
+    for (let i = 0; i < qrVals.length; i++) {
+      const raw = sanitizeText_(qrVals[i][0]);
+      if (!raw) continue;
+      const m = raw.match(/"code5"\s*:\s*"?(\d{5})"?/) || raw.match(/\b(\d{5})\b/);
+      if (m) used[m[1]] = true;
+    }
+  }
+  const props = PropertiesService.getScriptProperties();
+  const recentRaw = sanitizeText_(props.getProperty('RECENT_5DIGIT_CODES'));
+  if (recentRaw) {
+    recentRaw.split(',').forEach(function(c) {
+      const clean = c.trim();
+      if (/^\d{5}$/.test(clean)) used[clean] = true;
+    });
+  }
+
+  let candidate = '';
+  for (let tries = 0; tries < 250; tries++) {
+    const n = Math.floor(10000 + Math.random() * 90000);
+    const s = String(n);
+    if (!used[s]) {
+      candidate = s;
+      break;
+    }
+  }
+  if (!candidate) {
+    for (let n = 10000; n <= 99999; n++) {
+      const s = String(n);
+      if (!used[s]) { candidate = s; break; }
+    }
+  }
+  const nextRecent = (recentRaw ? recentRaw.split(',') : []).filter(function(x) { return /^\d{5}$/.test(x); });
+  nextRecent.push(candidate);
+  props.setProperty('RECENT_5DIGIT_CODES', nextRecent.slice(-150).join(','));
+  return candidate;
+}
+
+function getOrCreateSurveyDriveFolder_() {
+  if (CONFIG.DRIVE_FOLDER_ID) {
+    try {
+      return DriveApp.getFolderById(CONFIG.DRIVE_FOLDER_ID);
+    } catch (ignore) {}
+  }
+  const it = DriveApp.getFoldersByName('Neltech Survey');
+  if (it.hasNext()) return it.next();
+  return DriveApp.createFolder('Neltech Survey');
+}
+
+function uploadSurveyQrImage_(payload) {
+  const surveyId = sanitizeText_(payload.surveyId || payload.id);
+  const poleId = sanitizeText_(payload.poleId) || 'ecpo';
+  const code5 = sanitizeText_(payload.fiveDigitCode || payload.code5);
+  const qrData = sanitizeText_(payload.qrData);
+  let b64 = sanitizeText_(payload.imageBase64);
+  if (!b64) throw new Error('QR image data is empty');
+  const commaIdx = b64.indexOf(',');
+  if (commaIdx !== -1) b64 = b64.slice(commaIdx + 1);
+
+  const bytes = Utilities.base64Decode(b64);
+  const safeName = (poleId + (code5 ? '_' + code5 : '') + '_QR.png').replace(/[^A-Za-z0-9_.-]+/g, '_');
+  const blob = Utilities.newBlob(bytes, 'image/png', safeName);
+
+  const folder = getOrCreateSurveyDriveFolder_();
+  const file = folder.createFile(blob);
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (ignore) {}
+
+  const fileUrl = file.getUrl();
+  const folderUrl = folder.getUrl();
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getSurveySheet_();
+    let rowNum = surveyId ? findRowBySurveyId_(sheet, surveyId) : -1;
+    if (rowNum <= 1 && poleId) {
+      const lastRow = sheet.getLastRow();
+      if (lastRow >= 2) {
+        const poleVals = sheet.getRange(2, 16, lastRow - 1, 1).getValues();
+        for (let i = poleVals.length - 1; i >= 0; i--) {
+          if (sanitizeText_(poleVals[i][0]).toLowerCase() === poleId.toLowerCase()) {
+            rowNum = i + 2;
+            break;
+          }
+        }
+      }
+    }
+    if (rowNum > 1) {
+      sheet.getRange(rowNum, 40).setValue(folderUrl);
+      if (qrData) sheet.getRange(rowNum, 45).setValue(qrData);
+      sheet.getRange(rowNum, 46).setValue(fileUrl);
+      SpreadsheetApp.flush();
+    }
+  } finally {
+    lock.releaseLock();
+  }
+
+  return {
+    ok: true,
+    surveyId: surveyId,
+    poleId: poleId,
+    fiveDigitCode: code5,
+    fileId: file.getId(),
+    driveUrl: fileUrl,
+    folderUrl: folderUrl
+  };
 }

@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 import android.widget.RemoteViews
 import androidx.compose.runtime.getValue
@@ -25,10 +26,12 @@ import com.example.neltechpolesurvey.data.DeliveryAddressBook
 import com.neltech.polesurvey.BuildConfig
 import com.example.neltechpolesurvey.data.FastLocationFix
 import com.example.neltechpolesurvey.data.GiftOrderItem
+import com.example.neltechpolesurvey.data.HybridLocationMath
 import com.example.neltechpolesurvey.data.MapPoleMarker
 import com.example.neltechpolesurvey.data.NearbyPoleMatch
 import com.example.neltechpolesurvey.data.OfflinePendingSurvey
 import com.example.neltechpolesurvey.data.PoleType
+import com.example.neltechpolesurvey.data.QrCodeHelper
 import com.example.neltechpolesurvey.data.StepSensorSnapshot
 import com.example.neltechpolesurvey.data.SurveyHistoryItem
 import com.example.neltechpolesurvey.data.SurveyRepository
@@ -40,6 +43,31 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+
+data class GeneratedQrUiState(
+  val surveyId: String,
+  val poleId: String,
+  val fiveDigitCode: String,
+  val lat: Double,
+  val lng: Double,
+  val bitmap: Bitmap,
+  val isUploading: Boolean = true,
+  val driveSaved: Boolean = false,
+  val driveUrl: String = "",
+  val uploadError: String = ""
+)
+
+data class ScannedQrDistanceState(
+  val poleId: String,
+  val fiveDigitCode: String,
+  val qrLat: Double,
+  val qrLng: Double,
+  val myLat: Double? = null,
+  val myLng: Double? = null,
+  val distanceMeters: Double? = null,
+  val isLocating: Boolean = true,
+  val error: String = ""
+)
 
 class MainScreenViewModel(
   private val appContext: Context,
@@ -100,6 +128,14 @@ class MainScreenViewModel(
 
   var spinUsedToday by mutableStateOf(session?.let { repo.isSpinUsedTodayLocal(it) } ?: false)
     private set
+
+  var generatedQrState by mutableStateOf<GeneratedQrUiState?>(null)
+    private set
+
+  var scannedQrState by mutableStateOf<ScannedQrDistanceState?>(null)
+    private set
+
+  private var spinPendingAfterQr = false
 
   var voiceGuidanceEnabled by mutableStateOf(true)
     private set
@@ -272,6 +308,58 @@ class MainScreenViewModel(
   fun dismissSpinWheel() {
     showSpinWheelDialog = false
     pendingSpinSurveyId = null
+  }
+
+  fun dismissGeneratedQr() {
+    generatedQrState = null
+    if (spinPendingAfterQr) {
+      spinPendingAfterQr = false
+      showSpinWheelDialog = true
+    }
+  }
+
+  fun handleScannedQrText(rawText: String): Boolean {
+    val parsed = QrCodeHelper.parseQrPayload(rawText)
+    if (parsed == null) {
+      toastMessage = t("Invalid Pole QR Code — no location found.", "செல்லாத மின்கம்ப QR குறியீடு — இடம் இதில் இல்லை.")
+      return false
+    }
+    val cur = currentFix
+    val dist = if (cur != null) {
+      HybridLocationMath.haversineMeters(parsed.lat, parsed.lng, cur.lat, cur.lng)
+    } else null
+    scannedQrState = ScannedQrDistanceState(
+      poleId = parsed.poleId,
+      fiveDigitCode = parsed.fiveDigitCode,
+      qrLat = parsed.lat,
+      qrLng = parsed.lng,
+      myLat = cur?.lat,
+      myLng = cur?.lng,
+      distanceMeters = dist,
+      isLocating = true
+    )
+    return true
+  }
+
+  fun updateScannedQrWithLocation(fix: FastLocationFix) {
+    val cur = scannedQrState ?: return
+    val dist = HybridLocationMath.haversineMeters(cur.qrLat, cur.qrLng, fix.lat, fix.lng)
+    scannedQrState = cur.copy(
+      myLat = fix.lat,
+      myLng = fix.lng,
+      distanceMeters = dist,
+      isLocating = false,
+      error = ""
+    )
+  }
+
+  fun failScannedQrLocation(err: String) {
+    val cur = scannedQrState ?: return
+    scannedQrState = cur.copy(isLocating = false, error = err)
+  }
+
+  fun dismissScannedQr() {
+    scannedQrState = null
   }
 
   fun submitSpinReward(rewardInr: Double, onDone: (Double) -> Unit = {}) {
@@ -685,16 +773,38 @@ class MainScreenViewModel(
         }
         lastSubmittedSteps = stepSnapshot.totalSteps
         if (out.nextPoleId.isNotBlank()) nextPoleSerial = out.nextPoleId
+        val code5 = out.fiveDigitCode.ifBlank { (10000..99999).random().toString() }
+        val qrContent = out.qrPayload.ifBlank { QrCodeHelper.buildQrContent(out.poleId, code5, fix.lat, fix.lng) }
+        val qrBmp = QrCodeHelper.generateLabeledQrBitmap(out.poleId, code5, fix.lat, fix.lng)
         val canSpin = out.spinAvailable && !spinUsedToday && !repo.isSpinUsedTodayLocal(s)
-        if (canSpin) {
-          toastMessage = t(
-            "${out.poleId} Saved! Spin the wheel for your gift!",
-            "${out.poleId} சேமிக்கப்பட்டது! பரிசுக்கு சக்கரத்தை சுழற்றுங்கள்!"
-          )
-          pendingSpinSurveyId = item.surveyId
-          showSpinWheelDialog = true
-        } else {
-          toastMessage = t("${out.poleId} Saved!", "${out.poleId} சேமிக்கப்பட்டது!")
+        spinPendingAfterQr = canSpin
+        if (canSpin) pendingSpinSurveyId = item.surveyId
+        generatedQrState = GeneratedQrUiState(
+          surveyId = item.surveyId,
+          poleId = out.poleId,
+          fiveDigitCode = code5,
+          lat = fix.lat,
+          lng = fix.lng,
+          bitmap = qrBmp,
+          isUploading = true
+        )
+        toastMessage = t(
+          "${out.poleId} Saved! QR #${code5} uploading to Drive...",
+          "${out.poleId} சேமிக்கப்பட்டது! QR #${code5} Drive-இல் சேமிக்கப்படுகிறது..."
+        )
+        val b64 = QrCodeHelper.bitmapToPngBase64(qrBmp)
+        viewModelScope.launch {
+          runCatching {
+            repo.uploadSurveyQrImage(item.surveyId, out.poleId, code5, qrContent, b64)
+          }.onSuccess { url ->
+            generatedQrState = generatedQrState?.let { st ->
+              if (st.surveyId == item.surveyId) st.copy(isUploading = false, driveSaved = true, driveUrl = url) else st
+            }
+          }.onFailure { err ->
+            generatedQrState = generatedQrState?.let { st ->
+              if (st.surveyId == item.surveyId) st.copy(isUploading = false, driveSaved = false, uploadError = err.message ?: "Upload failed") else st
+            }
+          }
         }
         resetFormAfterSubmit()
         refreshSurveyorDashboard(silent = true)
@@ -732,6 +842,12 @@ class MainScreenViewModel(
           val out = repo.submitSurvey(item, session?.email.orEmpty())
           if (out.ok) {
             synced++
+            val code5 = out.fiveDigitCode.ifBlank { (10000..99999).random().toString() }
+            val qrContent = out.qrPayload.ifBlank { QrCodeHelper.buildQrContent(out.poleId, code5, item.lat, item.lng) }
+            runCatching {
+              val bmp = QrCodeHelper.generateLabeledQrBitmap(out.poleId, code5, item.lat, item.lng)
+              repo.uploadSurveyQrImage(item.surveyId, out.poleId, code5, qrContent, QrCodeHelper.bitmapToPngBase64(bmp))
+            }
           } else if (out.unpublished) {
             remaining.add(item)
           } else if (!out.duplicate) {

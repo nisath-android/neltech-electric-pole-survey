@@ -3,6 +3,7 @@ package com.example.neltechpolesurvey.ui.main
 import com.example.neltechpolesurvey.data.ApkUpdater
 import com.example.neltechpolesurvey.data.HybridLocationMath
 import com.example.neltechpolesurvey.data.KalmanLocationFilter
+import com.example.neltechpolesurvey.data.QrCodeHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -53,5 +54,23 @@ class MainScreenViewModelTest {
     assertEquals(3, fused!!.sampleCount)
     assertTrue(fused.accuracyMeters <= 4.0f)
     assertTrue(HybridLocationMath.haversineMeters(11.108523, 77.341063, fused.lat, fused.lng) < 5.0)
+  }
+
+  @Test
+  fun qrPayloadParser_extractsJsonAndDistanceFormatting() {
+    val parsedJson = QrCodeHelper.parseQrPayload("""{"pole":"ecpo-144","code5":"15670","lat":11.073114,"lng":77.334782}""")
+    assertNotNull(parsedJson)
+    assertEquals("ecpo-144", parsedJson!!.poleId)
+    assertEquals("15670", parsedJson.fiveDigitCode)
+    assertEquals(11.073114, parsedJson.lat, 0.00001)
+    val parsedUrl = QrCodeHelper.parseQrPayload(
+      "https://neltech-electric-pole-survey.neltech2021.workers.dev/?qr=1&pole=ecpo-145&code=54321&lat=11.073114&lng=77.334782"
+    )
+    assertNotNull(parsedUrl)
+    assertEquals("ecpo-145", parsedUrl!!.poleId)
+    assertEquals("54321", parsedUrl.fiveDigitCode)
+    assertEquals(77.334782, parsedUrl.lng, 0.00001)
+    assertEquals("25.5 m", QrCodeHelper.formatDistance(25.5, isTamil = false))
+    assertEquals("1.50 km", QrCodeHelper.formatDistance(1500.0, isTamil = false))
   }
 }

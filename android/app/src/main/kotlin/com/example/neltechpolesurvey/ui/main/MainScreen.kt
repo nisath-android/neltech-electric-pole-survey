@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
@@ -93,6 +94,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -124,8 +126,13 @@ import com.example.neltechpolesurvey.data.FastLocationFetcher
 import com.example.neltechpolesurvey.data.GiftOrderItem
 import com.example.neltechpolesurvey.data.MapPoleMarker
 import com.example.neltechpolesurvey.data.PoleType
+import com.example.neltechpolesurvey.data.QrCodeHelper
 import com.example.neltechpolesurvey.data.StepSensorTracker
+import com.example.neltechpolesurvey.data.SurveyHistoryItem
 import com.example.neltechpolesurvey.data.SurveyRepository
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.example.neltechpolesurvey.ui.theme.NelBg
 import com.example.neltechpolesurvey.ui.theme.NelGoldAccent
 import com.example.neltechpolesurvey.ui.theme.NelGoldBg
@@ -327,6 +334,52 @@ fun MainScreen(
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ask.add(Manifest.permission.POST_NOTIFICATIONS)
       permLauncher.launch(ask.toTypedArray())
     }
+  }
+
+  val fetchLiveGpsForScannedQr: () -> Unit = {
+    FastLocationFetcher.fetchLocation(
+      context = context,
+      hybridEnabled = vm.hybridEngineEnabled,
+      isMoving = stepTracker.snapshot().isMoving,
+      onPreviewFix = { vm.updateScannedQrWithLocation(it) },
+      onFinalFix = { vm.updateScannedQrWithLocation(it) },
+      onError = { vm.failScannedQrLocation(it) }
+    )
+  }
+
+  val qrGalleryPicker = rememberLauncherForActivityResult(
+    ActivityResultContracts.GetContent()
+  ) { uri ->
+    if (uri != null) {
+      val decoded = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+          val bmp = BitmapFactory.decodeStream(stream)
+          if (bmp != null) QrCodeHelper.decodeQrFromBitmap(bmp) else null
+        }
+      }.getOrNull()
+      if (decoded.isNullOrBlank()) {
+        vm.showToast(s.qrInvalidMsg)
+      } else if (vm.handleScannedQrText(decoded)) {
+        fetchLiveGpsForScannedQr()
+      }
+    }
+  }
+
+  val launchQrScanner: () -> Unit = {
+    val opts = GmsBarcodeScannerOptions.Builder()
+      .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+      .enableAutoZoom()
+      .build()
+    GmsBarcodeScanning.getClient(context, opts).startScan()
+      .addOnSuccessListener { barcode ->
+        val raw = barcode.rawValue.orEmpty()
+        if (vm.handleScannedQrText(raw)) {
+          fetchLiveGpsForScannedQr()
+        }
+      }
+      .addOnFailureListener {
+        qrGalleryPicker.launch("image/*")
+      }
   }
 
   val activeSession = vm.session
@@ -568,6 +621,7 @@ fun MainScreen(
             vm = vm,
             s = s,
             onGetLocation = requestLocationAndSensors,
+            onScanQr = launchQrScanner,
             onOpenLocDetails = {
               vm.updateStepSnapshot(stepTracker.snapshot())
               showLocDetailsSheet = true
@@ -582,6 +636,7 @@ fun MainScreen(
             vm = vm,
             s = s,
             onOpenSpinWheel = { vm.openManualSpinWheel() },
+            onScanQr = launchQrScanner,
             onOpenHistory = { showHistorySheet = true },
             onOpenNotifs = {
               showNotifSheet = true
@@ -830,6 +885,38 @@ fun MainScreen(
     AppDisclaimerDialog(
       s = s,
       onAgree = { vm.dismissDisclaimer() }
+    )
+  }
+
+  vm.generatedQrState?.let { qrUi ->
+    GeneratedQrDialog(
+      s = s,
+      state = qrUi,
+      onDismiss = { vm.dismissGeneratedQr() }
+    )
+  }
+
+  vm.scannedQrState?.let { scanUi ->
+    QrDistanceResultDialog(
+      s = s,
+      state = scanUi,
+      voiceHelper = voiceHelper,
+      isTamil = vm.lang == "ta",
+      onPickGalleryQr = { qrGalleryPicker.launch("image/*") },
+      onViewOnMap = {
+        vm.focusHistoryPoleOnMap(
+          SurveyHistoryItem(
+            surveyId = "QR-${scanUi.poleId}",
+            poleId = scanUi.poleId,
+            poleType = "concrete",
+            address = "${s.qrCode5Label}: ${scanUi.fiveDigitCode}",
+            lat = scanUi.qrLat,
+            lng = scanUi.qrLng
+          )
+        )
+        vm.dismissScannedQr()
+      },
+      onDismiss = { vm.dismissScannedQr() }
     )
   }
 
@@ -1350,6 +1437,7 @@ private fun SurveyorQuickSurveyPage(
   vm: MainScreenViewModel,
   s: UiStrings,
   onGetLocation: () -> Unit,
+  onScanQr: () -> Unit,
   onOpenLocDetails: () -> Unit,
   onOpenEnquiry: () -> Unit,
   onBannerClick: () -> Unit
@@ -1403,6 +1491,20 @@ private fun SurveyorQuickSurveyPage(
     ) {
       StatusPill("${s.todayLabel}: ${dash?.todayPoles ?: 0} | ₹${"%.2f".format(dash?.todayGift ?: 0.0)}", NelMint, NelGreen)
       StatusPill("${s.serialLabel}: ${vm.nextPoleSerial}", NelMint, NelGreen)
+      Surface(
+        onClick = onScanQr,
+        color = NelGoldBg,
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, Color(0xFFE0C870))
+      ) {
+        Text(
+          text = "📷 ${s.qrScanBtn}",
+          color = NelGoldInk,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.ExtraBold,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+      }
       if (pendingCount > 0) {
         Surface(
           onClick = { vm.syncOfflineQueue(false) },
@@ -1781,6 +1883,7 @@ private fun SurveyorDashboardPage(
   vm: MainScreenViewModel,
   s: UiStrings,
   onOpenSpinWheel: () -> Unit,
+  onScanQr: () -> Unit,
   onOpenHistory: () -> Unit,
   onOpenNotifs: () -> Unit,
   onOpenEnquiry: () -> Unit,
@@ -1856,6 +1959,11 @@ private fun SurveyorDashboardPage(
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
             modifier = Modifier.heightIn(min = 42.dp)
           ) { Text("📜 ${s.historyBtn}", fontSize = 11.sp, textAlign = TextAlign.Center) }
+          OutlinedButton(
+            onClick = onScanQr,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 42.dp)
+          ) { Text("📷 ${s.qrScanBtn}", fontSize = 11.sp, textAlign = TextAlign.Center) }
           OutlinedButton(
             onClick = onOpenNotifs,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -3327,6 +3435,189 @@ private fun SpinWheelDialog(
           ) {
             Text(if (isAnimating) s.spinSpinningBtn else "🎯 ${s.spinBtn}", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
           }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun GeneratedQrDialog(
+  s: UiStrings,
+  state: GeneratedQrUiState,
+  onDismiss: () -> Unit
+) {
+  Dialog(onDismissRequest = onDismiss) {
+    Card(
+      colors = CardDefaults.cardColors(containerColor = Color.White),
+      shape = RoundedCornerShape(22.dp),
+      border = BorderStroke(1.5.dp, NelLine)
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Text("📱 ${s.qrGeneratedTitle}", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = NelGreen)
+        Text("${state.poleId} · ${s.qrCode5Label}: ${state.fiveDigitCode}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NelInk)
+        Text("${"%.6f".format(state.lat)}, ${"%.6f".format(state.lng)}", fontSize = 12.sp, color = NelMuted)
+
+        Image(
+          bitmap = state.bitmap.asImageBitmap(),
+          contentDescription = state.poleId,
+          modifier = Modifier
+            .size(220.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, NelLine, RoundedCornerShape(14.dp))
+        )
+
+        Surface(
+          color = when {
+            state.driveSaved -> NelMint
+            state.isUploading -> NelGoldBg
+            else -> Color(0xFFFFF0EE)
+          },
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(
+            modifier = Modifier.padding(10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            if (state.isUploading) {
+              CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = NelGoldInk)
+              Spacer(Modifier.width(8.dp))
+            }
+            Text(
+              text = when {
+                state.isUploading -> s.qrUploadingMsg
+                state.driveSaved -> "✓ ${s.qrSavedDriveMsg}"
+                else -> "⚠ ${s.qrUploadFailedMsg}"
+              },
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              color = when {
+                state.driveSaved -> NelGreen
+                state.isUploading -> NelGoldInk
+                else -> NelRed
+              },
+              textAlign = TextAlign.Center
+            )
+          }
+        }
+
+        Button(
+          onClick = onDismiss,
+          colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+        ) {
+          Text(s.spinCloseBtn, fontWeight = FontWeight.Bold)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun QrDistanceResultDialog(
+  s: UiStrings,
+  state: ScannedQrDistanceState,
+  voiceHelper: VoiceGuideHelper,
+  isTamil: Boolean,
+  onPickGalleryQr: () -> Unit,
+  onViewOnMap: () -> Unit,
+  onDismiss: () -> Unit
+) {
+  val distText = state.distanceMeters?.let { QrCodeHelper.formatDistance(it, isTamil) }
+  val speakSentence = state.distanceMeters?.let { d ->
+    val fmt = QrCodeHelper.formatDistance(d, isTamil)
+    if (isTamil) {
+      "மின்கம்பம் ${state.poleId} உங்கள் தற்போதைய இடத்திலிருந்து $fmt தூரத்தில் உள்ளது."
+    } else {
+      "Pole ${state.poleId} is $fmt away from your current location."
+    }
+  }
+
+  LaunchedEffect(state.distanceMeters, state.poleId) {
+    if (speakSentence != null && !state.isLocating) {
+      voiceHelper.speak(speakSentence, if (isTamil) "ta" else "en")
+    }
+  }
+
+  Dialog(onDismissRequest = onDismiss) {
+    Card(
+      colors = CardDefaults.cardColors(containerColor = Color.White),
+      shape = RoundedCornerShape(22.dp),
+      border = BorderStroke(1.5.dp, NelLine)
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Text("📏 ${s.qrDistanceTitle}", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = NelGreen)
+        Text(
+          text = "${state.poleId}" + if (state.fiveDigitCode.isNotBlank()) " · #${state.fiveDigitCode}" else "",
+          fontSize = 15.sp,
+          fontWeight = FontWeight.Bold,
+          color = NelInk
+        )
+
+        Surface(color = NelMint, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+          Column(
+            modifier = Modifier.padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+          ) {
+            if (distText != null) {
+              Text(distText, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = NelGreen)
+              Text(s.qrDistanceFromYou, fontSize = 12.sp, color = NelMuted, textAlign = TextAlign.Center)
+            } else {
+              CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = NelGreen)
+              Text(s.qrLocatingForDistMsg, fontSize = 12.sp, color = NelMuted, textAlign = TextAlign.Center)
+            }
+          }
+        }
+
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text("QR: ${"%.6f".format(state.qrLat)}, ${"%.6f".format(state.qrLng)}", fontSize = 11.sp, color = NelMuted)
+          if (state.myLat != null && state.myLng != null) {
+            Text("GPS: ${"%.6f".format(state.myLat)}, ${"%.6f".format(state.myLng)}", fontSize = 11.sp, color = NelMuted)
+          }
+          if (state.error.isNotBlank()) {
+            Text(state.error, fontSize = 11.sp, color = NelRed)
+          }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          if (speakSentence != null) {
+            OutlinedButton(
+              onClick = { voiceHelper.speak(speakSentence, if (isTamil) "ta" else "en") },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f)
+            ) { Text("🔊 ${s.qrSpeakAgainBtn}", fontSize = 11.sp, textAlign = TextAlign.Center) }
+          }
+          OutlinedButton(
+            onClick = onPickGalleryQr,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.weight(1f)
+          ) { Text("🖼 ${s.qrScanGalleryBtn}", fontSize = 11.sp, textAlign = TextAlign.Center) }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          Button(
+            onClick = onViewOnMap,
+            colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.weight(1f)
+          ) { Text("🗺 ${s.qrViewOnMapBtn}", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+          OutlinedButton(
+            onClick = onDismiss,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.weight(1f)
+          ) { Text(s.cancelBtn, fontSize = 12.sp) }
         }
       }
     }

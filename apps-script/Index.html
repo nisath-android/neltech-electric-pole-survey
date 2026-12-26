@@ -2643,8 +2643,46 @@ function closeSheet() {
 $('#sheetCloseBtn').onclick = closeSheet;
 $('#sheetBackdrop').onclick = e => { if (e.target === $('#sheetBackdrop')) closeSheet(); };
 
+function checkQrUrlDistanceLanding() {
+  try {
+    const qp = new URLSearchParams(location.search || '');
+    if (!qp.get('qr') && !qp.get('lat')) return;
+    const pole = qp.get('pole') || 'Pole';
+    const code = qp.get('code') || '';
+    const qLat = parseFloat(qp.get('lat'));
+    const qLng = parseFloat(qp.get('lng'));
+    if (isNaN(qLat) || isNaN(qLng)) return;
+    const title = '📏 ' + pole + (code ? ' · #' + code : '');
+    openSheet(title,
+      '<div id="qrWebDistBox" style="text-align:center;padding:12px;background:#eef8f2;border-radius:14px;margin-bottom:10px">' +
+        '<div style="font-size:13px;color:#54675D">QR Location: ' + qLat.toFixed(6) + ', ' + qLng.toFixed(6) + '</div>' +
+        '<div id="qrWebDistVal" style="font-size:24px;font-weight:800;color:#206B49;margin:8px 0">Measuring GPS distance...</div>' +
+      '</div>' +
+      '<button class="big-btn" id="qrWebRecalcBtn" type="button">📍 Measure Again</button>'
+    );
+    function measure() {
+      const valEl = $('#qrWebDistVal');
+      if (!navigator.geolocation) {
+        if (valEl) valEl.textContent = 'GPS unavailable in browser';
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(pos => {
+        const d = haversineMeters(qLat, qLng, pos.coords.latitude, pos.coords.longitude);
+        const txt = d >= 1000 ? ((d / 1000).toFixed(2) + ' km away') : (d.toFixed(1) + ' m away');
+        if (valEl) valEl.textContent = txt;
+      }, () => {
+        if (valEl) valEl.textContent = 'Allow GPS permission to see distance';
+      }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+    }
+    const btn = $('#qrWebRecalcBtn');
+    if (btn) btn.onclick = measure;
+    measure();
+  } catch {}
+}
+
 applyLanguage();
 bootSession();
+setTimeout(checkQrUrlDistanceLanding, 1400);
 
 </script>
 </body>
