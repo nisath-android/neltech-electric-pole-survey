@@ -747,7 +747,9 @@ function saveSurvey(payload) {
       updateSurveyorTelemetry_(surveyorId, surveyorName, email, deviceModel, deviceOs, appVersion, deviceId);
     }
 
-    const giftAwarded = 0; // Awarded via Spin Wheel animation (0 to 1.00 INR)
+    const isRapid = payload.rapidSurvey === true || payload.rapidSurvey === 'true' ||
+      answers.rapidSurvey === true || answers.rapidSurvey === 'true';
+    const giftAwarded = isRapid ? creditSurveyGift_(surveyorId, surveyorName, id) : 0; // Rapid survey credits immediate 0.20–1.00 INR reward
     const row = new Array(SURVEY_HEADERS.length).fill('');
     row[0] = id;
     row[1] = 'submitted';

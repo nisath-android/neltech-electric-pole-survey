@@ -147,7 +147,8 @@ class SurveyRepository(private val context: Context) {
               locationAgeMs = o.optLong("locationAgeMs", 0L),
               locationQuality = o.optString("locationQuality", "GOOD"),
               captureDurationMs = o.optLong("captureDurationMs", 0L),
-              hybridUsed = o.optBoolean("hybridUsed", false)
+              hybridUsed = o.optBoolean("hybridUsed", false),
+              isRapidSurvey = o.optBoolean("isRapidSurvey", false)
             )
           )
         }
@@ -187,6 +188,7 @@ class SurveyRepository(private val context: Context) {
         put("locationQuality", q.locationQuality)
         put("captureDurationMs", q.captureDurationMs)
         put("hybridUsed", q.hybridUsed)
+        put("isRapidSurvey", q.isRapidSurvey)
       })
     }
     prefs.edit().putString("offline_queue", arr.toString()).apply()
@@ -556,6 +558,7 @@ class SurveyRepository(private val context: Context) {
       put("email", email)
       dev.forEach { (k, v) -> put(k, v) }
       put("createdAt", item.createdAt)
+      put("rapidSurvey", item.isRapidSurvey)
       put("answers", JSONObject().apply {
         put("surveyorId", item.surveyorId)
         put("surveyor", item.surveyorName)
@@ -582,6 +585,7 @@ class SurveyRepository(private val context: Context) {
         put("location_quality", item.locationQuality)
         put("capture_duration_ms", item.captureDurationMs)
         put("hybrid_used", item.hybridUsed)
+        put("rapidSurvey", item.isRapidSurvey)
       })
     }
     val json = JSONObject(httpPost("$apiBase/survey", body.toString()))

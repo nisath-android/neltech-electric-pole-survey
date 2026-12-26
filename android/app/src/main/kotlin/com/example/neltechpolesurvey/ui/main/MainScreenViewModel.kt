@@ -135,6 +135,19 @@ class MainScreenViewModel(
   var scannedQrState by mutableStateOf<ScannedQrDistanceState?>(null)
     private set
 
+  var isRapidSurveyMode by mutableStateOf(false)
+    private set
+
+  var rapidSavedCount by mutableStateOf(0)
+    private set
+
+  var rapidLastSavedLabel by mutableStateOf("")
+    private set
+
+  private var lastRapidGeocodeMs = 0L
+  private var lastRapidGeocodeLat = 0.0
+  private var lastRapidGeocodeLng = 0.0
+
   private var spinPendingAfterQr = false
 
   var voiceGuidanceEnabled by mutableStateOf(true)
@@ -360,6 +373,135 @@ class MainScreenViewModel(
 
   fun dismissScannedQr() {
     scannedQrState = null
+  }
+
+  fun enterRapidSurveyMode() {
+    selectedPoleType = PoleType.CONCRETE
+    rapidSavedCount = 0
+    rapidLastSavedLabel = ""
+    isRapidSurveyMode = true
+  }
+
+  fun exitRapidSurveyMode() {
+    isRapidSurveyMode = false
+  }
+
+  fun onRapidLocationTick(fix: FastLocationFix) {
+    currentFix = fix
+    isLocating = false
+    val s = session ?: return
+    val now = System.currentTimeMillis()
+    val movedM = if (lastRapidGeocodeLat == 0.0) 999.0
+      else HybridLocationMath.haversineMeters(lastRapidGeocodeLat, lastRapidGeocodeLng, fix.lat, fix.lng)
+    if (now - lastRapidGeocodeMs >= 2500L || movedM >= 6.0) {
+      lastRapidGeocodeMs = now
+      lastRapidGeocodeLat = fix.lat
+      lastRapidGeocodeLng = fix.lng
+      viewModelScope.launch {
+        val addr = repo.reverseGeocode(fix.lat, fix.lng)
+        addressParts = addr
+        detectedAddress = addr.formatted
+        repo.saveLastAutoLocation(fix.lat, fix.lng, fix.accuracyMeters, addr.formatted)
+        val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        lastAutoSaveLabel = "$ts · ${addr.formatted}"
+        duplicateMatch = repo.checkNearbyDuplicate(fix.lat, fix.lng, s)
+      }
+    }
+  }
+
+  fun submitRapidConcreteSurvey() {
+    val s = session ?: return
+    val fix = currentFix ?: return
+    if (duplicateMatch != null) {
+      toastMessage = t("Already registered nearby — re-survey blocked", "அருகிலேயே ஏற்கனவே உள்ளது — மீண்டும் எடுக்க முடியாது")
+      return
+    }
+    if (isSubmitting) return
+
+    selectedPoleType = PoleType.CONCRETE
+    viewModelScope.launch {
+      isSubmitting = true
+      val stepDelta = (stepSnapshot.totalSteps - lastSubmittedSteps).coerceAtLeast(0)
+      val item = OfflinePendingSurvey(
+        surveyId = "EP-${System.currentTimeMillis().toString(36).uppercase()}-${(100..999).random()}",
+        surveyorId = s.surveyorId,
+        surveyorName = s.name,
+        localPoleId = nextPoleSerial,
+        poleType = PoleType.CONCRETE.key,
+        lat = fix.lat,
+        lng = fix.lng,
+        accuracy = "${"%.1f".format(fix.accuracyMeters)}",
+        street = addressParts.street,
+        area = addressParts.area,
+        village = addressParts.village,
+        pincode = addressParts.pincode,
+        district = addressParts.district,
+        formattedAddress = detectedAddress.ifBlank { "${"%.5f".format(fix.lat)}, ${"%.5f".format(fix.lng)}" },
+        stepCount = stepSnapshot.totalSteps,
+        stepDelta = stepDelta,
+        isMockLocation = fix.isMock,
+        createdAt = nowIso(),
+        altitudeMeters = fix.altitudeMeters,
+        provider = fix.provider,
+        sampleCount = fix.sampleCount,
+        satellitesUsed = fix.satellitesUsed,
+        dualFrequencyDetected = fix.dualFrequencyDetected,
+        speedMps = fix.speedMps,
+        locationAgeMs = fix.locationAgeMs,
+        locationQuality = fix.locationQuality,
+        captureDurationMs = fix.captureDurationMs,
+        hybridUsed = fix.hybridUsed,
+        isRapidSurvey = true
+      )
+      try {
+        val out = repo.submitSurvey(item, s.email)
+        if (!out.ok) {
+          if (out.unpublished) {
+            isUnpublishedPaused = true
+            isRapidSurveyMode = false
+            unpublishReason = out.error.ifBlank { t("App paused by Admin", "நிர்வாகியால் செயலி நிறுத்தப்பட்டுள்ளது") }
+            return@launch
+          }
+          if (out.duplicate) {
+            duplicateMatch = NearbyPoleMatch(out.poleId.ifBlank { "Registered" }, PoleType.CONCRETE.key, 0.0, false)
+            toastMessage = t("Already surveyed nearby", "அருகிலேயே ஏற்கனவே கணக்கெடுக்கப்பட்டது")
+            return@launch
+          }
+          throw IllegalStateException(out.error.ifBlank { t("Network error", "இணையப் பிழை") })
+        }
+        lastSubmittedSteps = stepSnapshot.totalSteps
+        if (out.nextPoleId.isNotBlank()) nextPoleSerial = out.nextPoleId
+        rapidSavedCount += 1
+        val code5 = out.fiveDigitCode.ifBlank { (10000..99999).random().toString() }
+        val qrContent = out.qrPayload.ifBlank { QrCodeHelper.buildQrContent(out.poleId, code5, fix.lat, fix.lng) }
+        val giftStr = "+₹${"%.2f".format(out.giftAwarded)}"
+        rapidLastSavedLabel = t(
+          "✓ ${out.poleId} Saved! $giftStr Gift · QR #$code5",
+          "✓ ${out.poleId} சேமிக்கப்பட்டது! $giftStr பரிசு · QR #$code5"
+        )
+        toastMessage = rapidLastSavedLabel
+
+        // Silently generate QR PNG on phone and upload to Drive & Sheet
+        viewModelScope.launch {
+          runCatching {
+            val qrBmp = QrCodeHelper.generateLabeledQrBitmap(out.poleId, code5, fix.lat, fix.lng)
+            repo.uploadSurveyQrImage(item.surveyId, out.poleId, code5, qrContent, QrCodeHelper.bitmapToPngBase64(qrBmp))
+          }
+        }
+        refreshSurveyorDashboard(silent = true)
+        refreshMapMarkers()
+      } catch (_: Throwable) {
+        val updated = offlineQueue + item
+        repo.saveOfflineQueue(updated)
+        offlineQueue = updated
+        lastSubmittedSteps = stepSnapshot.totalSteps
+        rapidSavedCount += 1
+        rapidLastSavedLabel = t("⏳ ${item.localPoleId} Saved Offline", "⏳ ${item.localPoleId} ஆஃப்லைனில் சேமித்தது")
+        toastMessage = rapidLastSavedLabel
+      } finally {
+        isSubmitting = false
+      }
+    }
   }
 
   fun submitSpinReward(rewardInr: Double, onDone: (Double) -> Unit = {}) {

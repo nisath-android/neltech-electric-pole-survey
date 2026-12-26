@@ -385,8 +385,8 @@ fun MainScreen(
   val activeSession = vm.session
 
   // Auto-fetch GPS on Survey screen entry & auto-save every N seconds (default 5s)
-  LaunchedEffect(activeSession?.surveyorId, activeSession?.role, vm.surveyorPage, vm.locationIntervalSec) {
-    if (activeSession?.role == "SURVEYOR" && vm.surveyorPage == 0) {
+  LaunchedEffect(activeSession?.surveyorId, activeSession?.role, vm.surveyorPage, vm.locationIntervalSec, vm.isRapidSurveyMode) {
+    if (activeSession?.role == "SURVEYOR" && vm.surveyorPage == 0 && !vm.isRapidSurveyMode) {
       val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
       val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
       if (!fine && !coarse) {
@@ -885,6 +885,18 @@ fun MainScreen(
     AppDisclaimerDialog(
       s = s,
       onAgree = { vm.dismissDisclaimer() }
+    )
+  }
+
+  if (vm.isRapidSurveyMode && activeSession?.role == "SURVEYOR") {
+    RapidSurveyDialog(
+      vm = vm,
+      s = s,
+      context = context,
+      hybridEnabled = vm.hybridEngineEnabled,
+      isMovingProvider = { stepTracker.snapshot().isMoving },
+      onUpdateSteps = { vm.updateStepSnapshot(stepTracker.snapshot()) },
+      onDismiss = { vm.exitRapidSurveyMode() }
     )
   }
 
@@ -1491,6 +1503,19 @@ private fun SurveyorQuickSurveyPage(
     ) {
       StatusPill("${s.todayLabel}: ${dash?.todayPoles ?: 0} | ₹${"%.2f".format(dash?.todayGift ?: 0.0)}", NelMint, NelGreen)
       StatusPill("${s.serialLabel}: ${vm.nextPoleSerial}", NelMint, NelGreen)
+      Surface(
+        onClick = { vm.enterRapidSurveyMode() },
+        color = NelGreen,
+        shape = RoundedCornerShape(999.dp)
+      ) {
+        Text(
+          text = "⚡ ${s.rapidSurveyBtn}",
+          color = Color.White,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.ExtraBold,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+      }
       Surface(
         onClick = onScanQr,
         color = NelGoldBg,
@@ -3618,6 +3643,206 @@ private fun QrDistanceResultDialog(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.weight(1f)
           ) { Text(s.cancelBtn, fontSize = 12.sp) }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun RapidSurveyDialog(
+  vm: MainScreenViewModel,
+  s: UiStrings,
+  context: Context,
+  hybridEnabled: Boolean,
+  isMovingProvider: () -> Boolean,
+  onUpdateSteps: () -> Unit,
+  onDismiss: () -> Unit
+) {
+  val haptic = LocalHapticFeedback.current
+  val fix = vm.currentFix
+  val dup = vm.duplicateMatch
+  val poorHybrid = hybridEnabled && fix != null && fix.accuracyMeters > 20f
+  val canTapSave = fix != null && dup == null && !poorHybrid && !vm.isSubmitting
+
+  DisposableEffect(hybridEnabled) {
+    val handle = FastLocationFetcher.startRapid1SecStream(
+      context = context,
+      hybridEnabled = hybridEnabled,
+      isMovingProvider = isMovingProvider,
+      onTickFix = { tickFix ->
+        onUpdateSteps()
+        vm.onRapidLocationTick(tickFix)
+      },
+      onError = { err -> vm.onLocationError(err) }
+    )
+    onDispose {
+      handle.stop()
+    }
+  }
+
+  Dialog(
+    onDismissRequest = onDismiss,
+    properties = DialogProperties(usePlatformDefaultWidth = false)
+  ) {
+    Surface(modifier = Modifier.fillMaxSize(), color = NelBg) {
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .statusBarsPadding()
+          .navigationBarsPadding()
+          .padding(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+      ) {
+        // Top Header + Live 1s GPS badge
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text("⚡ ${s.rapidModeTitle}", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = NelGreen)
+            OutlinedButton(
+              onClick = onDismiss,
+              shape = RoundedCornerShape(999.dp),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+              Text("✕ ${s.rapidExitBtn}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NelRed)
+            }
+          }
+
+          Surface(
+            color = if (fix != null) NelMint else NelGoldBg,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, if (fix != null) NelGreen.copy(alpha = 0.35f) else NelLine),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(
+              modifier = Modifier.padding(12.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Text(
+                  text = if (fix != null) "🟢 ${s.rapidLive1sMsg}" else "📡 ${s.rapidLive1sMsg}",
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = if (fix != null) NelGreen else NelGoldInk
+                )
+                fix?.let {
+                  Text(
+                    text = "±${"%.1f".format(it.accuracyMeters)} ${s.metersUnit}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (it.accuracyMeters <= 10f) NelGreen else NelGoldInk
+                  )
+                }
+              }
+              Text(
+                text = vm.detectedAddress.ifBlank { s.gettingFastGps },
+                fontSize = 12.sp,
+                color = NelInk,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
+
+          if (dup != null) {
+            Surface(color = Color(0xFFFFF0EE), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, NelRed.copy(alpha = 0.4f))) {
+              Text(
+                text = "🚫 ${s.alreadySurveyedPrefix} (${dup.poleId} · ${dup.distanceMeters}${s.awayBlockedSuffix}",
+                color = NelRed,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                textAlign = TextAlign.Center
+              )
+            }
+          }
+        }
+
+        // Centerpiece: HUGE ROUND ONE-TAP SAVE BUTTON (Concrete Pole Default)
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+          StatusPill("${s.serialLabel}: ${vm.nextPoleSerial}", NelMint, NelGreen)
+          Text(s.rapidDefaultConcreteMsg, fontSize = 12.sp, color = NelMuted, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+
+          Surface(
+            onClick = {
+              if (canTapSave) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                vm.submitRapidConcreteSurvey()
+              }
+            },
+            enabled = canTapSave,
+            shape = CircleShape,
+            color = if (canTapSave) NelGreen else NelLine,
+            shadowElevation = if (canTapSave) 12.dp else 0.dp,
+            border = BorderStroke(6.dp, if (canTapSave) NelMint else Color.White),
+            modifier = Modifier.size(210.dp)
+          ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(16.dp)) {
+              if (vm.isSubmitting) {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 4.dp, modifier = Modifier.size(48.dp))
+              } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Text("⚡", fontSize = 36.sp)
+                  Text(
+                    text = s.rapidTapSaveBtn,
+                    color = if (canTapSave) Color.White else NelMuted,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center
+                  )
+                  Text(
+                    text = s.poleName(PoleType.CONCRETE),
+                    color = if (canTapSave) Color.White.copy(alpha = 0.9f) else NelMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                  )
+                }
+              }
+            }
+          }
+
+          if (vm.rapidLastSavedLabel.isNotBlank()) {
+            Surface(color = NelMint, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, NelGreen)) {
+              Text(
+                text = vm.rapidLastSavedLabel,
+                color = NelGreen,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+              )
+            }
+          }
+        }
+
+        // Bottom Session Counters
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          StatBox(s.rapidSessionSavedLabel, "${vm.rapidSavedCount}", Modifier.weight(1f), NelGreen)
+          StatBox(
+            "${s.todayLabel} ${s.giftShort}",
+            "₹${"%.2f".format(vm.dashboardData?.todayGift ?: 0.0)}",
+            Modifier.weight(1f),
+            NelGreen
+          )
         }
       }
     }

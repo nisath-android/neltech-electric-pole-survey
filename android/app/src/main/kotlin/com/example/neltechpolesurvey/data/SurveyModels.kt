@@ -134,7 +134,8 @@ data class OfflinePendingSurvey(
   val locationAgeMs: Long = 0L,
   val locationQuality: String = "GOOD",
   val captureDurationMs: Long = 0L,
-  val hybridUsed: Boolean = false
+  val hybridUsed: Boolean = false,
+  val isRapidSurvey: Boolean = false
 )
 
 data class AdminDeviceInfo(

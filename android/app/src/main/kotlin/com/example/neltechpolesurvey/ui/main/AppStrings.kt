@@ -250,7 +250,14 @@ data class UiStrings(
   val qrSpeakAgainBtn: String,
   val qrViewOnMapBtn: String,
   val qrInvalidMsg: String,
-  val qrLocatingForDistMsg: String
+  val qrLocatingForDistMsg: String,
+  val rapidSurveyBtn: String,
+  val rapidModeTitle: String,
+  val rapidTapSaveBtn: String,
+  val rapidDefaultConcreteMsg: String,
+  val rapidExitBtn: String,
+  val rapidLive1sMsg: String,
+  val rapidSessionSavedLabel: String
 ) {
   fun poleName(pt: PoleType): String = when (pt) {
     PoleType.CONCRETE -> if (isTamil) "கான்கிரீட் மின்கம்பம்" else "Concrete Pole"
@@ -543,7 +550,14 @@ object AppStrings {
     qrSpeakAgainBtn = "Speak Distance",
     qrViewOnMapBtn = "Show on Map",
     qrInvalidMsg = "Invalid Pole QR Code — no location found.",
-    qrLocatingForDistMsg = "Getting your current GPS to measure distance..."
+    qrLocatingForDistMsg = "Getting your current GPS to measure distance...",
+    rapidSurveyBtn = "Rapid Survey",
+    rapidModeTitle = "Rapid Survey Mode",
+    rapidTapSaveBtn = "TAP TO SAVE",
+    rapidDefaultConcreteMsg = "Default: Concrete Pole + Auto Reward + QR",
+    rapidExitBtn = "Exit Rapid Mode",
+    rapidLive1sMsg = "1s Live GPS Fetching...",
+    rapidSessionSavedLabel = "Saved This Session"
   )
 
   private val tamil = UiStrings(
@@ -790,7 +804,14 @@ object AppStrings {
     qrSpeakAgainBtn = "மீண்டும் சொல்லு",
     qrViewOnMapBtn = "வரைபடத்தில் பார்",
     qrInvalidMsg = "செல்லாத QR குறியீடு — இடம் இதில் இல்லை.",
-    qrLocatingForDistMsg = "தூரத்தைக் கணக்கிட உங்கள் GPS இடம் எடுக்கப்படுகிறது..."
+    qrLocatingForDistMsg = "தூரத்தைக் கணக்கிட உங்கள் GPS இடம் எடுக்கப்படுகிறது...",
+    rapidSurveyBtn = "விரைவு கணக்கெடுப்பு",
+    rapidModeTitle = "விரைவு கணக்கெடுப்பு முறை",
+    rapidTapSaveBtn = "தட்டி சேமிக்கவும்",
+    rapidDefaultConcreteMsg = "கான்கிரீட் மின்கம்பம் · உடனடி பரிசு · QR",
+    rapidExitBtn = "வெளியேறு",
+    rapidLive1sMsg = "ஒவ்வொரு நொடியும் GPS எடுக்கிறது...",
+    rapidSessionSavedLabel = "சேமித்தவை"
   )
 
   fun forLang(lang: String): UiStrings = if (lang == "ta") tamil else english

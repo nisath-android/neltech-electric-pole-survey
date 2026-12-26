@@ -561,6 +561,127 @@ object FastLocationFetcher {
     }
   }
 
+  fun interface RapidStreamHandle {
+    fun stop()
+  }
+
+  /**
+   * Continuous 1-second GPS + Kalman stream for Rapid Survey mode.
+   */
+  @SuppressLint("MissingPermission")
+  fun startRapid1SecStream(
+    context: Context,
+    hybridEnabled: Boolean,
+    isMovingProvider: () -> Boolean,
+    onTickFix: (FastLocationFix) -> Unit,
+    onError: (String) -> Unit
+  ): RapidStreamHandle {
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+    if (lm == null || !isLocationEnabled(context)) {
+      onError("Please turn ON GPS / Location")
+      return RapidStreamHandle {}
+    }
+
+    val handler = android.os.Handler(Looper.getMainLooper())
+    val filter = KalmanLocationFilter()
+    val fused = LocationServices.getFusedLocationProviderClient(context)
+    var satellitesUsed: Int? = null
+    var dualFrequency: Boolean? = null
+    val listeners = mutableListOf<LocationListener>()
+    var active = true
+
+    var gnssCallback: Any? = null
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+      val cb = object : GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(status: GnssStatus) {
+          var used = 0
+          var dual = false
+          for (i in 0 until status.satelliteCount) {
+            if (status.usedInFix(i)) used++
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && status.hasCarrierFrequencyHz(i)) {
+              val freqMhz = status.getCarrierFrequencyHz(i) / 1_000_000f
+              if (freqMhz in 1160f..1235f) dual = true
+            }
+          }
+          satellitesUsed = used
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) dualFrequency = dual
+        }
+      }
+      gnssCallback = cb
+      runCatching { lm.registerGnssStatusCallback(cb, handler) }
+    }
+
+    fun emitLoc(loc: Location) {
+      if (!active) return
+      val moving = isMovingProvider()
+      val fix = if (hybridEnabled) {
+        val accepted = filter.process(loc.latitude, loc.longitude, loc.accuracy, System.currentTimeMillis(), moving)
+        val res = filter.currentResult()
+        if (!accepted || res == null) {
+          toFix(loc, isCachedPreview = false, hybridUsed = true, isMoving = moving, satellitesUsed = satellitesUsed, dualFrequencyDetected = dualFrequency)
+        } else {
+          FastLocationFix(
+            lat = res.lat,
+            lng = res.lng,
+            accuracyMeters = res.accuracyMeters,
+            isMock = isLocationMock(loc),
+            isCachedPreview = false,
+            altitudeMeters = if (loc.hasAltitude()) loc.altitude else null,
+            provider = "hybrid_kalman_1s",
+            sampleCount = res.sampleCount,
+            satellitesUsed = satellitesUsed,
+            dualFrequencyDetected = dualFrequency,
+            speedMps = if (loc.hasSpeed()) loc.speed else 0f,
+            locationAgeMs = (System.currentTimeMillis() - loc.time).coerceAtLeast(0L),
+            locationQuality = HybridLocationMath.classifyQuality(res.accuracyMeters),
+            captureDurationMs = 1000L,
+            hybridUsed = true,
+            isMoving = moving
+          )
+        }
+      } else {
+        toFix(loc, isCachedPreview = false, hybridUsed = false, isMoving = moving, satellitesUsed = satellitesUsed, dualFrequencyDetected = dualFrequency)
+      }
+      onTickFix(fix)
+    }
+
+    val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
+      .setMinUpdateIntervalMillis(500L)
+      .build()
+    val fusedCb = object : LocationCallback() {
+      override fun onLocationResult(result: LocationResult) {
+        result.lastLocation?.let { emitLoc(it) }
+      }
+    }
+    runCatching { fused.requestLocationUpdates(req, fusedCb, Looper.getMainLooper()) }
+
+    listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { provider ->
+      if (!lm.isProviderEnabled(provider)) return@forEach
+      val listener = object : LocationListener {
+        override fun onLocationChanged(location: Location) { emitLoc(location) }
+        @Deprecated("Deprecated in Android API")
+        override fun onStatusChanged(p: String?, status: Int, extras: Bundle?) {}
+      }
+      listeners.add(listener)
+      runCatching { lm.requestLocationUpdates(provider, 1000L, 0f, listener, Looper.getMainLooper()) }
+    }
+
+    // Immediate cached preview if fresh
+    listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+      .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+      .minByOrNull { it.accuracy }
+      ?.let { emitLoc(it) }
+
+    return RapidStreamHandle {
+      active = false
+      runCatching { fused.removeLocationUpdates(fusedCb) }
+      listeners.forEach { runCatching { lm.removeUpdates(it) } }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        (gnssCallback as? GnssStatus.Callback)?.let { runCatching { lm.unregisterGnssStatusCallback(it) } }
+      }
+    }
+  }
+
   private fun isLocationMock(loc: Location): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
     loc.isMock
   } else {
