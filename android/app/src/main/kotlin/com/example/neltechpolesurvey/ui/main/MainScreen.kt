@@ -1431,10 +1431,11 @@ private fun SurveyorQuickSurveyPage(
           MapPoleMarker(it.localPoleId, it.poleType, it.lat, it.lng, isOwn = true, isPendingOffline = true)
         }
         val combinedMarkers = vm.mapMarkers + pendingMarkers
+        var mapRecenterTick by remember { mutableStateOf(0) }
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .height(195.dp)
+            .height(215.dp)
             .clip(RoundedCornerShape(14.dp))
         ) {
           val focusPole = vm.focusedMapPole
@@ -1445,24 +1446,47 @@ private fun SurveyorQuickSurveyPage(
             focusLat = focusPole?.lat,
             focusLng = focusPole?.lng,
             focusLabel = focusPole?.poleId,
+            recenterTick = mapRecenterTick,
             myLocationLabel = s.legendMe,
             modifier = Modifier.fillMaxSize()
           )
-          Surface(
-            onClick = { isMapFullView = true },
-            color = Color.White.copy(alpha = 0.94f),
-            shape = RoundedCornerShape(999.dp),
-            shadowElevation = 4.dp,
-            border = BorderStroke(1.dp, NelLine),
-            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+          Row(
+            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
           ) {
-            Text(
-              text = "⛶ ${s.fullViewBtn}",
-              color = NelGreen,
-              fontSize = 11.sp,
-              fontWeight = FontWeight.ExtraBold,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-            )
+            if (vm.currentFix != null) {
+              Surface(
+                onClick = {
+                  vm.clearFocusedMapPole()
+                  mapRecenterTick++
+                },
+                color = Color.White.copy(alpha = 0.94f),
+                shape = RoundedCornerShape(999.dp),
+                shadowElevation = 4.dp,
+                border = BorderStroke(1.dp, NelLine)
+              ) {
+                Text(
+                  text = "🎯",
+                  fontSize = 12.sp,
+                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                )
+              }
+            }
+            Surface(
+              onClick = { isMapFullView = true },
+              color = Color.White.copy(alpha = 0.94f),
+              shape = RoundedCornerShape(999.dp),
+              shadowElevation = 4.dp,
+              border = BorderStroke(1.dp, NelLine)
+            ) {
+              Text(
+                text = "⛶ ${s.fullViewBtn}",
+                color = NelGreen,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+              )
+            }
           }
         }
         vm.focusedMapPole?.let { fp ->
@@ -2567,19 +2591,43 @@ private fun OsmPoleMapView(
   focusLat: Double? = null,
   focusLng: Double? = null,
   focusLabel: String? = null,
+  recenterTick: Int = 0,
   myLocationLabel: String,
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
   val lastFocusedKey = remember { mutableStateOf("") }
+  val hasCenteredOnGps = remember { mutableStateOf(false) }
+  val lastRecenterTick = remember { mutableStateOf(recenterTick) }
   AndroidView(
     modifier = modifier,
     factory = { ctx ->
       MapView(ctx).apply {
         setTileSource(TileSourceFactory.MAPNIK)
         setMultiTouchControls(true)
+        isHorizontalMapRepetitionEnabled = false
+        isVerticalMapRepetitionEnabled = false
         controller.setZoom(if (focusLat != null) 18.5 else 16.5)
         controller.setCenter(GeoPoint(focusLat ?: myLat ?: 11.1271, focusLng ?: myLng ?: 78.6569))
+        // Prevent outer Jetpack Compose verticalScroll from stealing map pan/zoom drag gestures
+        setOnTouchListener { v, event ->
+          val disallow = when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN,
+            android.view.MotionEvent.ACTION_MOVE,
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> true
+            android.view.MotionEvent.ACTION_UP,
+            android.view.MotionEvent.ACTION_CANCEL -> false
+            else -> null
+          }
+          if (disallow != null) {
+            var p = v.parent
+            while (p != null) {
+              p.requestDisallowInterceptTouchEvent(disallow)
+              p = p.parent
+            }
+          }
+          false
+        }
       }
     },
     update = { map ->
@@ -2624,9 +2672,13 @@ private fun OsmPoleMapView(
           map.controller.animateTo(GeoPoint(focusLat, focusLng))
         }
       } else if (myLat != null && myLng != null) {
-        val gKey = "G:${"%.5f".format(myLat)},${"%.5f".format(myLng)}"
-        if (lastFocusedKey.value != gKey) {
-          lastFocusedKey.value = gKey
+        val manualRecenter = lastRecenterTick.value != recenterTick
+        val returningFromPoleFocus = lastFocusedKey.value.startsWith("F:")
+        if (!hasCenteredOnGps.value || manualRecenter || returningFromPoleFocus) {
+          hasCenteredOnGps.value = true
+          lastRecenterTick.value = recenterTick
+          lastFocusedKey.value = "GPS"
+          map.controller.setZoom(17.5)
           map.controller.animateTo(GeoPoint(myLat, myLng))
         }
       }
