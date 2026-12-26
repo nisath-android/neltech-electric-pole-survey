@@ -257,7 +257,9 @@ data class UiStrings(
   val rapidDefaultConcreteMsg: String,
   val rapidExitBtn: String,
   val rapidLive1sMsg: String,
-  val rapidSessionSavedLabel: String
+  val rapidSessionSavedLabel: String,
+  val logoutConfirmTitle: String,
+  val logoutConfirmBody: String
 ) {
   fun poleName(pt: PoleType): String = when (pt) {
     PoleType.CONCRETE -> if (isTamil) "கான்கிரீட் மின்கம்பம்" else "Concrete Pole"
@@ -557,7 +559,9 @@ object AppStrings {
     rapidDefaultConcreteMsg = "Default: Concrete Pole + Auto Reward + QR",
     rapidExitBtn = "Exit Rapid Mode",
     rapidLive1sMsg = "1s Live GPS Fetching...",
-    rapidSessionSavedLabel = "Saved This Session"
+    rapidSessionSavedLabel = "Saved This Session",
+    logoutConfirmTitle = "Logout?",
+    logoutConfirmBody = "Are you sure you want to logout from your account?",
   )
 
   private val tamil = UiStrings(
@@ -811,7 +815,9 @@ object AppStrings {
     rapidDefaultConcreteMsg = "கான்கிரீட் மின்கம்பம் · உடனடி பரிசு · QR",
     rapidExitBtn = "வெளியேறு",
     rapidLive1sMsg = "ஒவ்வொரு நொடியும் GPS எடுக்கிறது...",
-    rapidSessionSavedLabel = "சேமித்தவை"
+    rapidSessionSavedLabel = "சேமித்தவை",
+    logoutConfirmTitle = "வெளியேறவா?",
+    logoutConfirmBody = "உங்கள் கணக்கிலிருந்து வெளியேற விரும்புகிறீர்களா?"
   )
 
   fun forLang(lang: String): UiStrings = if (lang == "ta") tamil else english

@@ -102,7 +102,7 @@ class MainScreenViewModel(
   var loginIsAdminMatch by mutableStateOf(false)
     private set
 
-  var showDisclaimerDialog by mutableStateOf(true)
+  var showDisclaimerDialog by mutableStateOf(!repo.isDisclaimerAccepted() && session == null)
     private set
 
   var locationIntervalSec by mutableStateOf(repo.getGpsIntervalSec())
@@ -242,6 +242,12 @@ class MainScreenViewModel(
   var pendingSharedLink by mutableStateOf<String?>(null)
 
   init {
+    val cur = session
+    if (cur != null && cur.appVersion != BuildConfig.VERSION_NAME) {
+      val upgraded = cur.copy(appVersion = BuildConfig.VERSION_NAME)
+      repo.saveSession(upgraded)
+      session = upgraded
+    }
     checkAppStatus(showToastIfLive = false)
     refreshAfterSession()
     startNotificationPolling()
@@ -281,6 +287,7 @@ class MainScreenViewModel(
   }
 
   fun dismissDisclaimer() {
+    repo.markDisclaimerAccepted()
     showDisclaimerDialog = false
   }
 

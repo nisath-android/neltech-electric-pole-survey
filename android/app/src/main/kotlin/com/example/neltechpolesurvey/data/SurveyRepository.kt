@@ -25,7 +25,9 @@ class SurveyRepository(private val context: Context) {
   private val apiBase = "https://neltech-electric-pole-survey.neltech2021.workers.dev/api"
 
   fun getSession(): UserSession? {
-    val raw = prefs.getString("session", null) ?: return null
+    val raw = prefs.getString("session", null)
+      ?: prefs.getString("session_backup", null)
+      ?: return null
     return runCatching {
       val j = JSONObject(raw)
       UserSession(
@@ -45,7 +47,10 @@ class SurveyRepository(private val context: Context) {
 
   fun saveSession(s: UserSession?) {
     if (s == null) {
-      prefs.edit().remove("session").apply()
+      prefs.edit()
+        .remove("session")
+        .remove("session_backup")
+        .commit()
     } else {
       val j = JSONObject().apply {
         put("role", s.role)
@@ -59,7 +64,11 @@ class SurveyRepository(private val context: Context) {
         put("adminPin", s.adminPin)
         put("deviceId", s.deviceId)
       }
-      prefs.edit().putString("session", j.toString()).apply()
+      val raw = j.toString()
+      prefs.edit()
+        .putString("session", raw)
+        .putString("session_backup", raw)
+        .commit()
     }
   }
 
@@ -80,7 +89,10 @@ class SurveyRepository(private val context: Context) {
   }
 
   fun getLanguage(): String = prefs.getString("lang", "ta") ?: "ta"
-  fun setLanguage(lang: String) { prefs.edit().putString("lang", lang).apply() }
+  fun setLanguage(lang: String) { prefs.edit().putString("lang", lang).commit() }
+
+  fun isDisclaimerAccepted(): Boolean = prefs.getBoolean("disclaimer_accepted", false)
+  fun markDisclaimerAccepted() { prefs.edit().putBoolean("disclaimer_accepted", true).commit() }
 
   fun getDeliveryAddress(): DeliveryAddressBook {
     val raw = prefs.getString("delivery_addr", null) ?: return DeliveryAddressBook()
@@ -102,7 +114,7 @@ class SurveyRepository(private val context: Context) {
       put("deliveryAddress", addr.deliveryAddress)
       put("deliveryPincode", addr.deliveryPincode)
     }
-    prefs.edit().putString("delivery_addr", j.toString()).apply()
+    prefs.edit().putString("delivery_addr", j.toString()).commit()
   }
 
   fun getSeenNotifIds(): Set<String> = prefs.getStringSet("seen_notifs", emptySet()) ?: emptySet()
@@ -635,7 +647,7 @@ class SurveyRepository(private val context: Context) {
 
   fun markSpinUsedTodayLocal(session: UserSession) {
     val key = "spin_date_${session.surveyorId.ifBlank { session.name.lowercase() }}"
-    prefs.edit().putString(key, todayIstDate()).apply()
+    prefs.edit().putString(key, todayIstDate()).commit()
   }
 
   suspend fun spinGiftReward(session: UserSession, surveyId: String?, rewardInr: Double): Double = withContext(Dispatchers.IO) {
@@ -662,7 +674,7 @@ class SurveyRepository(private val context: Context) {
   fun getHybridEngineEnabled(): Boolean = prefs.getBoolean("hybrid_engine_enabled", true)
 
   fun setHybridEngineEnabled(enabled: Boolean) {
-    prefs.edit().putBoolean("hybrid_engine_enabled", enabled).apply()
+    prefs.edit().putBoolean("hybrid_engine_enabled", enabled).commit()
   }
 
   fun getGpsIntervalSec(): Int {
@@ -672,7 +684,7 @@ class SurveyRepository(private val context: Context) {
 
   fun setGpsIntervalSec(sec: Int) {
     val clean = if (sec in listOf(5, 10, 15, 30, 60, 120)) sec else 5
-    prefs.edit().putInt("gps_interval_sec", clean).apply()
+    prefs.edit().putInt("gps_interval_sec", clean).commit()
   }
 
   fun saveLastAutoLocation(lat: Double, lng: Double, accuracy: Float, address: String) {

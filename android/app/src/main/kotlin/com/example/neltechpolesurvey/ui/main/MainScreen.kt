@@ -217,6 +217,7 @@ fun MainScreen(
   var showAdminInboxSheet by remember { mutableStateOf(false) }
   var showAdminDevicesSheet by remember { mutableStateOf(false) }
   var showProfileScreen by remember { mutableStateOf(false) }
+  var showLogoutConfirmDialog by remember { mutableStateOf(false) }
   var showSplash by remember { mutableStateOf(true) }
 
   LaunchedEffect(Unit) {
@@ -519,10 +520,7 @@ fun MainScreen(
             }
             if (activeSession != null) {
               Surface(
-                onClick = {
-                  showProfileScreen = false
-                  vm.logout()
-                },
+                onClick = { showLogoutConfirmDialog = true },
                 color = Color.White.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(999.dp)
               ) {
@@ -885,6 +883,31 @@ fun MainScreen(
     AppDisclaimerDialog(
       s = s,
       onAgree = { vm.dismissDisclaimer() }
+    )
+  }
+
+  if (showLogoutConfirmDialog && activeSession != null) {
+    AlertDialog(
+      onDismissRequest = { showLogoutConfirmDialog = false },
+      title = { Text(s.logoutConfirmTitle, fontWeight = FontWeight.Bold, color = NelInk) },
+      text = { Text(s.logoutConfirmBody, color = NelMuted) },
+      confirmButton = {
+        Button(
+          onClick = {
+            showLogoutConfirmDialog = false
+            showProfileScreen = false
+            vm.logout()
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = NelRed)
+        ) {
+          Text(s.logout, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+      },
+      dismissButton = {
+        OutlinedButton(onClick = { showLogoutConfirmDialog = false }) {
+          Text(s.cancelBtn, fontWeight = FontWeight.SemiBold)
+        }
+      }
     )
   }
 
