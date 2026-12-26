@@ -124,7 +124,17 @@ data class OfflinePendingSurvey(
   val stepCount: Int,
   val stepDelta: Int,
   val isMockLocation: Boolean,
-  val createdAt: String
+  val createdAt: String,
+  val altitudeMeters: Double? = null,
+  val provider: String = "fused",
+  val sampleCount: Int = 1,
+  val satellitesUsed: Int? = null,
+  val dualFrequencyDetected: Boolean? = null,
+  val speedMps: Float = 0f,
+  val locationAgeMs: Long = 0L,
+  val locationQuality: String = "GOOD",
+  val captureDurationMs: Long = 0L,
+  val hybridUsed: Boolean = false
 )
 
 data class AdminDeviceInfo(

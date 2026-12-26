@@ -137,7 +137,17 @@ class SurveyRepository(private val context: Context) {
               stepCount = o.optInt("stepCount", 0),
               stepDelta = o.optInt("stepDelta", 0),
               isMockLocation = o.optBoolean("isMockLocation", false),
-              createdAt = o.optString("createdAt")
+              createdAt = o.optString("createdAt"),
+              altitudeMeters = if (o.has("altitudeMeters")) o.optDouble("altitudeMeters") else null,
+              provider = o.optString("provider", "fused"),
+              sampleCount = o.optInt("sampleCount", 1),
+              satellitesUsed = if (o.has("satellitesUsed")) o.optInt("satellitesUsed") else null,
+              dualFrequencyDetected = if (o.has("dualFrequencyDetected")) o.optBoolean("dualFrequencyDetected") else null,
+              speedMps = o.optDouble("speedMps", 0.0).toFloat(),
+              locationAgeMs = o.optLong("locationAgeMs", 0L),
+              locationQuality = o.optString("locationQuality", "GOOD"),
+              captureDurationMs = o.optLong("captureDurationMs", 0L),
+              hybridUsed = o.optBoolean("hybridUsed", false)
             )
           )
         }
@@ -167,6 +177,16 @@ class SurveyRepository(private val context: Context) {
         put("stepDelta", q.stepDelta)
         put("isMockLocation", q.isMockLocation)
         put("createdAt", q.createdAt)
+        q.altitudeMeters?.let { put("altitudeMeters", it) }
+        put("provider", q.provider)
+        put("sampleCount", q.sampleCount)
+        q.satellitesUsed?.let { put("satellitesUsed", it) }
+        q.dualFrequencyDetected?.let { put("dualFrequencyDetected", it) }
+        put("speedMps", q.speedMps.toDouble())
+        put("locationAgeMs", q.locationAgeMs)
+        put("locationQuality", q.locationQuality)
+        put("captureDurationMs", q.captureDurationMs)
+        put("hybridUsed", q.hybridUsed)
       })
     }
     prefs.edit().putString("offline_queue", arr.toString()).apply()
@@ -550,6 +570,16 @@ class SurveyRepository(private val context: Context) {
         put("stepCount", item.stepCount.toString())
         put("stepDelta", item.stepDelta.toString())
         put("isMockLocation", item.isMockLocation)
+        item.altitudeMeters?.let { put("altitude_meters", it) }
+        put("provider", item.provider)
+        put("sample_count", item.sampleCount)
+        item.satellitesUsed?.let { put("satellites_used", it) }
+        item.dualFrequencyDetected?.let { put("dual_frequency_detected", it) }
+        put("speed_mps", item.speedMps.toDouble())
+        put("location_age_ms", item.locationAgeMs)
+        put("location_quality", item.locationQuality)
+        put("capture_duration_ms", item.captureDurationMs)
+        put("hybrid_used", item.hybridUsed)
       })
     }
     val json = JSONObject(httpPost("$apiBase/survey", body.toString()))
@@ -600,6 +630,12 @@ class SurveyRepository(private val context: Context) {
     if (!json.optBoolean("ok", false)) throw IllegalStateException(json.optString("error", "Spin failed"))
     markSpinUsedTodayLocal(session)
     json.optDouble("spinAwarded", rewardInr)
+  }
+
+  fun getHybridEngineEnabled(): Boolean = prefs.getBoolean("hybrid_engine_enabled", true)
+
+  fun setHybridEngineEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean("hybrid_engine_enabled", enabled).apply()
   }
 
   fun getGpsIntervalSec(): Int {

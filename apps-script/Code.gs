@@ -755,7 +755,9 @@ function saveSurvey(payload) {
     row[18] = lat.toFixed(6);
     row[19] = lng.toFixed(6);
     row[20] = accuracy;
-    row[21] = 'GPS';
+    const locProvider = sanitizeText_(answers.provider);
+    const hybridFlag = answers.hybrid_used === true || answers.hybrid_used === 'true';
+    row[21] = hybridFlag ? 'HYBRID_KALMAN' : (locProvider || 'GPS');
     row[22] = 'https://www.openstreetmap.org/?mlat=' + lat.toFixed(6) + '&mlon=' + lng.toFixed(6) + '#map=19/' + lat.toFixed(6) + '/' + lng.toFixed(6);
     row[23] = poleTypeLabel;
     row[46] = surveyorId;
@@ -763,7 +765,18 @@ function saveSurvey(payload) {
     row[48] = stepDelta;
     row[49] = isMock;
     row[50] = email;
-    row[51] = deviceInfo;
+    const hybridMeta = {
+      quality: sanitizeText_(answers.location_quality),
+      samples: answers.sample_count || '',
+      sats: answers.satellites_used !== undefined ? answers.satellites_used : '',
+      dualFreq: answers.dual_frequency_detected !== undefined ? answers.dual_frequency_detected : '',
+      alt: answers.altitude_meters !== undefined ? answers.altitude_meters : '',
+      speed: answers.speed_mps !== undefined ? answers.speed_mps : '',
+      durMs: answers.capture_duration_ms !== undefined ? answers.capture_duration_ms : ''
+    };
+    const hybridStr = Object.keys(hybridMeta).some(function(k) { return hybridMeta[k] !== ''; })
+      ? (' | ' + JSON.stringify(hybridMeta)) : '';
+    row[51] = deviceInfo + hybridStr;
 
     const rowNum = sheet.getLastRow() + 1;
     sheet.getRange(rowNum, 1).setNumberFormat('@');

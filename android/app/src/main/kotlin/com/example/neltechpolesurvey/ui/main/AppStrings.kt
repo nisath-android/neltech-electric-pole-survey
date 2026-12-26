@@ -219,7 +219,25 @@ data class UiStrings(
   val spinNowBtn: String,
   val spinUsedTodayBtn: String,
   val passwordOrPinLabel: String,
-  val googleAdminPasswordHint: String
+  val googleAdminPasswordHint: String,
+  val hybridToggleLabel: String,
+  val hybridOnHint: String,
+  val hybridOffHint: String,
+  val accAccurateTitle: String,
+  val accAccurateSub: String,
+  val accVerifyTitle: String,
+  val accVerifySub: String,
+  val accWaitTitle: String,
+  val accWaitSub: String,
+  val metersUnit: String,
+  val engineModeLabel: String,
+  val qualityLabel: String,
+  val samplesLabel: String,
+  val satellitesLabel: String,
+  val dualFreqLabel: String,
+  val movementLabel: String,
+  val movingWord: String,
+  val stationaryWord: String
 ) {
   fun poleName(pt: PoleType): String = when (pt) {
     PoleType.CONCRETE -> if (isTamil) "கான்கிரீட் மின்கம்பம்" else "Concrete Pole"
@@ -481,7 +499,25 @@ object AppStrings {
     spinNowBtn = "Spin & Win",
     spinUsedTodayBtn = "Spun Today ✓",
     passwordOrPinLabel = "PIN / Password",
-    googleAdminPasswordHint = "Enter Password for Admin Google Account"
+    googleAdminPasswordHint = "Enter Password for Admin Google Account",
+    hybridToggleLabel = "Hybrid Accuracy GPS",
+    hybridOnHint = "ON · Kalman + Multi-GNSS + Sensors",
+    hybridOffHint = "OFF · Standard Quick GPS",
+    accAccurateTitle = "Location is Accurate",
+    accAccurateSub = "Ready to record electric pole",
+    accVerifyTitle = "Verify Location",
+    accVerifySub = "Trying to get a more accurate fix...",
+    accWaitTitle = "Please wait a moment",
+    accWaitSub = "Stand in open sky and try again",
+    metersUnit = "m",
+    engineModeLabel = "Engine Mode",
+    qualityLabel = "Quality",
+    samplesLabel = "Samples",
+    satellitesLabel = "Satellites",
+    dualFreqLabel = "Dual-Frequency",
+    movementLabel = "Movement",
+    movingWord = "Moving",
+    stationaryWord = "Stationary"
   )
 
   private val tamil = UiStrings(
@@ -697,7 +733,25 @@ object AppStrings {
     spinNowBtn = "சுழற்றி வெல்லு",
     spinUsedTodayBtn = "இன்று முடிந்தது ✓",
     passwordOrPinLabel = "PIN / கடவுச்சொல்",
-    googleAdminPasswordHint = "நிர்வாகி Google கணக்கிற்கான கடவுச்சொல்லை உள்ளிடவும்"
+    googleAdminPasswordHint = "நிர்வாகி Google கணக்கிற்கான கடவுச்சொல்லை உள்ளிடவும்",
+    hybridToggleLabel = "கலப்பின துல்லிய GPS",
+    hybridOnHint = "ஆன் · கலப்பினம் + சென்சார்",
+    hybridOffHint = "ஆஃப் · சாதாரண GPS",
+    accAccurateTitle = "இடம் சரியாக உள்ளது",
+    accAccurateSub = "மின்கம்பத்தைப் பதிவு செய்யலாம்",
+    accVerifyTitle = "இடத்தைச் சரிபார்க்கவும்",
+    accVerifySub = "இன்னும் துல்லியமான இடம் பெற முயற்சிக்கிறது",
+    accWaitTitle = "சிறிது நேரம் காத்திருக்கவும்",
+    accWaitSub = "திறந்த வெளியில் நின்று முயற்சிக்கவும்",
+    metersUnit = "மீட்டர்",
+    engineModeLabel = "இயந்திர நிலை",
+    qualityLabel = "தரம்",
+    samplesLabel = "மாதிரிகள்",
+    satellitesLabel = "செயற்கைக்கோள்கள்",
+    dualFreqLabel = "இரட்டை அலைவரிசை",
+    movementLabel = "இயக்கம்",
+    movingWord = "நடக்கிறது",
+    stationaryWord = "நிலையாக"
   )
 
   fun forLang(lang: String): UiStrings = if (lang == "ta") tamil else english

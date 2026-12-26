@@ -1,7 +1,12 @@
 package com.example.neltechpolesurvey.ui.main
 
 import com.example.neltechpolesurvey.data.ApkUpdater
+import com.example.neltechpolesurvey.data.HybridLocationMath
+import com.example.neltechpolesurvey.data.KalmanLocationFilter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MainScreenViewModelTest {
@@ -23,5 +28,30 @@ class MainScreenViewModelTest {
   fun normalizeDirectApkUrl_preservesUrl() {
     val input = "https://github.com/nisath-android/neltech-electric-pole-survey/releases/latest/download/app-debug.apk"
     assertEquals(input, ApkUpdater.normalizeDownloadUrl("  $input  "))
+  }
+
+  @Test
+  fun hybridQualityThresholds_classifyAccurately() {
+    assertEquals("EXCELLENT", HybridLocationMath.classifyQuality(2.5f))
+    assertEquals("GOOD", HybridLocationMath.classifyQuality(4.8f))
+    assertEquals("ACCEPTABLE", HybridLocationMath.classifyQuality(8.5f))
+    assertEquals("POOR", HybridLocationMath.classifyQuality(16.0f))
+    assertEquals("VERY_POOR", HybridLocationMath.classifyQuality(28.0f))
+  }
+
+  @Test
+  fun kalmanFilter_rejectsStationaryOutlierAndFusesSamples() {
+    val filter = KalmanLocationFilter()
+    assertTrue(filter.process(11.108520, 77.341060, 4.0f, 1000L, isMoving = false))
+    assertTrue(filter.process(11.108526, 77.341066, 3.5f, 2000L, isMoving = false))
+    // Sudden 2km wild outlier with poor 50m accuracy must be rejected while stationary
+    assertFalse(filter.process(11.128000, 77.359000, 50.0f, 3000L, isMoving = false))
+    assertTrue(filter.process(11.108522, 77.341064, 3.0f, 4000L, isMoving = false))
+
+    val fused = filter.currentResult()
+    assertNotNull(fused)
+    assertEquals(3, fused!!.sampleCount)
+    assertTrue(fused.accuracyMeters <= 4.0f)
+    assertTrue(HybridLocationMath.haversineMeters(11.108523, 77.341063, fused.lat, fused.lng) < 5.0)
   }
 }

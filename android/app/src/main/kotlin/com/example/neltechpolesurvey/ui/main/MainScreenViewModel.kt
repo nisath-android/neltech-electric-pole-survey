@@ -80,6 +80,9 @@ class MainScreenViewModel(
   var locationIntervalSec by mutableStateOf(repo.getGpsIntervalSec())
     private set
 
+  var hybridEngineEnabled by mutableStateOf(repo.getHybridEngineEnabled())
+    private set
+
   var lastAutoSaveLabel by mutableStateOf(repo.getLastAutoLocationSummary())
     private set
 
@@ -235,6 +238,11 @@ class MainScreenViewModel(
   fun setGpsIntervalSec(sec: Int) {
     repo.setGpsIntervalSec(sec)
     locationIntervalSec = repo.getGpsIntervalSec()
+  }
+
+  fun toggleHybridEngine(enabled: Boolean) {
+    repo.setHybridEngineEnabled(enabled)
+    hybridEngineEnabled = enabled
   }
 
   fun focusHistoryPoleOnMap(item: SurveyHistoryItem) {
@@ -647,7 +655,17 @@ class MainScreenViewModel(
         stepCount = stepSnapshot.totalSteps,
         stepDelta = stepDelta,
         isMockLocation = fix.isMock,
-        createdAt = nowIso()
+        createdAt = nowIso(),
+        altitudeMeters = fix.altitudeMeters,
+        provider = fix.provider,
+        sampleCount = fix.sampleCount,
+        satellitesUsed = fix.satellitesUsed,
+        dualFrequencyDetected = fix.dualFrequencyDetected,
+        speedMps = fix.speedMps,
+        locationAgeMs = fix.locationAgeMs,
+        locationQuality = fix.locationQuality,
+        captureDurationMs = fix.captureDurationMs,
+        hybridUsed = fix.hybridUsed
       )
 
       try {

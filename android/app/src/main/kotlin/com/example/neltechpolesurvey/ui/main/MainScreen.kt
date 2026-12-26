@@ -71,6 +71,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
@@ -250,10 +252,13 @@ fun MainScreen(
   val s = AppStrings.forLang(vm.lang)
 
   val startFastLocationFetch: () -> Unit = {
-    vm.updateStepSnapshot(stepTracker.snapshot())
+    val snap = stepTracker.snapshot()
+    vm.updateStepSnapshot(snap)
     vm.startLocating()
-    FastLocationFetcher.fetchFastLocation(
-      context,
+    FastLocationFetcher.fetchLocation(
+      context = context,
+      hybridEnabled = vm.hybridEngineEnabled,
+      isMoving = snap.isMoving,
       onPreviewFix = { vm.onLocationFix(it, isFinal = false) },
       onFinalFix = { vm.onLocationFix(it, isFinal = true) },
       onError = { vm.onLocationError(it) }
@@ -345,9 +350,12 @@ fun MainScreen(
       while (true) {
         delay(vm.locationIntervalSec.coerceAtLeast(5) * 1000L)
         if (FastLocationFetcher.isLocationEnabled(context)) {
-          vm.updateStepSnapshot(stepTracker.snapshot())
-          FastLocationFetcher.fetchFastLocation(
-            context,
+          val snap = stepTracker.snapshot()
+          vm.updateStepSnapshot(snap)
+          FastLocationFetcher.fetchLocation(
+            context = context,
+            hybridEnabled = vm.hybridEngineEnabled,
+            isMoving = snap.isMoving,
             onPreviewFix = { vm.onLocationFix(it, isFinal = false, silentToast = true) },
             onFinalFix = { vm.onLocationFix(it, isFinal = true, silentToast = true) },
             onError = {}
@@ -599,9 +607,13 @@ fun MainScreen(
       val fix = vm.currentFix
       Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("📍 ${s.locSensorsTitle}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text("${s.engineModeLabel}: ${if (fix?.hybridUsed == true) s.hybridOnHint else s.hybridOffHint}", fontWeight = FontWeight.SemiBold, color = NelGreen)
+        Text("${s.qualityLabel}: ${fix?.locationQuality ?: "-"} | ${s.samplesLabel}: ${fix?.sampleCount ?: 0}")
+        Text("${s.satellitesLabel}: ${fix?.satellitesUsed?.toString() ?: "-"} | ${s.dualFreqLabel}: ${when (fix?.dualFrequencyDetected) { true -> s.yesWord; false -> s.noWord; else -> "-" }}")
+        Text("${s.movementLabel}: ${if (vm.stepSnapshot.isMoving) s.movingWord else s.stationaryWord} (${vm.stepSnapshot.sensorSource})")
         Text("${s.latitudeLabel}: ${fix?.lat ?: "-"}")
         Text("${s.longitudeLabel}: ${fix?.lng ?: "-"}")
-        Text("${s.gpsAccuracyLabel}: ${if (fix != null) "±${"%.1f".format(fix.accuracyMeters)}" else "-"}")
+        Text("${s.gpsAccuracyLabel}: ${if (fix != null) "±${"%.1f".format(fix.accuracyMeters)} ${s.metersUnit}" else "-"}")
         Text("${s.mockLocationLabel}: ${if (fix?.isMock == true) s.yesWord else s.noWord}")
         Text("${s.stepsLabel}: ${vm.stepSnapshot.totalSteps}")
         Text("${s.addressLabel}: ${vm.detectedAddress.ifBlank { "-" }}")
@@ -1582,6 +1594,44 @@ private fun SurveyorQuickSurveyPage(
           )
         }
 
+        // Manual Hybrid Location Engine ON / OFF Control
+        Surface(
+          color = if (vm.hybridEngineEnabled) Color(0xFFF1F9F4) else NelBg,
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, if (vm.hybridEngineEnabled) NelGreen.copy(alpha = 0.4f) else NelLine)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+              Text(
+                text = "🛰 ${s.hybridToggleLabel}",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (vm.hybridEngineEnabled) NelGreen else NelInk
+              )
+              Text(
+                text = if (vm.hybridEngineEnabled) s.hybridOnHint else s.hybridOffHint,
+                fontSize = 11.sp,
+                color = NelMuted
+              )
+            }
+            Switch(
+              checked = vm.hybridEngineEnabled,
+              onCheckedChange = { checked ->
+                vm.toggleHybridEngine(checked)
+                onGetLocation()
+              },
+              colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = NelGreen
+              )
+            )
+          }
+        }
+
         Surface(
           color = Color(0xFFF5FAF6),
           shape = RoundedCornerShape(14.dp),
@@ -1604,6 +1654,8 @@ private fun SurveyorQuickSurveyPage(
         }
 
         val dup = vm.duplicateMatch
+        val fixNow = vm.currentFix
+        val poorHybridBlocked = vm.hybridEngineEnabled && fixNow != null && fixNow.accuracyMeters > 20f
         if (dup != null) {
           Surface(color = Color(0xFFFFF0EE), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Color(0xFFF2BFBA))) {
             Text(
@@ -1614,15 +1666,28 @@ private fun SurveyorQuickSurveyPage(
               modifier = Modifier.fillMaxWidth().padding(12.dp)
             )
           }
-        } else if (vm.currentFix != null) {
-          Surface(color = NelMint, shape = RoundedCornerShape(14.dp)) {
-            Text(
-              text = "✅ ${s.locationVerifiedMsg}",
-              color = NelGreen,
-              fontWeight = FontWeight.Bold,
-              fontSize = 13.sp,
-              modifier = Modifier.fillMaxWidth().padding(12.dp)
-            )
+        } else if (fixNow != null) {
+          val acc = fixNow.accuracyMeters
+          val ui = when {
+            acc <= 5.0f -> AccuracyBannerUi(NelMint, NelGreen, s.accAccurateTitle, s.accAccurateSub, "✅")
+            acc <= 10.0f -> AccuracyBannerUi(NelGoldBg, NelGoldInk, s.accVerifyTitle, s.accVerifySub, "⚠️")
+            else -> AccuracyBannerUi(Color(0xFFFFF0EE), NelRed, s.accWaitTitle, s.accWaitSub, "📡")
+          }
+          Surface(color = ui.bg, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, ui.fg.copy(alpha = 0.25f))) {
+            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text(
+                text = "${ui.icon} ${"%.1f".format(acc)} ${s.metersUnit} · ${ui.title}",
+                color = ui.fg,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 13.sp
+              )
+              Text(
+                text = ui.sub,
+                color = ui.fg.copy(alpha = 0.9f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+              )
+            }
           }
         }
 
@@ -1668,7 +1733,7 @@ private fun SurveyorQuickSurveyPage(
 
         Button(
           onClick = { vm.submitCurrentSurvey() },
-          enabled = vm.currentFix != null && vm.selectedPoleType != null && vm.duplicateMatch == null && !vm.isSubmitting,
+          enabled = vm.currentFix != null && vm.selectedPoleType != null && vm.duplicateMatch == null && !poorHybridBlocked && !vm.isSubmitting,
           colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
           shape = RoundedCornerShape(18.dp),
           contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
@@ -3034,6 +3099,14 @@ private fun detectPlatform(url: String): String = when {
 private fun openUrl(context: Context, url: String) {
   runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
+
+private data class AccuracyBannerUi(
+  val bg: Color,
+  val fg: Color,
+  val title: String,
+  val sub: String,
+  val icon: String
+)
 
 private fun copyToClipboard(context: Context, text: String) {
   val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
