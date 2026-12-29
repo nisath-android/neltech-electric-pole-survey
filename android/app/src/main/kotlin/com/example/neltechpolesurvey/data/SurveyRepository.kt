@@ -1,6 +1,8 @@
 package com.example.neltechpolesurvey.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.provider.Settings
 import com.neltech.polesurvey.BuildConfig
@@ -203,7 +205,34 @@ class SurveyRepository(private val context: Context) {
         put("isRapidSurvey", q.isRapidSurvey)
       })
     }
-    prefs.edit().putString("offline_queue", arr.toString()).apply()
+    prefs.edit().putString("offline_queue", arr.toString()).commit()
+  }
+
+  fun isNetworkAvailable(): Boolean {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    val net = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(net) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+      caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+  }
+
+  fun getAutoSyncEnabled(): Boolean = prefs.getBoolean("auto_sync_enabled", true)
+
+  fun setAutoSyncEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean("auto_sync_enabled", enabled).commit()
+  }
+
+  fun getCachedNextPole(): String = prefs.getString("cached_next_pole", "ecpo-1") ?: "ecpo-1"
+
+  fun saveCachedNextPole(code: String) {
+    if (code.isNotBlank()) prefs.edit().putString("cached_next_pole", code).commit()
+  }
+
+  fun incrementPoleCode(code: String): String {
+    val m = Regex("^(.*?)(\\d+)$").find(code.trim()) ?: return "ecpo-2"
+    val prefix = m.groupValues[1]
+    val num = m.groupValues[2].toIntOrNull() ?: 1
+    return "$prefix${num + 1}"
   }
 
   fun getCachedMarkers(): List<MapPoleMarker> {
@@ -419,8 +448,13 @@ class SurveyRepository(private val context: Context) {
   }
 
   suspend fun fetchNextPoleCode(): String = withContext(Dispatchers.IO) {
+    if (!isNetworkAvailable()) return@withContext getCachedNextPole()
     val json = JSONObject(httpGet("$apiBase/next-pole"))
-    if (json.optBoolean("ok", false)) json.optString("nextPoleId", "ecpo-1") else "ecpo-1"
+    if (json.optBoolean("ok", false)) {
+      val code = json.optString("nextPoleId", getCachedNextPole())
+      saveCachedNextPole(code)
+      code
+    } else getCachedNextPole()
   }
 
   suspend fun fetchMapMarkers(session: UserSession, lat: Double?, lng: Double?): List<MapPoleMarker> = withContext(Dispatchers.IO) {
@@ -482,19 +516,21 @@ class SurveyRepository(private val context: Context) {
   suspend fun checkNearbyDuplicate(lat: Double, lng: Double, session: UserSession): NearbyPoleMatch? = withContext(Dispatchers.IO) {
     var nearest: NearbyPoleMatch? = checkLocalNearbyDuplicate(lat, lng)
 
-    runCatching {
-      val q = "lat=$lat&lng=$lng&radius=10&surveyorId=${enc(session.surveyorId)}&surveyor=${enc(session.name)}"
-      val json = JSONObject(httpGet("$apiBase/nearby-poles?$q"))
-      if (json.optBoolean("ok", false) && json.optBoolean("alreadySurveyedNearby", false)) {
-        val first = json.optJSONArray("matches")?.optJSONObject(0)
-        if (first != null) {
-          nearest = NearbyPoleMatch(
-            poleId = first.optString("poleId"),
-            poleType = first.optString("poleType"),
-            distanceMeters = first.optDouble("distanceMeters", 0.0),
-            isOwn = first.optBoolean("isOwn", false),
-            address = first.optString("address")
-          )
+    if (isNetworkAvailable()) {
+      runCatching {
+        val q = "lat=$lat&lng=$lng&radius=10&surveyorId=${enc(session.surveyorId)}&surveyor=${enc(session.name)}"
+        val json = JSONObject(httpGet("$apiBase/nearby-poles?$q"))
+        if (json.optBoolean("ok", false) && json.optBoolean("alreadySurveyedNearby", false)) {
+          val first = json.optJSONArray("matches")?.optJSONObject(0)
+          if (first != null) {
+            nearest = NearbyPoleMatch(
+              poleId = first.optString("poleId"),
+              poleType = first.optString("poleType"),
+              distanceMeters = first.optDouble("distanceMeters", 0.0),
+              isOwn = first.optBoolean("isOwn", false),
+              address = first.optString("address")
+            )
+          }
         }
       }
     }
@@ -531,7 +567,7 @@ class SurveyRepository(private val context: Context) {
       }
     }
 
-    if (street.isBlank() || village.isBlank() || pincode.isBlank()) {
+    if (isNetworkAvailable() && (street.isBlank() || village.isBlank() || pincode.isBlank())) {
       runCatching {
         val conn = (URL("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$lat&lon=$lng&addressdetails=1").openConnection() as HttpURLConnection).apply {
           requestMethod = "GET"

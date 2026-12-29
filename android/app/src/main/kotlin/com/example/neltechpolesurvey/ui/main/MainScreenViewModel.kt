@@ -185,7 +185,13 @@ class MainScreenViewModel(
   var voicePromptTick by mutableStateOf(0)
     private set
 
-  var nextPoleSerial by mutableStateOf("ecpo-1")
+  var nextPoleSerial by mutableStateOf(repo.getCachedNextPole())
+    private set
+
+  var autoSyncEnabled by mutableStateOf(repo.getAutoSyncEnabled())
+    private set
+
+  var isOnlineNow by mutableStateOf(repo.isNetworkAvailable())
     private set
 
   var currentFix by mutableStateOf<FastLocationFix?>(null)
@@ -432,6 +438,57 @@ class MainScreenViewModel(
     rapidVolumeTriggerEnabled = !rapidVolumeTriggerEnabled
   }
 
+  fun toggleAutoSync(enabled: Boolean) {
+    repo.setAutoSyncEnabled(enabled)
+    autoSyncEnabled = enabled
+    if (enabled && offlineQueue.isNotEmpty() && repo.isNetworkAvailable()) {
+      syncOfflineQueue(silent = false)
+    }
+  }
+
+  fun updateConnectivityState(online: Boolean) {
+    isOnlineNow = online
+    if (online && autoSyncEnabled && offlineQueue.isNotEmpty() && session?.role == "SURVEYOR") {
+      syncOfflineQueue(silent = true)
+    }
+  }
+
+  private fun saveSurveyOfflineFirst(item: OfflinePendingSurvey, str: UiStrings, isRapid: Boolean) {
+    val updated = offlineQueue + item
+    repo.saveOfflineQueue(updated)
+    offlineQueue = updated
+    lastSubmittedSteps = stepSnapshot.totalSteps
+    val nextLocal = repo.incrementPoleCode(item.localPoleId)
+    nextPoleSerial = nextLocal
+    repo.saveCachedNextPole(nextLocal)
+    if (isRapid) {
+      rapidSavedCount += 1
+      rapidLastSavedLabel = t(
+        "💾 ${item.localPoleId} Saved Offline (${updated.size} pending)",
+        "💾 ${item.localPoleId} போனில் சேமித்தது (${updated.size} நிலுவை)"
+      )
+      rapidRecentSaved = (listOf(
+        RapidSavedItem(
+          surveyId = item.surveyId,
+          poleId = item.localPoleId,
+          poleType = item.poleType,
+          lat = item.lat,
+          lng = item.lng,
+          giftInr = 0.0,
+          fiveDigitCode = "",
+          isPendingOffline = true
+        )
+      ) + rapidRecentSaved).take(15)
+      duplicateMatch = NearbyPoleMatch(item.localPoleId, item.poleType, 0.0, true)
+      toastMessage = rapidLastSavedLabel
+      emitRapidVoice("${item.localPoleId} ${str.voiceSavedSuffix}")
+    } else {
+      toastMessage = if (!autoSyncEnabled) str.savedOfflineAutoOffMsg
+      else t("Saved Offline — Will auto-sync when online", "ஆஃப்லைனில் சேமிக்கப்பட்டது — இணையம் வந்ததும் தானாக இணையும்")
+      resetFormAfterSubmit()
+    }
+  }
+
   private fun emitRapidVoice(msg: String) {
     rapidVoiceText = msg
     rapidVoiceTick++
@@ -531,6 +588,12 @@ class MainScreenViewModel(
         hybridUsed = fix.hybridUsed,
         isRapidSurvey = true
       )
+      val shouldSyncNow = autoSyncEnabled && repo.isNetworkAvailable()
+      if (!shouldSyncNow) {
+        saveSurveyOfflineFirst(item, str, isRapid = true)
+        isSubmitting = false
+        return@launch
+      }
       try {
         val out = repo.submitSurvey(item, s.email)
         if (!out.ok) {
@@ -549,7 +612,10 @@ class MainScreenViewModel(
           throw IllegalStateException(out.error.ifBlank { t("Network error", "இணையப் பிழை") })
         }
         lastSubmittedSteps = stepSnapshot.totalSteps
-        if (out.nextPoleId.isNotBlank()) nextPoleSerial = out.nextPoleId
+        if (out.nextPoleId.isNotBlank()) {
+          nextPoleSerial = out.nextPoleId
+          repo.saveCachedNextPole(out.nextPoleId)
+        }
         rapidSavedCount += 1
         val savedPoleId = out.poleId.ifBlank { item.localPoleId }
         val code5 = out.fiveDigitCode.ifBlank { (10000..99999).random().toString() }
@@ -586,27 +652,7 @@ class MainScreenViewModel(
         refreshSurveyorDashboard(silent = true)
         refreshMapMarkers()
       } catch (_: Throwable) {
-        val updated = offlineQueue + item
-        repo.saveOfflineQueue(updated)
-        offlineQueue = updated
-        lastSubmittedSteps = stepSnapshot.totalSteps
-        rapidSavedCount += 1
-        rapidLastSavedLabel = t("⏳ ${item.localPoleId} Saved Offline", "⏳ ${item.localPoleId} ஆஃப்லைனில் சேமித்தது")
-        rapidRecentSaved = (listOf(
-          RapidSavedItem(
-            surveyId = item.surveyId,
-            poleId = item.localPoleId,
-            poleType = chosenPole.key,
-            lat = fix.lat,
-            lng = fix.lng,
-            giftInr = 0.0,
-            fiveDigitCode = "",
-            isPendingOffline = true
-          )
-        ) + rapidRecentSaved).take(15)
-        duplicateMatch = NearbyPoleMatch(item.localPoleId, chosenPole.key, 0.0, true)
-        toastMessage = rapidLastSavedLabel
-        emitRapidVoice("${item.localPoleId} ${str.voiceSavedSuffix}")
+        saveSurveyOfflineFirst(item, str, isRapid = true)
       } finally {
         isSubmitting = false
       }
@@ -969,7 +1015,9 @@ class MainScreenViewModel(
     if (s.role == "ADMIN") {
       refreshAdminOverview()
     } else {
-      syncOfflineQueue(silent = true)
+      if (autoSyncEnabled && repo.isNetworkAvailable()) {
+        syncOfflineQueue(silent = true)
+      }
       refreshNextPole()
       refreshMapMarkers()
       refreshSurveyorDashboard(silent = true)
@@ -1069,6 +1117,14 @@ class MainScreenViewModel(
         hybridUsed = fix.hybridUsed
       )
 
+      val str = AppStrings.forLang(lang)
+      val shouldSyncNow = autoSyncEnabled && repo.isNetworkAvailable()
+      if (!shouldSyncNow) {
+        saveSurveyOfflineFirst(item, str, isRapid = false)
+        isSubmitting = false
+        return@launch
+      }
+
       try {
         val out = repo.submitSurvey(item, s.email)
         if (!out.ok) {
@@ -1085,7 +1141,10 @@ class MainScreenViewModel(
           throw IllegalStateException(out.error.ifBlank { t("Network error", "இணையப் பிழை") })
         }
         lastSubmittedSteps = stepSnapshot.totalSteps
-        if (out.nextPoleId.isNotBlank()) nextPoleSerial = out.nextPoleId
+        if (out.nextPoleId.isNotBlank()) {
+          nextPoleSerial = out.nextPoleId
+          repo.saveCachedNextPole(out.nextPoleId)
+        }
         val code5 = out.fiveDigitCode.ifBlank { (10000..99999).random().toString() }
         val qrContent = out.qrPayload.ifBlank { QrCodeHelper.buildQrContent(out.poleId, code5, fix.lat, fix.lng) }
         val qrBmp = QrCodeHelper.generateLabeledQrBitmap(out.poleId, code5, fix.lat, fix.lng)
@@ -1123,12 +1182,7 @@ class MainScreenViewModel(
         refreshSurveyorDashboard(silent = true)
         refreshMapMarkers()
       } catch (_: Throwable) {
-        val updated = offlineQueue + item
-        repo.saveOfflineQueue(updated)
-        offlineQueue = updated
-        lastSubmittedSteps = stepSnapshot.totalSteps
-        toastMessage = t("Saved Offline — Will auto-sync when online", "ஆஃப்லைனில் சேமிக்கப்பட்டது — இணையம் வந்ததும் தானாக இணையும்")
-        resetFormAfterSubmit()
+        saveSurveyOfflineFirst(item, str, isRapid = false)
       } finally {
         isSubmitting = false
       }

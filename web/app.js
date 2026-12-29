@@ -21,7 +21,9 @@ const KEYS = {
   GPS_INTERVAL: 'epo_gps_interval_v1',
   LAST_LOC: 'epo_last_loc_v1',
   DISCLAIMER_OK: 'epo_disclaimer_ok_v1',
-  PENDING_SPINS: 'epo_pending_spins_v1'
+  PENDING_SPINS: 'epo_pending_spins_v1',
+  AUTO_SYNC: 'epo_auto_sync_v1',
+  NEXT_POLE: 'epo_next_pole_v1'
 };
 
 const POLE_TYPES = [
@@ -42,7 +44,8 @@ let duplicateInfo = null;
 let stepCounter = 0;
 let lastAccelTime = 0;
 let lastSubmittedSteps = 0;
-let nextPoleSerial = 'ecpo-1';
+let nextPoleSerial = localStorage.getItem(KEYS.NEXT_POLE) || 'ecpo-1';
+let autoSyncEnabled = localStorage.getItem(KEYS.AUTO_SYNC) !== 'false';
 let dashboardData = readJson(KEYS.DASH_CACHE, null);
 let adminData = null;
 let currentAppConfig = { published: true, unpublishMsg: '', latestVersionCode: 2, latestVersionName: '2.1.0', updateApkUrl: '', updateNotes: '' };
@@ -602,6 +605,7 @@ function applyLanguage() {
   $('#admPollGmailBtn').textContent = tr('admPollGmailBtn');
   $('#webUpdateLink').textContent = tr('installApk');
   $('#poleSerialPill').textContent = tr('serialPrefix') + ': ' + nextPoleSerial;
+  renderAutoSyncButton();
   updateMapFsButtons();
   renderOfflinePill();
   renderPoleGrid();
@@ -873,7 +877,8 @@ function bootSession() {
     initSurveyorMap();
     renderOfflinePill();
     checkAppStatus(false);
-    syncOfflineQueue(true);
+    renderAutoSyncButton();
+    if (autoSyncEnabled && navigator.onLine) syncOfflineQueue(true);
     refreshNextPole();
     loadSurveyorDashboard(true);
     refreshMapMarkers();
@@ -1213,6 +1218,55 @@ async function refreshNextPole() {
   } catch {}
 }
 
+function incrementLocalPoleSerial(code) {
+  const m = String(code || 'ecpo-1').match(/^(.*?)(\d+)$/);
+  return m ? (m[1] + (Number(m[2]) + 1)) : 'ecpo-2';
+}
+
+function renderAutoSyncButton() {
+  const btn = $('#autoSyncToggleBtn');
+  if (!btn) return;
+  if (autoSyncEnabled) {
+    btn.textContent = lang === 'ta' ? '🔄 Auto Sync: ஆன்' : '🔄 Auto Sync: ON';
+    btn.className = 'btn-sm primary';
+  } else {
+    btn.textContent = lang === 'ta' ? '📴 ஆஃப்லைன் (Sync ஆஃப்)' : '📴 Offline-First (Sync OFF)';
+    btn.className = 'btn-sm warn';
+  }
+}
+
+$('#autoSyncToggleBtn').onclick = () => {
+  autoSyncEnabled = !autoSyncEnabled;
+  localStorage.setItem(KEYS.AUTO_SYNC, autoSyncEnabled ? 'true' : 'false');
+  renderAutoSyncButton();
+  if (autoSyncEnabled && navigator.onLine && readJson(KEYS.OFFLINE_QUEUE, []).length > 0) {
+    syncOfflineQueue(false);
+  }
+};
+
+function saveWebSurveyOfflineFirst(payload) {
+  const queue = readJson(KEYS.OFFLINE_QUEUE, []);
+  queue.push({
+    ...payload,
+    lat: currentLoc.lat,
+    lng: currentLoc.lng,
+    poleType: selectedPoleType,
+    localPoleId: nextPoleSerial,
+    address: currentLoc.formatted
+  });
+  writeJson(KEYS.OFFLINE_QUEUE, queue);
+  nextPoleSerial = incrementLocalPoleSerial(nextPoleSerial);
+  localStorage.setItem(KEYS.NEXT_POLE, nextPoleSerial);
+  $('#poleSerialPill').textContent = tr('serialPrefix') + ': ' + nextPoleSerial;
+  lastSubmittedSteps = stepCounter;
+  renderOfflinePill();
+  renderMapMarkers();
+  resetAfterSubmit();
+  toast(autoSyncEnabled
+    ? (lang === 'ta' ? 'ஆஃப்லைனில் சேமிக்கப்பட்டது — இணையம் வந்ததும் இணையும்!' : 'Saved Offline — Will auto-sync when online!')
+    : (lang === 'ta' ? 'போனில் சேமிக்கப்பட்டது (Auto-Sync ஆஃப்) — தேவையானபோது Sync செய்யவும்!' : 'Saved on Device (Auto-Sync OFF) — Tap Sync when ready!'));
+}
+
 $('#submitPoleBtn').onclick = async () => {
   if (!currentLoc || !selectedPoleType || isDuplicateBlocked) return;
   const btn = $('#submitPoleBtn');
@@ -1248,6 +1302,13 @@ $('#submitPoleBtn').onclick = async () => {
     }
   };
 
+  if (!autoSyncEnabled || !navigator.onLine) {
+    saveWebSurveyOfflineFirst(payload);
+    btn.textContent = tr('submitPoleBtn');
+    updateSubmitButtonState();
+    return;
+  }
+
   try {
     const res = await apiPost('/survey', payload);
     if (!res.ok) {
@@ -1262,6 +1323,7 @@ $('#submitPoleBtn').onclick = async () => {
     lastSubmittedSteps = stepCounter;
     if (res.nextPoleId) {
       nextPoleSerial = res.nextPoleId;
+      localStorage.setItem(KEYS.NEXT_POLE, nextPoleSerial);
       $('#poleSerialPill').textContent = tr('serialPrefix') + ': ' + nextPoleSerial;
     }
     const savedId = res.id || surveyId;
@@ -1274,22 +1336,7 @@ $('#submitPoleBtn').onclick = async () => {
       openSpinWheelModal(savedId);
     }
   } catch {
-    // Save cleanly in offline queue for background sync
-    const queue = readJson(KEYS.OFFLINE_QUEUE, []);
-    queue.push({
-      ...payload,
-      lat: currentLoc.lat,
-      lng: currentLoc.lng,
-      poleType: selectedPoleType,
-      localPoleId: nextPoleSerial + ' (Pending)',
-      address: currentLoc.formatted
-    });
-    writeJson(KEYS.OFFLINE_QUEUE, queue);
-    lastSubmittedSteps = stepCounter;
-    renderOfflinePill();
-    renderMapMarkers();
-    resetAfterSubmit();
-    toast(lang === 'ta' ? 'ஆஃப்லைனில் சேமிக்கப்பட்டது — இணையம் வந்ததும் இணையும்!' : 'Saved Offline — Will auto-sync when online!');
+    saveWebSurveyOfflineFirst(payload);
   } finally {
     btn.textContent = tr('submitPoleBtn');
     updateSubmitButtonState();
@@ -1345,7 +1392,9 @@ async function syncOfflineQueue(silent = false) {
   }
 }
 $('#offlineSyncPill').onclick = () => syncOfflineQueue(false);
-window.addEventListener('online', () => syncOfflineQueue(false));
+window.addEventListener('online', () => {
+  if (autoSyncEnabled) syncOfflineQueue(false);
+});
 
 /* ==================== DASHBOARD, SALARY, GIFT ORDERS & HISTORY ==================== */
 

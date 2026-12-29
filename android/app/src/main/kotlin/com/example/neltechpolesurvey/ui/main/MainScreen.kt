@@ -13,6 +13,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -190,7 +194,30 @@ fun MainScreen(
   val voiceHelper = remember { VoiceGuideHelper(context.applicationContext) }
   DisposableEffect(Unit) {
     stepTracker.start()
+    val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    val netCb = object : ConnectivityManager.NetworkCallback() {
+      override fun onAvailable(network: Network) {
+        vm.updateConnectivityState(true)
+      }
+
+      override fun onLost(network: Network) {
+        vm.updateConnectivityState(vm.repo.isNetworkAvailable())
+      }
+
+      override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+        val online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+          caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        vm.updateConnectivityState(online)
+      }
+    }
+    runCatching {
+      val req = NetworkRequest.Builder()
+        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        .build()
+      cm?.registerNetworkCallback(req, netCb)
+    }
     onDispose {
+      runCatching { cm?.unregisterNetworkCallback(netCb) }
       stepTracker.stop()
       voiceHelper.shutdown()
     }
@@ -1849,6 +1876,86 @@ private fun SurveyorQuickSurveyPage(
                 checkedTrackColor = NelGreen
               )
             )
+          }
+        }
+
+        // Offline-First & Auto Sync ON / OFF Control
+        Surface(
+          color = if (vm.autoSyncEnabled) Color(0xFFF1F9F4) else NelGoldBg.copy(alpha = 0.65f),
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, if (vm.autoSyncEnabled) NelGreen.copy(alpha = 0.4f) else NelGoldAccent)
+        ) {
+          Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                  Text(
+                    text = if (vm.autoSyncEnabled) "🔄 ${s.autoSyncLabel}" else "📴 ${s.autoSyncLabel}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (vm.autoSyncEnabled) NelGreen else NelGoldInk
+                  )
+                  Surface(
+                    color = if (vm.isOnlineNow) NelMint else Color(0xFFFFF0EE),
+                    shape = RoundedCornerShape(999.dp)
+                  ) {
+                    Text(
+                      text = if (vm.isOnlineNow) "● ${s.onlineNetworkBadge}" else "● ${s.offlineNetworkBadge}",
+                      color = if (vm.isOnlineNow) NelGreen else NelRed,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.Bold,
+                      modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                  }
+                }
+                Text(
+                  text = if (vm.autoSyncEnabled) s.autoSyncOnHint else s.autoSyncOffHint,
+                  fontSize = 11.sp,
+                  color = NelMuted
+                )
+              }
+              Switch(
+                checked = vm.autoSyncEnabled,
+                onCheckedChange = { checked -> vm.toggleAutoSync(checked) },
+                colors = SwitchDefaults.colors(
+                  checkedThumbColor = Color.White,
+                  checkedTrackColor = NelGreen
+                )
+              )
+            }
+            if (pendingCount > 0) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Text(
+                  text = "⏳ $pendingCount ${s.syncSuffix}",
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = NelGoldInk
+                )
+                Button(
+                  onClick = { vm.syncOfflineQueue(silent = false) },
+                  enabled = !vm.isSyncing,
+                  colors = ButtonDefaults.buttonColors(containerColor = NelGreen),
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                  shape = RoundedCornerShape(999.dp),
+                  modifier = Modifier.heightIn(min = 32.dp)
+                ) {
+                  Text(
+                    text = if (vm.isSyncing) s.syncing else "☁ ${s.syncNowBtn}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                  )
+                }
+              }
+            }
           }
         }
 
@@ -3815,7 +3922,7 @@ private fun RapidSurveyOverlay(
           }
         }
 
-        // Two-Wheeler safe riding reminder + Volume Up/Down capture toggle
+        // Two-Wheeler safe riding reminder + Volume Up/Down + Auto Sync toggle pills
         Surface(
           color = NelGoldBg.copy(alpha = 0.72f),
           shape = RoundedCornerShape(14.dp),
@@ -3830,19 +3937,56 @@ private fun RapidSurveyOverlay(
               color = NelGoldInk,
               lineHeight = 15.sp
             )
-            Surface(
-              onClick = { vm.toggleRapidVolumeTrigger() },
-              color = if (vm.rapidVolumeTriggerEnabled) NelGreen else Color.White,
-              shape = RoundedCornerShape(999.dp),
-              border = BorderStroke(1.dp, if (vm.rapidVolumeTriggerEnabled) NelGreen else NelLine)
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalAlignment = Alignment.CenterVertically
             ) {
-              Text(
-                text = if (vm.rapidVolumeTriggerEnabled) "🔊 ${s.rapidVolTriggerOn}" else "🔇 ${s.rapidVolTriggerOff}",
-                color = if (vm.rapidVolumeTriggerEnabled) Color.White else NelInk,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-              )
+              Surface(
+                onClick = { vm.toggleRapidVolumeTrigger() },
+                color = if (vm.rapidVolumeTriggerEnabled) NelGreen else Color.White,
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, if (vm.rapidVolumeTriggerEnabled) NelGreen else NelLine)
+              ) {
+                Text(
+                  text = if (vm.rapidVolumeTriggerEnabled) "🔊 ${s.rapidVolTriggerOn}" else "🔇 ${s.rapidVolTriggerOff}",
+                  color = if (vm.rapidVolumeTriggerEnabled) Color.White else NelInk,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+              }
+              Surface(
+                onClick = { vm.toggleAutoSync(!vm.autoSyncEnabled) },
+                color = if (vm.autoSyncEnabled) NelGreen else Color.White,
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, if (vm.autoSyncEnabled) NelGreen else NelGoldAccent)
+              ) {
+                Text(
+                  text = if (vm.autoSyncEnabled) "🔄 ${s.autoSyncPillOn}" else "📴 ${s.autoSyncPillOff}",
+                  color = if (vm.autoSyncEnabled) Color.White else NelGoldInk,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+              }
+              val rapidPending = vm.offlineQueue.size
+              if (rapidPending > 0) {
+                Surface(
+                  onClick = { if (!vm.isSyncing) vm.syncOfflineQueue(silent = false) },
+                  color = NelMint,
+                  shape = RoundedCornerShape(999.dp),
+                  border = BorderStroke(1.dp, NelGreen)
+                ) {
+                  Text(
+                    text = if (vm.isSyncing) "⏳ ${s.syncing}" else "☁ ${s.syncNowBtn} ($rapidPending)",
+                    color = NelGreen,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                  )
+                }
+              }
             }
           }
         }

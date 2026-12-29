@@ -272,7 +272,16 @@ data class UiStrings(
   val poleDeletedMsg: String,
   val voiceSavedSuffix: String,
   val voiceDupBlockedMsg: String,
-  val voiceNoGpsMsg: String
+  val voiceNoGpsMsg: String,
+  val autoSyncLabel: String,
+  val autoSyncOnHint: String,
+  val autoSyncOffHint: String,
+  val autoSyncPillOn: String,
+  val autoSyncPillOff: String,
+  val syncNowBtn: String,
+  val offlineNetworkBadge: String,
+  val onlineNetworkBadge: String,
+  val savedOfflineAutoOffMsg: String
 ) {
   fun poleName(pt: PoleType): String = when (pt) {
     PoleType.CONCRETE -> if (isTamil) "கான்கிரீட் மின்கம்பம்" else "Concrete Pole"
@@ -587,7 +596,16 @@ object AppStrings {
     poleDeletedMsg = "False survey deleted",
     voiceSavedSuffix = "saved",
     voiceDupBlockedMsg = "Already surveyed nearby",
-    voiceNoGpsMsg = "Waiting for GPS lock"
+    voiceNoGpsMsg = "Waiting for GPS lock",
+    autoSyncLabel = "Auto Sync",
+    autoSyncOnHint = "ON · Syncs automatically when internet is available",
+    autoSyncOffHint = "OFF · Offline-First (saves on phone, tap Sync later)",
+    autoSyncPillOn = "Auto Sync: ON",
+    autoSyncPillOff = "Offline-First (Sync OFF)",
+    syncNowBtn = "Sync Now",
+    offlineNetworkBadge = "Offline",
+    onlineNetworkBadge = "Online",
+    savedOfflineAutoOffMsg = "Saved on Phone (Offline-First) — Sync when ready"
   )
 
   private val tamil = UiStrings(
@@ -856,7 +874,16 @@ object AppStrings {
     poleDeletedMsg = "தவறான பதிவு நீக்கப்பட்டது",
     voiceSavedSuffix = "சேமிக்கப்பட்டது",
     voiceDupBlockedMsg = "அருகிலேயே ஏற்கனவே பதிவு உள்ளது",
-    voiceNoGpsMsg = "GPS சிக்னலுக்கு காத்திருக்கவும்"
+    voiceNoGpsMsg = "GPS சிக்னலுக்கு காத்திருக்கவும்",
+    autoSyncLabel = "தானியங்கி Sync",
+    autoSyncOnHint = "ஆன் · இணையம் வந்ததும் தானாக சர்வரில் சேமிக்கும்",
+    autoSyncOffHint = "ஆஃப் · போனில் மட்டும் சேமிக்கும், பின்னர் Sync செய்யவும்",
+    autoSyncPillOn = "Auto Sync: ஆன்",
+    autoSyncPillOff = "ஆஃப்லைன் (Sync ஆஃப்)",
+    syncNowBtn = "இப்போது Sync",
+    offlineNetworkBadge = "ஆஃப்லைன்",
+    onlineNetworkBadge = "ஆன்லைன்",
+    savedOfflineAutoOffMsg = "போனில் சேமிக்கப்பட்டது — இணையத்தில் Sync செய்யவும்"
   )
 
   fun forLang(lang: String): UiStrings = if (lang == "ta") tamil else english
