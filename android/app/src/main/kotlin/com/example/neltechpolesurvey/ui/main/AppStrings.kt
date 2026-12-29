@@ -259,7 +259,20 @@ data class UiStrings(
   val rapidLive1sMsg: String,
   val rapidSessionSavedLabel: String,
   val logoutConfirmTitle: String,
-  val logoutConfirmBody: String
+  val logoutConfirmBody: String,
+  val rapidRiderHint: String,
+  val rapidVolTriggerOn: String,
+  val rapidVolTriggerOff: String,
+  val rapidSpeedUnit: String,
+  val rapidRecentHeader: String,
+  val deletePoleBtn: String,
+  val undoLastSavedBtn: String,
+  val deleteConfirmTitle: String,
+  val deleteConfirmBody: String,
+  val poleDeletedMsg: String,
+  val voiceSavedSuffix: String,
+  val voiceDupBlockedMsg: String,
+  val voiceNoGpsMsg: String
 ) {
   fun poleName(pt: PoleType): String = when (pt) {
     PoleType.CONCRETE -> if (isTamil) "கான்கிரீட் மின்கம்பம்" else "Concrete Pole"
@@ -562,6 +575,19 @@ object AppStrings {
     rapidSessionSavedLabel = "Saved This Session",
     logoutConfirmTitle = "Logout?",
     logoutConfirmBody = "Are you sure you want to logout from your account?",
+    rapidRiderHint = "Riding Mode: Never auto-saves empty roads. Tap Big Button or press Volume Up/Down at each pole.",
+    rapidVolTriggerOn = "Vol Key Save: ON",
+    rapidVolTriggerOff = "Vol Key Save: OFF",
+    rapidSpeedUnit = "km/h",
+    rapidRecentHeader = "Recent Rapid Poles",
+    deletePoleBtn = "Delete",
+    undoLastSavedBtn = "Delete False Pole",
+    deleteConfirmTitle = "Delete False Survey?",
+    deleteConfirmBody = "This will remove the pole record and reverse its survey gift reward.",
+    poleDeletedMsg = "False survey deleted",
+    voiceSavedSuffix = "saved",
+    voiceDupBlockedMsg = "Already surveyed nearby",
+    voiceNoGpsMsg = "Waiting for GPS lock"
   )
 
   private val tamil = UiStrings(
@@ -817,7 +843,20 @@ object AppStrings {
     rapidLive1sMsg = "ஒவ்வொரு நொடியும் GPS எடுக்கிறது...",
     rapidSessionSavedLabel = "சேமித்தவை",
     logoutConfirmTitle = "வெளியேறவா?",
-    logoutConfirmBody = "உங்கள் கணக்கிலிருந்து வெளியேற விரும்புகிறீர்களா?"
+    logoutConfirmBody = "உங்கள் கணக்கிலிருந்து வெளியேற விரும்புகிறீர்களா?",
+    rapidRiderHint = "இருசக்கர வாகன முறை: கம்பம் இல்லாத இடத்தில் தானாக சேமிக்காது. கம்பம் அருகே வட்ட பட்டன் அல்லது Volume பட்டனை அழுத்தவும்.",
+    rapidVolTriggerOn = "வால்யூம் பட்டன் பதிவு: ஆன்",
+    rapidVolTriggerOff = "வால்யூம் பட்டன் பதிவு: ஆஃப்",
+    rapidSpeedUnit = "கி.மீ/மணி",
+    rapidRecentHeader = "சமீபத்திய கம்பங்கள்",
+    deletePoleBtn = "நீக்கு",
+    undoLastSavedBtn = "தவறானதை நீக்கு",
+    deleteConfirmTitle = "தவறான பதிவை நீக்கவா?",
+    deleteConfirmBody = "இந்த மின்கம்ப பதிவு மற்றும் அதன் பரிசுத் தொகை நீக்கப்படும்.",
+    poleDeletedMsg = "தவறான பதிவு நீக்கப்பட்டது",
+    voiceSavedSuffix = "சேமிக்கப்பட்டது",
+    voiceDupBlockedMsg = "அருகிலேயே ஏற்கனவே பதிவு உள்ளது",
+    voiceNoGpsMsg = "GPS சிக்னலுக்கு காத்திருக்கவும்"
   )
 
   fun forLang(lang: String): UiStrings = if (lang == "ta") tamil else english

@@ -190,6 +190,9 @@ function doPost(e) {
     if (action === 'uploadSurveyQr') {
       return jsonResponse_(uploadSurveyQrImage_(payload));
     }
+    if (action === 'deleteSurvey') {
+      return jsonResponse_(deleteSurvey_(payload));
+    }
 
     return jsonResponse_(saveSurvey(payload));
   } catch (err) {
@@ -2537,4 +2540,103 @@ function uploadSurveyQrImage_(payload) {
     driveUrl: fileUrl,
     folderUrl: folderUrl
   };
+}
+
+function deleteSurvey_(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('Invalid payload');
+  const surveyId = sanitizeText_(payload.surveyId || payload.id);
+  const poleId = sanitizeText_(payload.poleId);
+  const surveyorId = sanitizeText_(payload.surveyorId);
+  const surveyorName = sanitizeText_(payload.surveyor || payload.surveyorName);
+  const adminPin = sanitizeText_(payload.adminPin || payload.adminPassword);
+
+  let isAdmin = false;
+  if (adminPin && adminPin === getAdminPin_()) {
+    isAdmin = true;
+  }
+
+  if (!surveyId && !poleId) throw new Error('surveyId or poleId required');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sheet = getSurveySheet_();
+    let rowNum = surveyId ? findRowBySurveyId_(sheet, surveyId) : -1;
+    if (rowNum <= 1 && poleId) {
+      const lastRow = sheet.getLastRow();
+      if (lastRow >= 2) {
+        const poleVals = sheet.getRange(2, 16, lastRow - 1, 1).getValues();
+        for (let i = poleVals.length - 1; i >= 0; i--) {
+          if (sanitizeText_(poleVals[i][0]).toLowerCase() === poleId.toLowerCase()) {
+            rowNum = i + 2;
+            break;
+          }
+        }
+      }
+    }
+    if (rowNum <= 1) {
+      return { ok: false, notFound: true, error: 'Survey record not found or already deleted.' };
+    }
+
+    const cols = Math.max(sheet.getLastColumn(), SURVEY_HEADERS.length);
+    const rowVals = sheet.getRange(rowNum, 1, 1, cols).getValues()[0];
+    const rowSurveyId = sanitizeText_(rowVals[0]);
+    const rowPoleId = sanitizeText_(rowVals[15]);
+    const rowSurveyorName = sanitizeText_(rowVals[2]);
+    const rowSurveyorId = sanitizeText_(rowVals[46]);
+    const rowGift = roundInr_(Number(rowVals[3] || 0));
+    const qrDriveUrl = sanitizeText_(rowVals[45]);
+
+    const ownsSurvey = Boolean(
+      (surveyorId && rowSurveyorId && surveyorId === rowSurveyorId) ||
+      (surveyorName && rowSurveyorName && surveyorName.toLowerCase() === rowSurveyorName.toLowerCase())
+    );
+    if (!isAdmin && !ownsSurvey) {
+      return { ok: false, unauthorized: true, error: 'Only the surveyor who recorded this pole or Admin can delete it.' };
+    }
+
+    // Trash Drive QR image if present
+    if (qrDriveUrl) {
+      const idMatch = qrDriveUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || qrDriveUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      if (idMatch && idMatch[1]) {
+        try {
+          DriveApp.getFileById(idMatch[1]).setTrashed(true);
+        } catch (ignore) {}
+      }
+    }
+
+    sheet.deleteRow(rowNum);
+
+    // Reverse any survey gift reward entry linked to this surveyId
+    const giftSheet = getGiftSheet_();
+    const gLast = giftSheet.getLastRow();
+    if (gLast >= 2 && rowSurveyId) {
+      const gVals = giftSheet.getRange(2, 1, gLast - 1, GIFT_HEADERS.length).getValues();
+      for (let i = gVals.length - 1; i >= 0; i--) {
+        const entryType = sanitizeText_(gVals[i][4]);
+        const refSurveyId = sanitizeText_(gVals[i][5]);
+        if (refSurveyId === rowSurveyId && (entryType === 'Reward' || entryType === 'Survey Reward')) {
+          giftSheet.deleteRow(i + 2);
+        }
+      }
+    }
+
+    SpreadsheetApp.flush();
+    const targetSrvId = rowSurveyorId || surveyorId;
+    const targetSrvName = rowSurveyorName || surveyorName;
+    const wallet = computeGiftWallet_(targetSrvId, targetSrvName);
+    const nextAfter = peekNextPoleCode_(sheet);
+
+    return {
+      ok: true,
+      deletedSurveyId: rowSurveyId,
+      deletedPoleId: rowPoleId,
+      giftReverted: rowGift,
+      nextPoleId: nextAfter.poleId,
+      giftBalance: wallet.availableBalance,
+      wallet: wallet
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }

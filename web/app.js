@@ -159,6 +159,7 @@ async function apiPost(path, body = {}) {
       '/admin/notify': 'adminSendNotification',
       '/admin/app-config': 'adminUpdateAppConfig',
       '/admin/poll-emails': 'adminPollEmails',
+      '/survey/delete': 'deleteSurvey',
       '/survey': ''
     };
     const payload = { ...body };
@@ -1545,11 +1546,14 @@ $('#openHistorySheetBtn').onclick = () => {
       const ptObj = POLE_TYPES.find(p => p.key === h.poleType);
       const ptLabel = ptObj ? (lang === 'ta' ? ptObj.ta : ptObj.en) : (h.poleType || '-');
       const hasCoords = Number.isFinite(Number(h.lat)) && Number.isFinite(Number(h.lng)) && Number(h.lat) !== 0;
+      const delLabel = lang === 'ta' ? '🗑 தவறானதை நீக்கு' : '🗑 Delete';
       return '<div class="list-item"><div class="row" style="justify-content:space-between"><strong>' + (h.poleId || '-') + ' · ' + ptLabel + '</strong>' +
       '<span class="chip-pill ' + (h.pending ? 'warn' : '') + '">' + (h.pending ? tr('legendPending') : '+₹' + Number(h.giftInr || 0).toFixed(2)) + '</span></div>' +
       '<div style="font-size:12px;color:var(--muted);margin-top:4px">' + (h.address || '-') + '<br>' + (h.createdAt ? new Date(h.createdAt).toLocaleString() : '') + '</div>' +
-      (hasCoords ? '<button class="btn-sm soft" style="margin-top:8px" data-viewidx="' + idx + '">' + tr('viewOnMapBtn') + '</button>' : '') +
-      '</div>';
+      '<div class="row" style="gap:8px;margin-top:8px">' +
+      (hasCoords ? '<button class="btn-sm soft" data-viewidx="' + idx + '">' + tr('viewOnMapBtn') + '</button>' : '') +
+      '<button class="btn-sm danger" data-delidx="' + idx + '">' + delLabel + '</button>' +
+      '</div></div>';
     }).join('')
     : '<p>' + tr('noSurveysYet') + '</p>';
   openSheet(tr('historyBtn'), html);
@@ -1568,6 +1572,43 @@ $('#openHistorySheetBtn').onclick = () => {
       closeSheet();
       showSurveyorPage(1);
       renderMapMarkers();
+    };
+  });
+  $('#sheetBody').querySelectorAll('[data-delidx]').forEach(btn => {
+    btn.onclick = async () => {
+      const item = all[Number(btn.getAttribute('data-delidx'))];
+      if (!item) return;
+      const msg = lang === 'ta'
+        ? (item.poleId + ' தவறான கணக்கெடுப்பை நீக்கவா?')
+        : ('Delete false survey ' + (item.poleId || '') + '?');
+      if (!confirm(msg)) return;
+      if (item.pending) {
+        const q = readJson(KEYS.OFFLINE_QUEUE, []).filter(qItem => qItem.localPoleId !== item.poleId || qItem.createdAt !== item.createdAt);
+        writeJson(KEYS.OFFLINE_QUEUE, q);
+        toast(lang === 'ta' ? 'ஆஃப்லைன் பதிவு நீக்கப்பட்டது' : 'Pending survey deleted');
+        closeSheet();
+        renderSurveyorDashboard();
+        renderMapMarkers();
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const out = await apiPost('/survey', {
+          surveyType: 'electric_pole',
+          action: 'deleteSurvey',
+          surveyId: item.surveyId || '',
+          poleId: item.poleId || '',
+          surveyorId: session?.surveyorId || '',
+          surveyor: session?.name || ''
+        });
+        if (!out.ok) throw new Error(out.error || 'Delete failed');
+        toast(lang === 'ta' ? (item.poleId + ' நீக்கப்பட்டது') : (item.poleId + ' deleted'));
+        closeSheet();
+        await Promise.all([refreshSurveyorDashboard(), refreshNextPole(), refreshMapMarkers()]);
+      } catch (e) {
+        toast(e.message || 'Delete failed');
+        btn.disabled = false;
+      }
     };
   });
 };

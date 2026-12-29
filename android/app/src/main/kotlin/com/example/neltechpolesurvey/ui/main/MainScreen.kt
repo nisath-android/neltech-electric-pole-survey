@@ -16,6 +16,8 @@ import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
@@ -27,6 +29,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -164,6 +167,8 @@ fun MainScreen(
   onAppUpdateTriggered: () -> Unit = {},
   openTabFromNotif: String? = null,
   onNotifTabConsumed: () -> Unit = {},
+  rapidCaptureTriggerTick: Int = 0,
+  onRapidVolumeTriggerActiveChanged: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
@@ -676,6 +681,7 @@ fun MainScreen(
   }
 
   if (showHistorySheet) {
+    var pendingDeleteHistory by remember { mutableStateOf<SurveyHistoryItem?>(null) }
     ModalBottomSheet(onDismissRequest = { showHistorySheet = false }) {
       Column(
         modifier = Modifier
@@ -715,17 +721,29 @@ fun MainScreen(
                   )
                 }
                 Text(item.address.ifBlank { "${item.lat}, ${item.lng}" }, fontSize = 12.sp, color = NelMuted)
-                if (item.lat != 0.0 || item.lng != 0.0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  if (item.lat != 0.0 || item.lng != 0.0) {
+                    OutlinedButton(
+                      onClick = {
+                        showHistorySheet = false
+                        vm.focusHistoryPoleOnMap(item)
+                      },
+                      contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                      shape = RoundedCornerShape(999.dp),
+                      modifier = Modifier.heightIn(min = 34.dp)
+                    ) {
+                      Text("🗺 ${s.viewOnMapBtn}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NelGreen)
+                    }
+                  }
                   OutlinedButton(
-                    onClick = {
-                      showHistorySheet = false
-                      vm.focusHistoryPoleOnMap(item)
-                    },
+                    onClick = { pendingDeleteHistory = item },
+                    enabled = !vm.isDeletingSurvey,
+                    border = BorderStroke(1.dp, NelRed.copy(alpha = 0.55f)),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.heightIn(min = 34.dp)
                   ) {
-                    Text("🗺 ${s.viewOnMapBtn}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NelGreen)
+                    Text("🗑 ${s.deletePoleBtn}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NelRed)
                   }
                 }
               }
@@ -734,6 +752,31 @@ fun MainScreen(
         }
         Spacer(Modifier.height(14.dp))
       }
+    }
+    pendingDeleteHistory?.let { target ->
+      AlertDialog(
+        onDismissRequest = { pendingDeleteHistory = null },
+        title = { Text(s.deleteConfirmTitle, fontWeight = FontWeight.Bold, color = NelInk) },
+        text = { Text("${target.poleId}\n${s.deleteConfirmBody}", color = NelMuted) },
+        confirmButton = {
+          Button(
+            onClick = {
+              val del = target
+              pendingDeleteHistory = null
+              vm.deleteFalseSurvey(del.surveyId, del.poleId, del.pendingSync)
+            },
+            enabled = !vm.isDeletingSurvey,
+            colors = ButtonDefaults.buttonColors(containerColor = NelRed)
+          ) {
+            Text(s.deletePoleBtn, fontWeight = FontWeight.Bold, color = Color.White)
+          }
+        },
+        dismissButton = {
+          OutlinedButton(onClick = { pendingDeleteHistory = null }) {
+            Text(s.cancelBtn, fontWeight = FontWeight.SemiBold)
+          }
+        }
+      )
     }
   }
 
@@ -912,11 +955,14 @@ fun MainScreen(
   }
 
   if (vm.isRapidSurveyMode && activeSession?.role == "SURVEYOR") {
-    RapidSurveyDialog(
+    RapidSurveyOverlay(
       vm = vm,
       s = s,
       context = context,
+      voiceHelper = voiceHelper,
       hybridEnabled = vm.hybridEngineEnabled,
+      rapidCaptureTriggerTick = rapidCaptureTriggerTick,
+      onRapidVolumeTriggerActiveChanged = onRapidVolumeTriggerActiveChanged,
       isMovingProvider = { stepTracker.snapshot().isMoving },
       onUpdateSteps = { vm.updateStepSnapshot(stepTracker.snapshot()) },
       onDismiss = { vm.exitRapidSurveyMode() }
@@ -3672,12 +3718,16 @@ private fun QrDistanceResultDialog(
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RapidSurveyDialog(
+private fun RapidSurveyOverlay(
   vm: MainScreenViewModel,
   s: UiStrings,
   context: Context,
+  voiceHelper: VoiceGuideHelper,
   hybridEnabled: Boolean,
+  rapidCaptureTriggerTick: Int,
+  onRapidVolumeTriggerActiveChanged: (Boolean) -> Unit,
   isMovingProvider: () -> Boolean,
   onUpdateSteps: () -> Unit,
   onDismiss: () -> Unit
@@ -3685,8 +3735,38 @@ private fun RapidSurveyDialog(
   val haptic = LocalHapticFeedback.current
   val fix = vm.currentFix
   val dup = vm.duplicateMatch
-  val poorHybrid = hybridEnabled && fix != null && fix.accuracyMeters > 20f
+  val poorHybrid = hybridEnabled && fix != null && fix.accuracyMeters > 25f
   val canTapSave = fix != null && dup == null && !poorHybrid && !vm.isSubmitting
+  val speedKmh = ((fix?.speedMps ?: 0f) * 3.6f).coerceAtLeast(0f)
+  var pendingDeleteItem by remember { mutableStateOf<RapidSavedItem?>(null) }
+
+  BackHandler { onDismiss() }
+
+  // Keep screen awake during two-wheeler riding & wire Volume Up/Down hardware trigger
+  DisposableEffect(vm.rapidVolumeTriggerEnabled) {
+    onRapidVolumeTriggerActiveChanged(vm.rapidVolumeTriggerEnabled)
+    val win = (context as? Activity)?.window
+    win?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    onDispose {
+      onRapidVolumeTriggerActiveChanged(false)
+      win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+  }
+
+  var lastHandledVolTick by remember { mutableStateOf(rapidCaptureTriggerTick) }
+  LaunchedEffect(rapidCaptureTriggerTick) {
+    if (rapidCaptureTriggerTick > lastHandledVolTick) {
+      lastHandledVolTick = rapidCaptureTriggerTick
+      haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+      vm.submitRapidConcreteSurvey()
+    }
+  }
+
+  LaunchedEffect(vm.rapidVoiceTick) {
+    if (vm.rapidVoiceTick > 0 && vm.rapidVoiceText.isNotBlank()) {
+      voiceHelper.speak(vm.rapidVoiceText, vm.lang)
+    }
+  }
 
   DisposableEffect(hybridEnabled) {
     val handle = FastLocationFetcher.startRapid1SecStream(
@@ -3704,170 +3784,287 @@ private fun RapidSurveyDialog(
     }
   }
 
-  Dialog(
-    onDismissRequest = onDismiss,
-    properties = DialogProperties(usePlatformDefaultWidth = false)
-  ) {
-    Surface(modifier = Modifier.fillMaxSize(), color = NelBg) {
+  Surface(modifier = Modifier.fillMaxSize(), color = NelBg) {
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .statusBarsPadding()
+        .navigationBarsPadding()
+        .padding(horizontal = 16.dp, vertical = 12.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.SpaceBetween
+    ) {
+      // Top Header + Riding Mode / Hardware Button Pill + Live GPS & Speed Card
       Column(
-        modifier = Modifier
-          .fillMaxSize()
-          .statusBarsPadding()
-          .navigationBarsPadding()
-          .padding(18.dp),
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(8.dp)
       ) {
-        // Top Header + Live 1s GPS badge
-        Column(
+        Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(8.dp)
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+          Text("⚡ ${s.rapidModeTitle}", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = NelGreen)
+          OutlinedButton(
+            onClick = onDismiss,
+            shape = RoundedCornerShape(999.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
           ) {
-            Text("⚡ ${s.rapidModeTitle}", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = NelGreen)
-            OutlinedButton(
-              onClick = onDismiss,
+            Text("✕ ${s.rapidExitBtn}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NelRed)
+          }
+        }
+
+        // Two-Wheeler safe riding reminder + Volume Up/Down capture toggle
+        Surface(
+          color = NelGoldBg.copy(alpha = 0.72f),
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, NelGoldAccent),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+              text = "🛵 ${s.rapidRiderHint}",
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = NelGoldInk,
+              lineHeight = 15.sp
+            )
+            Surface(
+              onClick = { vm.toggleRapidVolumeTrigger() },
+              color = if (vm.rapidVolumeTriggerEnabled) NelGreen else Color.White,
               shape = RoundedCornerShape(999.dp),
-              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+              border = BorderStroke(1.dp, if (vm.rapidVolumeTriggerEnabled) NelGreen else NelLine)
             ) {
-              Text("✕ ${s.rapidExitBtn}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NelRed)
+              Text(
+                text = if (vm.rapidVolumeTriggerEnabled) "🔊 ${s.rapidVolTriggerOn}" else "🔇 ${s.rapidVolTriggerOff}",
+                color = if (vm.rapidVolumeTriggerEnabled) Color.White else NelInk,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+              )
             }
           }
+        }
 
-          Surface(
-            color = if (fix != null) NelMint else NelGoldBg,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, if (fix != null) NelGreen.copy(alpha = 0.35f) else NelLine),
-            modifier = Modifier.fillMaxWidth()
+        Surface(
+          color = if (fix != null) NelMint else NelGoldBg,
+          shape = RoundedCornerShape(16.dp),
+          border = BorderStroke(1.dp, if (fix != null) NelGreen.copy(alpha = 0.35f) else NelLine),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
           ) {
-            Column(
-              modifier = Modifier.padding(12.dp),
-              verticalArrangement = Arrangement.spacedBy(4.dp)
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
             ) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
+              Text(
+                text = if (fix != null) "🟢 ${s.rapidLive1sMsg}" else "📡 ${s.rapidLive1sMsg}",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (fix != null) NelGreen else NelGoldInk
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                  text = if (fix != null) "🟢 ${s.rapidLive1sMsg}" else "📡 ${s.rapidLive1sMsg}",
-                  fontSize = 12.sp,
+                  text = "🛵 ${"%.0f".format(speedKmh)} ${s.rapidSpeedUnit}",
+                  fontSize = 11.sp,
                   fontWeight = FontWeight.Bold,
-                  color = if (fix != null) NelGreen else NelGoldInk
+                  color = NelInk
                 )
                 fix?.let {
                   Text(
                     text = "±${"%.1f".format(it.accuracyMeters)} ${s.metersUnit}",
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = if (it.accuracyMeters <= 10f) NelGreen else NelGoldInk
                   )
                 }
               }
-              Text(
-                text = vm.detectedAddress.ifBlank { s.gettingFastGps },
-                fontSize = 12.sp,
-                color = NelInk,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-              )
             }
+            Text(
+              text = vm.detectedAddress.ifBlank { s.gettingFastGps },
+              fontSize = 11.sp,
+              color = NelInk,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis
+            )
           }
+        }
 
-          if (dup != null) {
-            Surface(color = Color(0xFFFFF0EE), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, NelRed.copy(alpha = 0.4f))) {
-              Text(
-                text = "🚫 ${s.alreadySurveyedPrefix} (${dup.poleId} · ${dup.distanceMeters}${s.awayBlockedSuffix}",
-                color = NelRed,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth().padding(10.dp),
-                textAlign = TextAlign.Center
-              )
+        if (dup != null) {
+          Surface(color = Color(0xFFFFF0EE), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, NelRed.copy(alpha = 0.4f))) {
+            Text(
+              text = "🚫 ${s.alreadySurveyedPrefix} (${dup.poleId} · ${dup.distanceMeters}${s.awayBlockedSuffix}",
+              color = NelRed,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.fillMaxWidth().padding(8.dp),
+              textAlign = TextAlign.Center
+            )
+          }
+        }
+      }
+
+      // Centerpiece: Pole Type Quick Chips (Concrete default) + HUGE ROUND ONE-TAP SAVE BUTTON
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+        ) {
+          PoleType.entries.forEach { pt ->
+            val sel = vm.rapidPoleType == pt
+            FilterChip(
+              selected = sel,
+              onClick = { vm.selectRapidPoleType(pt) },
+              label = { Text(s.poleName(pt), fontSize = 11.sp, fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.Medium) },
+              colors = FilterChipDefaults.filterChipColors(selectedContainerColor = NelMint, selectedLabelColor = NelGreen)
+            )
+          }
+        }
+
+        StatusPill("${s.serialLabel}: ${vm.nextPoleSerial}", NelMint, NelGreen)
+
+        Surface(
+          onClick = {
+            if (canTapSave) {
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              vm.submitRapidConcreteSurvey()
+            }
+          },
+          enabled = canTapSave,
+          shape = CircleShape,
+          color = if (canTapSave) NelGreen else NelLine,
+          shadowElevation = if (canTapSave) 12.dp else 0.dp,
+          border = BorderStroke(6.dp, if (canTapSave) NelMint else Color.White),
+          modifier = Modifier.size(188.dp)
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(14.dp)) {
+            if (vm.isSubmitting) {
+              CircularProgressIndicator(color = Color.White, strokeWidth = 4.dp, modifier = Modifier.size(44.dp))
+            } else {
+              Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("⚡", fontSize = 32.sp)
+                Text(
+                  text = s.rapidTapSaveBtn,
+                  color = if (canTapSave) Color.White else NelMuted,
+                  fontSize = 18.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  textAlign = TextAlign.Center
+                )
+                Text(
+                  text = s.poleName(vm.rapidPoleType),
+                  color = if (canTapSave) Color.White.copy(alpha = 0.92f) else NelMuted,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                  textAlign = TextAlign.Center
+                )
+              }
             }
           }
         }
 
-        // Centerpiece: HUGE ROUND ONE-TAP SAVE BUTTON (Concrete Pole Default)
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-          StatusPill("${s.serialLabel}: ${vm.nextPoleSerial}", NelMint, NelGreen)
-          Text(s.rapidDefaultConcreteMsg, fontSize = 12.sp, color = NelMuted, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-
+        val lastSaved = vm.rapidRecentSaved.firstOrNull()
+        if (lastSaved != null) {
           Surface(
-            onClick = {
-              if (canTapSave) {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                vm.submitRapidConcreteSurvey()
-              }
-            },
-            enabled = canTapSave,
-            shape = CircleShape,
-            color = if (canTapSave) NelGreen else NelLine,
-            shadowElevation = if (canTapSave) 12.dp else 0.dp,
-            border = BorderStroke(6.dp, if (canTapSave) NelMint else Color.White),
-            modifier = Modifier.size(210.dp)
+            color = NelMint,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, NelGreen),
+            modifier = Modifier.fillMaxWidth()
           ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(16.dp)) {
-              if (vm.isSubmitting) {
-                CircularProgressIndicator(color = Color.White, strokeWidth = 4.dp, modifier = Modifier.size(48.dp))
-              } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                  Text("⚡", fontSize = 36.sp)
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = vm.rapidLastSavedLabel.ifBlank { "✓ ${lastSaved.poleId}" },
+                  color = NelGreen,
+                  fontWeight = FontWeight.ExtraBold,
+                  fontSize = 12.sp
+                )
+                if (vm.rapidRecentSaved.size > 1) {
                   Text(
-                    text = s.rapidTapSaveBtn,
-                    color = if (canTapSave) Color.White else NelMuted,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center
-                  )
-                  Text(
-                    text = s.poleName(PoleType.CONCRETE),
-                    color = if (canTapSave) Color.White.copy(alpha = 0.9f) else NelMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
+                    text = "${s.rapidRecentHeader}: ${vm.rapidRecentSaved.take(4).joinToString(", ") { it.poleId }}",
+                    color = NelMuted,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                   )
                 }
               }
+              OutlinedButton(
+                onClick = { pendingDeleteItem = lastSaved },
+                enabled = !vm.isDeletingSurvey,
+                border = BorderStroke(1.dp, NelRed),
+                shape = RoundedCornerShape(999.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.heightIn(min = 32.dp)
+              ) {
+                Text("🗑 ${s.undoLastSavedBtn}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NelRed)
+              }
             }
           }
-
-          if (vm.rapidLastSavedLabel.isNotBlank()) {
-            Surface(color = NelMint, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, NelGreen)) {
-              Text(
-                text = vm.rapidLastSavedLabel,
-                color = NelGreen,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-              )
-            }
+        } else if (vm.rapidLastSavedLabel.isNotBlank()) {
+          Surface(color = NelMint, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, NelGreen)) {
+            Text(
+              text = vm.rapidLastSavedLabel,
+              color = NelGreen,
+              fontWeight = FontWeight.ExtraBold,
+              fontSize = 12.sp,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            )
           }
-        }
-
-        // Bottom Session Counters
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-          StatBox(s.rapidSessionSavedLabel, "${vm.rapidSavedCount}", Modifier.weight(1f), NelGreen)
-          StatBox(
-            "${s.todayLabel} ${s.giftShort}",
-            "₹${"%.2f".format(vm.dashboardData?.todayGift ?: 0.0)}",
-            Modifier.weight(1f),
-            NelGreen
-          )
         }
       }
+
+      // Bottom Session Counters
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        StatBox(s.rapidSessionSavedLabel, "${vm.rapidSavedCount}", Modifier.weight(1f), NelGreen)
+        StatBox(
+          "${s.todayLabel} ${s.giftShort}",
+          "₹${"%.2f".format(vm.dashboardData?.todayGift ?: 0.0)}",
+          Modifier.weight(1f),
+          NelGreen
+        )
+      }
     }
+  }
+
+  pendingDeleteItem?.let { target ->
+    AlertDialog(
+      onDismissRequest = { pendingDeleteItem = null },
+      title = { Text(s.deleteConfirmTitle, fontWeight = FontWeight.Bold, color = NelInk) },
+      text = { Text("${target.poleId} (${s.poleNameByKey(target.poleType)})\n${s.deleteConfirmBody}", color = NelMuted) },
+      confirmButton = {
+        Button(
+          onClick = {
+            val del = target
+            pendingDeleteItem = null
+            vm.deleteFalseSurvey(del.surveyId, del.poleId, del.isPendingOffline)
+          },
+          enabled = !vm.isDeletingSurvey,
+          colors = ButtonDefaults.buttonColors(containerColor = NelRed)
+        ) {
+          Text(s.deletePoleBtn, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+      },
+      dismissButton = {
+        OutlinedButton(onClick = { pendingDeleteItem = null }) {
+          Text(s.cancelBtn, fontWeight = FontWeight.SemiBold)
+        }
+      }
+    )
   }
 }

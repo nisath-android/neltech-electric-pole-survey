@@ -460,12 +460,15 @@ class SurveyRepository(private val context: Context) {
     return 2 * r * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
   }
 
-  suspend fun checkNearbyDuplicate(lat: Double, lng: Double, session: UserSession): NearbyPoleMatch? = withContext(Dispatchers.IO) {
+  fun checkLocalNearbyDuplicate(
+    lat: Double,
+    lng: Double,
+    extraMarkers: List<MapPoleMarker> = emptyList()
+  ): NearbyPoleMatch? {
     var nearest: NearbyPoleMatch? = null
-
     val localSources = getOfflineQueue().map {
       MapPoleMarker(it.localPoleId, it.poleType, it.lat, it.lng, isOwn = true, isPendingOffline = true)
-    } + getCachedMarkers()
+    } + getCachedMarkers() + extraMarkers
 
     localSources.forEach { m ->
       val d = haversineMeters(lat, lng, m.lat, m.lng)
@@ -473,6 +476,11 @@ class SurveyRepository(private val context: Context) {
         nearest = NearbyPoleMatch(m.poleId, m.poleType, (d * 10.0).roundToInt() / 10.0, m.isOwn)
       }
     }
+    return nearest
+  }
+
+  suspend fun checkNearbyDuplicate(lat: Double, lng: Double, session: UserSession): NearbyPoleMatch? = withContext(Dispatchers.IO) {
+    var nearest: NearbyPoleMatch? = checkLocalNearbyDuplicate(lat, lng)
 
     runCatching {
       val q = "lat=$lat&lng=$lng&radius=10&surveyorId=${enc(session.surveyorId)}&surveyor=${enc(session.name)}"
@@ -611,6 +619,40 @@ class SurveyRepository(private val context: Context) {
       nextPoleId = json.optString("nextPoleId"),
       giftAwarded = json.optDouble("giftAwarded", 0.0),
       spinAvailable = json.optBoolean("spinAvailable", true),
+      error = json.optString("error")
+    )
+  }
+
+  data class DeleteOutcome(
+    val ok: Boolean,
+    val deletedSurveyId: String = "",
+    val deletedPoleId: String = "",
+    val giftReverted: Double = 0.0,
+    val nextPoleId: String = "",
+    val error: String = ""
+  )
+
+  suspend fun deleteSurvey(
+    surveyId: String,
+    poleId: String,
+    session: UserSession
+  ): DeleteOutcome = withContext(Dispatchers.IO) {
+    val body = JSONObject().apply {
+      put("surveyType", "electric_pole")
+      put("action", "deleteSurvey")
+      put("surveyId", surveyId)
+      put("poleId", poleId)
+      put("surveyorId", session.surveyorId)
+      put("surveyor", session.name)
+      if (session.adminPin.isNotBlank()) put("adminPin", session.adminPin)
+    }
+    val json = JSONObject(httpPost("$apiBase/survey", body.toString()))
+    DeleteOutcome(
+      ok = json.optBoolean("ok", false),
+      deletedSurveyId = json.optString("deletedSurveyId", surveyId),
+      deletedPoleId = json.optString("deletedPoleId", poleId),
+      giftReverted = json.optDouble("giftReverted", 0.0),
+      nextPoleId = json.optString("nextPoleId"),
       error = json.optString("error")
     )
   }

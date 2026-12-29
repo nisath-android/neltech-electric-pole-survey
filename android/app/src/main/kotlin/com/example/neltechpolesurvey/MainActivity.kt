@@ -2,6 +2,7 @@ package com.example.neltechpolesurvey
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,6 +17,8 @@ class MainActivity : ComponentActivity() {
   private val sharedProductText = mutableStateOf<String?>(null)
   private val triggerUpdateFromNotif = mutableStateOf(false)
   private val openTabFromNotif = mutableStateOf<String?>(null)
+  private val rapidCaptureTriggerTick = mutableStateOf(0)
+  private var rapidVolumeTriggerActive = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -30,11 +33,27 @@ class MainActivity : ComponentActivity() {
             triggerAppUpdate = triggerUpdateFromNotif.value,
             onAppUpdateTriggered = { triggerUpdateFromNotif.value = false },
             openTabFromNotif = openTabFromNotif.value,
-            onNotifTabConsumed = { openTabFromNotif.value = null }
+            onNotifTabConsumed = { openTabFromNotif.value = null },
+            rapidCaptureTriggerTick = rapidCaptureTriggerTick.value,
+            onRapidVolumeTriggerActiveChanged = { active -> rapidVolumeTriggerActive = active }
           )
         }
       }
     }
+  }
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (rapidVolumeTriggerActive && (
+        event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+        event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+        event.keyCode == KeyEvent.KEYCODE_CAMERA
+      )) {
+      if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+        rapidCaptureTriggerTick.value += 1
+      }
+      return true
+    }
+    return super.dispatchKeyEvent(event)
   }
 
   override fun onNewIntent(intent: Intent) {

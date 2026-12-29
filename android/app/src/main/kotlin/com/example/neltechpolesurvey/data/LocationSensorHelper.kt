@@ -101,6 +101,18 @@ class KalmanLocationFilter(private val qMetersPerSec: Float = 1.5f) {
   private var sumWLng = 0.0
   private var count = 0
 
+  fun reset() {
+    variance = -1.0
+    lat = 0.0
+    lng = 0.0
+    lastTimeMs = 0L
+    bestAccuracy = Float.MAX_VALUE
+    sumW = 0.0
+    sumWLat = 0.0
+    sumWLng = 0.0
+    count = 0
+  }
+
   fun process(
     sampleLat: Double,
     sampleLng: Double,
@@ -613,12 +625,13 @@ object FastLocationFetcher {
 
     fun emitLoc(loc: Location) {
       if (!active) return
-      val moving = isMovingProvider()
-      val fix = if (hybridEnabled) {
-        val accepted = filter.process(loc.latitude, loc.longitude, loc.accuracy, System.currentTimeMillis(), moving)
+      val speed = if (loc.hasSpeed()) loc.speed else 0f
+      val moving = isMovingProvider() || speed >= 1.2f
+      val fix = if (hybridEnabled && !moving && speed < 1.2f) {
+        val accepted = filter.process(loc.latitude, loc.longitude, loc.accuracy, System.currentTimeMillis(), false)
         val res = filter.currentResult()
         if (!accepted || res == null) {
-          toFix(loc, isCachedPreview = false, hybridUsed = true, isMoving = moving, satellitesUsed = satellitesUsed, dualFrequencyDetected = dualFrequency)
+          toFix(loc, isCachedPreview = false, hybridUsed = true, isMoving = false, satellitesUsed = satellitesUsed, dualFrequencyDetected = dualFrequency, captureDurationMs = 500L)
         } else {
           FastLocationFix(
             lat = res.lat,
@@ -631,22 +644,24 @@ object FastLocationFetcher {
             sampleCount = res.sampleCount,
             satellitesUsed = satellitesUsed,
             dualFrequencyDetected = dualFrequency,
-            speedMps = if (loc.hasSpeed()) loc.speed else 0f,
+            speedMps = speed,
             locationAgeMs = (System.currentTimeMillis() - loc.time).coerceAtLeast(0L),
             locationQuality = HybridLocationMath.classifyQuality(res.accuracyMeters),
-            captureDurationMs = 1000L,
+            captureDurationMs = 500L,
             hybridUsed = true,
-            isMoving = moving
+            isMoving = false
           )
         }
       } else {
-        toFix(loc, isCachedPreview = false, hybridUsed = false, isMoving = moving, satellitesUsed = satellitesUsed, dualFrequencyDetected = dualFrequency)
+        // When moving / riding two-wheeler, reset stationary Kalman centroid so coordinates never lag behind
+        filter.reset()
+        toFix(loc, isCachedPreview = false, hybridUsed = hybridEnabled, isMoving = moving, satellitesUsed = satellitesUsed, dualFrequencyDetected = dualFrequency, captureDurationMs = 500L)
       }
       onTickFix(fix)
     }
 
-    val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
-      .setMinUpdateIntervalMillis(500L)
+    val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 500L)
+      .setMinUpdateIntervalMillis(300L)
       .build()
     val fusedCb = object : LocationCallback() {
       override fun onLocationResult(result: LocationResult) {
@@ -663,7 +678,7 @@ object FastLocationFetcher {
         override fun onStatusChanged(p: String?, status: Int, extras: Bundle?) {}
       }
       listeners.add(listener)
-      runCatching { lm.requestLocationUpdates(provider, 1000L, 0f, listener, Looper.getMainLooper()) }
+      runCatching { lm.requestLocationUpdates(provider, 500L, 0f, listener, Looper.getMainLooper()) }
     }
 
     // Immediate cached preview if fresh

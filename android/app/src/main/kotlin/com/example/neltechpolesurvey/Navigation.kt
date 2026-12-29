@@ -10,7 +10,9 @@ fun MainNavigation(
   triggerAppUpdate: Boolean = false,
   onAppUpdateTriggered: () -> Unit = {},
   openTabFromNotif: String? = null,
-  onNotifTabConsumed: () -> Unit = {}
+  onNotifTabConsumed: () -> Unit = {},
+  rapidCaptureTriggerTick: Int = 0,
+  onRapidVolumeTriggerActiveChanged: (Boolean) -> Unit = {}
 ) {
   MainScreen(
     sharedProductText = sharedProductText,
@@ -18,6 +20,8 @@ fun MainNavigation(
     triggerAppUpdate = triggerAppUpdate,
     onAppUpdateTriggered = onAppUpdateTriggered,
     openTabFromNotif = openTabFromNotif,
-    onNotifTabConsumed = onNotifTabConsumed
+    onNotifTabConsumed = onNotifTabConsumed,
+    rapidCaptureTriggerTick = rapidCaptureTriggerTick,
+    onRapidVolumeTriggerActiveChanged = onRapidVolumeTriggerActiveChanged
   )
 }

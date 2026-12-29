@@ -69,6 +69,17 @@ data class ScannedQrDistanceState(
   val error: String = ""
 )
 
+data class RapidSavedItem(
+  val surveyId: String,
+  val poleId: String,
+  val poleType: String,
+  val lat: Double,
+  val lng: Double,
+  val giftInr: Double,
+  val fiveDigitCode: String,
+  val isPendingOffline: Boolean
+)
+
 class MainScreenViewModel(
   private val appContext: Context,
   val repo: SurveyRepository
@@ -142,6 +153,24 @@ class MainScreenViewModel(
     private set
 
   var rapidLastSavedLabel by mutableStateOf("")
+    private set
+
+  var rapidPoleType by mutableStateOf(PoleType.CONCRETE)
+    private set
+
+  var rapidVolumeTriggerEnabled by mutableStateOf(true)
+    private set
+
+  var rapidRecentSaved by mutableStateOf<List<RapidSavedItem>>(emptyList())
+    private set
+
+  var rapidVoiceTick by mutableStateOf(0)
+    private set
+
+  var rapidVoiceText by mutableStateOf("")
+    private set
+
+  var isDeletingSurvey by mutableStateOf(false)
     private set
 
   private var lastRapidGeocodeMs = 0L
@@ -383,6 +412,7 @@ class MainScreenViewModel(
   }
 
   fun enterRapidSurveyMode() {
+    rapidPoleType = PoleType.CONCRETE
     selectedPoleType = PoleType.CONCRETE
     rapidSavedCount = 0
     rapidLastSavedLabel = ""
@@ -393,10 +423,32 @@ class MainScreenViewModel(
     isRapidSurveyMode = false
   }
 
+  fun selectRapidPoleType(pt: PoleType) {
+    rapidPoleType = pt
+    selectedPoleType = pt
+  }
+
+  fun toggleRapidVolumeTrigger() {
+    rapidVolumeTriggerEnabled = !rapidVolumeTriggerEnabled
+  }
+
+  private fun emitRapidVoice(msg: String) {
+    rapidVoiceText = msg
+    rapidVoiceTick++
+  }
+
   fun onRapidLocationTick(fix: FastLocationFix) {
     currentFix = fix
     isLocating = false
     val s = session ?: return
+    val rapidExtraMarkers = rapidRecentSaved.map {
+      MapPoleMarker(it.poleId, it.poleType, it.lat, it.lng, isOwn = true, isPendingOffline = it.isPendingOffline)
+    }
+    // Instant local 10m duplicate check on every live tick (no network wait)
+    val instantLocalDup = repo.checkLocalNearbyDuplicate(fix.lat, fix.lng, rapidExtraMarkers)
+    if (instantLocalDup != null) {
+      duplicateMatch = instantLocalDup
+    }
     val now = System.currentTimeMillis()
     val movedM = if (lastRapidGeocodeLat == 0.0) 999.0
       else HybridLocationMath.haversineMeters(lastRapidGeocodeLat, lastRapidGeocodeLng, fix.lat, fix.lng)
@@ -411,21 +463,40 @@ class MainScreenViewModel(
         repo.saveLastAutoLocation(fix.lat, fix.lng, fix.accuracyMeters, addr.formatted)
         val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         lastAutoSaveLabel = "$ts · ${addr.formatted}"
-        duplicateMatch = repo.checkNearbyDuplicate(fix.lat, fix.lng, s)
+        val remoteDup = repo.checkNearbyDuplicate(fix.lat, fix.lng, s)
+        duplicateMatch = remoteDup ?: repo.checkLocalNearbyDuplicate(fix.lat, fix.lng, rapidExtraMarkers)
       }
     }
   }
 
   fun submitRapidConcreteSurvey() {
     val s = session ?: return
-    val fix = currentFix ?: return
-    if (duplicateMatch != null) {
+    val fix = currentFix
+    val str = AppStrings.forLang(lang)
+    if (fix == null) {
+      toastMessage = str.gettingFastGps
+      emitRapidVoice(str.voiceNoGpsMsg)
+      return
+    }
+    if (hybridEngineEnabled && fix.accuracyMeters > 25f) {
+      toastMessage = str.accWaitSub
+      emitRapidVoice(str.voiceNoGpsMsg)
+      return
+    }
+    val rapidExtraMarkers = rapidRecentSaved.map {
+      MapPoleMarker(it.poleId, it.poleType, it.lat, it.lng, isOwn = true, isPendingOffline = it.isPendingOffline)
+    }
+    val immediateDup = duplicateMatch ?: repo.checkLocalNearbyDuplicate(fix.lat, fix.lng, rapidExtraMarkers)
+    if (immediateDup != null) {
+      duplicateMatch = immediateDup
       toastMessage = t("Already registered nearby — re-survey blocked", "அருகிலேயே ஏற்கனவே உள்ளது — மீண்டும் எடுக்க முடியாது")
+      emitRapidVoice(str.voiceDupBlockedMsg)
       return
     }
     if (isSubmitting) return
 
-    selectedPoleType = PoleType.CONCRETE
+    val chosenPole = rapidPoleType
+    selectedPoleType = chosenPole
     viewModelScope.launch {
       isSubmitting = true
       val stepDelta = (stepSnapshot.totalSteps - lastSubmittedSteps).coerceAtLeast(0)
@@ -434,7 +505,7 @@ class MainScreenViewModel(
         surveyorId = s.surveyorId,
         surveyorName = s.name,
         localPoleId = nextPoleSerial,
-        poleType = PoleType.CONCRETE.key,
+        poleType = chosenPole.key,
         lat = fix.lat,
         lng = fix.lng,
         accuracy = "${"%.1f".format(fix.accuracyMeters)}",
@@ -470,8 +541,9 @@ class MainScreenViewModel(
             return@launch
           }
           if (out.duplicate) {
-            duplicateMatch = NearbyPoleMatch(out.poleId.ifBlank { "Registered" }, PoleType.CONCRETE.key, 0.0, false)
+            duplicateMatch = NearbyPoleMatch(out.poleId.ifBlank { "Registered" }, chosenPole.key, 0.0, false)
             toastMessage = t("Already surveyed nearby", "அருகிலேயே ஏற்கனவே கணக்கெடுக்கப்பட்டது")
+            emitRapidVoice(str.voiceDupBlockedMsg)
             return@launch
           }
           throw IllegalStateException(out.error.ifBlank { t("Network error", "இணையப் பிழை") })
@@ -479,20 +551,36 @@ class MainScreenViewModel(
         lastSubmittedSteps = stepSnapshot.totalSteps
         if (out.nextPoleId.isNotBlank()) nextPoleSerial = out.nextPoleId
         rapidSavedCount += 1
+        val savedPoleId = out.poleId.ifBlank { item.localPoleId }
         val code5 = out.fiveDigitCode.ifBlank { (10000..99999).random().toString() }
-        val qrContent = out.qrPayload.ifBlank { QrCodeHelper.buildQrContent(out.poleId, code5, fix.lat, fix.lng) }
+        val qrContent = out.qrPayload.ifBlank { QrCodeHelper.buildQrContent(savedPoleId, code5, fix.lat, fix.lng) }
         val giftStr = "+₹${"%.2f".format(out.giftAwarded)}"
         rapidLastSavedLabel = t(
-          "✓ ${out.poleId} Saved! $giftStr Gift · QR #$code5",
-          "✓ ${out.poleId} சேமிக்கப்பட்டது! $giftStr பரிசு · QR #$code5"
+          "✓ $savedPoleId Saved! $giftStr Gift · QR #$code5",
+          "✓ $savedPoleId சேமிக்கப்பட்டது! $giftStr பரிசு · QR #$code5"
         )
+        rapidRecentSaved = (listOf(
+          RapidSavedItem(
+            surveyId = item.surveyId,
+            poleId = savedPoleId,
+            poleType = chosenPole.key,
+            lat = fix.lat,
+            lng = fix.lng,
+            giftInr = out.giftAwarded,
+            fiveDigitCode = code5,
+            isPendingOffline = false
+          )
+        ) + rapidRecentSaved).take(15)
+        mapMarkers = mapMarkers + MapPoleMarker(savedPoleId, chosenPole.key, fix.lat, fix.lng, isOwn = true)
+        duplicateMatch = NearbyPoleMatch(savedPoleId, chosenPole.key, 0.0, true)
         toastMessage = rapidLastSavedLabel
+        emitRapidVoice("$savedPoleId ${str.voiceSavedSuffix}")
 
         // Silently generate QR PNG on phone and upload to Drive & Sheet
         viewModelScope.launch {
           runCatching {
-            val qrBmp = QrCodeHelper.generateLabeledQrBitmap(out.poleId, code5, fix.lat, fix.lng)
-            repo.uploadSurveyQrImage(item.surveyId, out.poleId, code5, qrContent, QrCodeHelper.bitmapToPngBase64(qrBmp))
+            val qrBmp = QrCodeHelper.generateLabeledQrBitmap(savedPoleId, code5, fix.lat, fix.lng)
+            repo.uploadSurveyQrImage(item.surveyId, savedPoleId, code5, qrContent, QrCodeHelper.bitmapToPngBase64(qrBmp))
           }
         }
         refreshSurveyorDashboard(silent = true)
@@ -504,9 +592,85 @@ class MainScreenViewModel(
         lastSubmittedSteps = stepSnapshot.totalSteps
         rapidSavedCount += 1
         rapidLastSavedLabel = t("⏳ ${item.localPoleId} Saved Offline", "⏳ ${item.localPoleId} ஆஃப்லைனில் சேமித்தது")
+        rapidRecentSaved = (listOf(
+          RapidSavedItem(
+            surveyId = item.surveyId,
+            poleId = item.localPoleId,
+            poleType = chosenPole.key,
+            lat = fix.lat,
+            lng = fix.lng,
+            giftInr = 0.0,
+            fiveDigitCode = "",
+            isPendingOffline = true
+          )
+        ) + rapidRecentSaved).take(15)
+        duplicateMatch = NearbyPoleMatch(item.localPoleId, chosenPole.key, 0.0, true)
         toastMessage = rapidLastSavedLabel
+        emitRapidVoice("${item.localPoleId} ${str.voiceSavedSuffix}")
       } finally {
         isSubmitting = false
+      }
+    }
+  }
+
+  fun deleteFalseSurvey(surveyId: String, poleId: String, isPendingOffline: Boolean, onDone: () -> Unit = {}) {
+    val s = session ?: return
+    val str = AppStrings.forLang(lang)
+    if (isDeletingSurvey) return
+
+    if (isPendingOffline) {
+      val remaining = offlineQueue.filterNot {
+        (surveyId.isNotBlank() && it.surveyId == surveyId) ||
+          (poleId.isNotBlank() && it.localPoleId == poleId)
+      }
+      repo.saveOfflineQueue(remaining)
+      offlineQueue = remaining
+      rapidRecentSaved = rapidRecentSaved.filterNot {
+        (surveyId.isNotBlank() && it.surveyId == surveyId) ||
+          (poleId.isNotBlank() && it.poleId == poleId)
+      }
+      if (rapidSavedCount > 0) rapidSavedCount = (rapidSavedCount - 1).coerceAtLeast(0)
+      if (rapidRecentSaved.firstOrNull() == null) rapidLastSavedLabel = ""
+      duplicateMatch = null
+      toastMessage = "${str.poleDeletedMsg} ($poleId)"
+      onDone()
+      return
+    }
+
+    viewModelScope.launch {
+      isDeletingSurvey = true
+      try {
+        val out = repo.deleteSurvey(surveyId, poleId, s)
+        if (!out.ok) {
+          throw IllegalStateException(out.error.ifBlank { t("Delete failed", "நீக்க முடியவில்லை") })
+        }
+        val removedPole = out.deletedPoleId.ifBlank { poleId }
+        val removedId = out.deletedSurveyId.ifBlank { surveyId }
+        rapidRecentSaved = rapidRecentSaved.filterNot {
+          (removedId.isNotBlank() && it.surveyId == removedId) ||
+            (removedPole.isNotBlank() && it.poleId.equals(removedPole, ignoreCase = true))
+        }
+        mapMarkers = mapMarkers.filterNot { it.poleId.equals(removedPole, ignoreCase = true) }
+        dashboardData = dashboardData?.let { d ->
+          d.copy(
+            history = d.history.filterNot {
+              (removedId.isNotBlank() && it.surveyId == removedId) ||
+                (removedPole.isNotBlank() && it.poleId.equals(removedPole, ignoreCase = true))
+            }
+          )
+        }
+        if (out.nextPoleId.isNotBlank()) nextPoleSerial = out.nextPoleId
+        if (rapidSavedCount > 0) rapidSavedCount = (rapidSavedCount - 1).coerceAtLeast(0)
+        if (rapidRecentSaved.isEmpty()) rapidLastSavedLabel = ""
+        duplicateMatch = null
+        toastMessage = "${str.poleDeletedMsg} ($removedPole)"
+        refreshSurveyorDashboard(silent = true)
+        refreshMapMarkers()
+        onDone()
+      } catch (tErr: Throwable) {
+        toastMessage = tErr.message ?: t("Unable to delete survey", "கணக்கெடுப்பை நீக்க முடியவில்லை")
+      } finally {
+        isDeletingSurvey = false
       }
     }
   }
