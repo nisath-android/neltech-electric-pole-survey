@@ -36,9 +36,23 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Accept Android SDK licenses
+      - name: Set up Android SDK & licenses
         run: |
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          SDKMANAGER="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/cmdline-tools" -path "*/bin/sdkmanager" -type f -executable | sort -V | tail -n 1)
+          fi
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "Unable to locate sdkmanager"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          for attempt in 1 2 3; do
+            "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "SDK package installation attempt ${attempt} failed; retrying in 15s..."
+            sleep 15
+          done
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
