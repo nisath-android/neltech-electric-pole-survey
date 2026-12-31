@@ -37,6 +37,7 @@ import com.example.neltechpolesurvey.data.SurveyHistoryItem
 import com.example.neltechpolesurvey.data.SurveyRepository
 import com.example.neltechpolesurvey.data.SurveyorDashboardData
 import com.example.neltechpolesurvey.data.UserSession
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -447,9 +448,11 @@ class MainScreenViewModel(
   }
 
   fun updateConnectivityState(online: Boolean) {
-    isOnlineNow = online
-    if (online && autoSyncEnabled && offlineQueue.isNotEmpty() && session?.role == "SURVEYOR") {
-      syncOfflineQueue(silent = true)
+    viewModelScope.launch(Dispatchers.Main.immediate) {
+      isOnlineNow = online
+      if (online && autoSyncEnabled && offlineQueue.isNotEmpty() && session?.role == "SURVEYOR") {
+        syncOfflineQueue(silent = true)
+      }
     }
   }
 

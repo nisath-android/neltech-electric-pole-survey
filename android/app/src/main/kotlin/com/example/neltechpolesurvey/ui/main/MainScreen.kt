@@ -19,6 +19,8 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -194,20 +196,21 @@ fun MainScreen(
   val voiceHelper = remember { VoiceGuideHelper(context.applicationContext) }
   DisposableEffect(Unit) {
     stepTracker.start()
+    val mainHandler = Handler(Looper.getMainLooper())
     val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     val netCb = object : ConnectivityManager.NetworkCallback() {
       override fun onAvailable(network: Network) {
-        vm.updateConnectivityState(true)
+        mainHandler.post { vm.updateConnectivityState(true) }
       }
 
       override fun onLost(network: Network) {
-        vm.updateConnectivityState(vm.repo.isNetworkAvailable())
+        mainHandler.post { vm.updateConnectivityState(vm.repo.isNetworkAvailable()) }
       }
 
       override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
         val online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
           caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        vm.updateConnectivityState(online)
+        mainHandler.post { vm.updateConnectivityState(online) }
       }
     }
     runCatching {
@@ -3897,9 +3900,10 @@ private fun RapidSurveyOverlay(
         .fillMaxSize()
         .statusBarsPadding()
         .navigationBarsPadding()
+        .verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp, vertical = 12.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.SpaceBetween
+      verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
       // Top Header + Riding Mode / Hardware Button Pill + Live GPS & Speed Card
       Column(

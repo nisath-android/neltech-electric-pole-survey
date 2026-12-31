@@ -170,6 +170,8 @@ class SurveyRepository(private val context: Context) {
     }.getOrDefault(emptyList())
   }
 
+  private fun finiteOrZero(v: Double): Double = if (v.isFinite()) v else 0.0
+
   fun saveOfflineQueue(list: List<OfflinePendingSurvey>) {
     val arr = JSONArray()
     list.forEach { q ->
@@ -179,8 +181,8 @@ class SurveyRepository(private val context: Context) {
         put("surveyorName", q.surveyorName)
         put("localPoleId", q.localPoleId)
         put("poleType", q.poleType)
-        put("lat", q.lat)
-        put("lng", q.lng)
+        put("lat", finiteOrZero(q.lat))
+        put("lng", finiteOrZero(q.lng))
         put("accuracy", q.accuracy)
         put("street", q.street)
         put("area", q.area)
@@ -192,12 +194,12 @@ class SurveyRepository(private val context: Context) {
         put("stepDelta", q.stepDelta)
         put("isMockLocation", q.isMockLocation)
         put("createdAt", q.createdAt)
-        q.altitudeMeters?.let { put("altitudeMeters", it) }
+        q.altitudeMeters?.takeIf { it.isFinite() }?.let { put("altitudeMeters", it) }
         put("provider", q.provider)
         put("sampleCount", q.sampleCount)
         q.satellitesUsed?.let { put("satellitesUsed", it) }
         q.dualFrequencyDetected?.let { put("dualFrequencyDetected", it) }
-        put("speedMps", q.speedMps.toDouble())
+        put("speedMps", finiteOrZero(q.speedMps.toDouble()))
         put("locationAgeMs", q.locationAgeMs)
         put("locationQuality", q.locationQuality)
         put("captureDurationMs", q.captureDurationMs)
@@ -208,13 +210,13 @@ class SurveyRepository(private val context: Context) {
     prefs.edit().putString("offline_queue", arr.toString()).commit()
   }
 
-  fun isNetworkAvailable(): Boolean {
-    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
-    val net = cm.activeNetwork ?: return false
-    val caps = cm.getNetworkCapabilities(net) ?: return false
-    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+  fun isNetworkAvailable(): Boolean = runCatching {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return@runCatching false
+    val net = cm.activeNetwork ?: return@runCatching false
+    val caps = cm.getNetworkCapabilities(net) ?: return@runCatching false
+    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
       caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-  }
+  }.getOrDefault(false)
 
   fun getAutoSyncEnabled(): Boolean = prefs.getBoolean("auto_sync_enabled", true)
 
@@ -262,8 +264,8 @@ class SurveyRepository(private val context: Context) {
       arr.put(JSONObject().apply {
         put("poleId", m.poleId)
         put("poleType", m.poleType)
-        put("lat", m.lat)
-        put("lng", m.lng)
+        put("lat", finiteOrZero(m.lat))
+        put("lng", finiteOrZero(m.lng))
         put("isOwn", m.isOwn)
       })
     }
@@ -619,8 +621,8 @@ class SurveyRepository(private val context: Context) {
         put("surveyorId", item.surveyorId)
         put("surveyor", item.surveyorName)
         put("email", email)
-        put("lat", item.lat)
-        put("lng", item.lng)
+        put("lat", finiteOrZero(item.lat))
+        put("lng", finiteOrZero(item.lng))
         put("accuracy", item.accuracy)
         put("poleType", item.poleType)
         put("street", item.street)
@@ -631,12 +633,12 @@ class SurveyRepository(private val context: Context) {
         put("stepCount", item.stepCount.toString())
         put("stepDelta", item.stepDelta.toString())
         put("isMockLocation", item.isMockLocation)
-        item.altitudeMeters?.let { put("altitude_meters", it) }
+        item.altitudeMeters?.takeIf { it.isFinite() }?.let { put("altitude_meters", it) }
         put("provider", item.provider)
         put("sample_count", item.sampleCount)
         item.satellitesUsed?.let { put("satellites_used", it) }
         item.dualFrequencyDetected?.let { put("dual_frequency_detected", it) }
-        put("speed_mps", item.speedMps.toDouble())
+        put("speed_mps", finiteOrZero(item.speedMps.toDouble()))
         put("location_age_ms", item.locationAgeMs)
         put("location_quality", item.locationQuality)
         put("capture_duration_ms", item.captureDurationMs)
@@ -767,9 +769,9 @@ class SurveyRepository(private val context: Context) {
 
   fun saveLastAutoLocation(lat: Double, lng: Double, accuracy: Float, address: String) {
     val j = JSONObject().apply {
-      put("lat", lat)
-      put("lng", lng)
-      put("accuracy", accuracy.toDouble())
+      put("lat", finiteOrZero(lat))
+      put("lng", finiteOrZero(lng))
+      put("accuracy", finiteOrZero(accuracy.toDouble()))
       put("address", address)
       put("savedAt", System.currentTimeMillis())
     }

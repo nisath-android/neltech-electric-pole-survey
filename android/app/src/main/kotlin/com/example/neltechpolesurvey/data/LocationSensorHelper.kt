@@ -120,7 +120,8 @@ class KalmanLocationFilter(private val qMetersPerSec: Float = 1.5f) {
     timestampMs: Long,
     isMoving: Boolean = false
   ): Boolean {
-    val acc = accuracyMeters.coerceAtLeast(1.0f)
+    if (!sampleLat.isFinite() || !sampleLng.isFinite()) return false
+    val acc = (if (accuracyMeters.isFinite()) accuracyMeters else 50.0f).coerceAtLeast(1.0f)
     if (count >= 1) {
       // Reject clear outliers when stationary or orders of magnitude worse than best fix
       if (count >= 2 && acc > bestAccuracy * 3.0f && acc > 25.0f) return false
@@ -591,6 +592,18 @@ object FastLocationFetcher {
     val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
     if (lm == null || !isLocationEnabled(context)) {
       onError("Please turn ON GPS / Location")
+      return RapidStreamHandle {}
+    }
+    val hasFine = androidx.core.content.ContextCompat.checkSelfPermission(
+      context,
+      android.Manifest.permission.ACCESS_FINE_LOCATION
+    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    val hasCoarse = androidx.core.content.ContextCompat.checkSelfPermission(
+      context,
+      android.Manifest.permission.ACCESS_COARSE_LOCATION
+    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    if (!hasFine && !hasCoarse) {
+      onError("Please allow Location permission")
       return RapidStreamHandle {}
     }
 

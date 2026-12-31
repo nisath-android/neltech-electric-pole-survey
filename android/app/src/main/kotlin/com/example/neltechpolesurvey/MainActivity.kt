@@ -21,6 +21,7 @@ class MainActivity : ComponentActivity() {
   private var rapidVolumeTriggerActive = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    installCrashRecorder()
     super.onCreate(savedInstanceState)
     extractIntentExtras(intent)
     enableEdgeToEdge()
@@ -72,6 +73,20 @@ class MainActivity : ComponentActivity() {
     val tab = intent?.getStringExtra(EXTRA_OPEN_TAB)
     if (!tab.isNullOrBlank()) {
       openTabFromNotif.value = tab
+    }
+  }
+
+  private fun installCrashRecorder() {
+    val prev = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+      runCatching {
+        val trace = android.util.Log.getStackTraceString(throwable)
+        getSharedPreferences("neltech_pole_v2", MODE_PRIVATE)
+          .edit()
+          .putString("last_crash_trace", trace.take(4000))
+          .commit()
+      }
+      prev?.uncaughtException(thread, throwable)
     }
   }
 
