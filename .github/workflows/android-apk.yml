@@ -43,11 +43,26 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Debug APK
+      - name: Build Debug & Signed Release APK (when keystore secret configured)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
+          HAS_SIGNING=0
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && [ -n "${KEYSTORE_PASSWORD}" ] && [ -n "${KEY_ALIAS}" ] && [ -n "${KEY_PASSWORD}" ]; then
+            echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.keystore"
+            export KEYSTORE_FILE="${RUNNER_TEMP}/release.keystore"
+            HAS_SIGNING=1
+          fi
           for attempt in 1 2; do
-            ./gradlew assembleDebug --no-daemon --max-workers=2 && break
+            if [ "$HAS_SIGNING" -eq 1 ]; then
+              ./gradlew assembleDebug assembleRelease bundleRelease --no-daemon --max-workers=2 && break
+            else
+              ./gradlew assembleDebug --no-daemon --max-workers=2 && break
+            fi
             if [ "$attempt" -eq 2 ]; then exit 1; fi
             echo "Gradle build attempt ${attempt} failed; retrying in 15s..."
             sleep 15
@@ -56,14 +71,22 @@ jobs:
       - name: Prepare named APK file
         run: |
           mkdir -p ../dist
-          cp app/build/outputs/apk/debug/app-debug.apk ../dist/neltech-electric-pole-survey-debug.apk
-          ls -lh ../dist/neltech-electric-pole-survey-debug.apk
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk ../dist/neltech-electric-pole-survey-release.apk
+            cp app/build/outputs/apk/release/app-release.apk ../dist/neltech-electric-pole-survey-debug.apk
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk ../dist/neltech-electric-pole-survey-debug.apk
+          fi
+          if [ -f app/build/outputs/bundle/release/app-release.aab ]; then
+            cp app/build/outputs/bundle/release/app-release.aab ../dist/neltech-electric-pole-survey-release.aab
+          fi
+          ls -lh ../dist/
 
       - name: Upload APK as GitHub Actions Artifact
         uses: actions/upload-artifact@v4
         with:
           name: neltech-electric-pole-survey-debug-apk
-          path: dist/neltech-electric-pole-survey-debug.apk
+          path: dist/neltech-electric-pole-survey-*
           if-no-files-found: error
           retention-days: 90
 
@@ -73,13 +96,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view latest --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload latest ../dist/neltech-electric-pole-survey-debug.apk \
+            gh release upload latest ../dist/neltech-electric-pole-survey-* \
               --repo "${{ github.repository }}" --clobber
             gh release edit latest \
               --repo "${{ github.repository }}" \
               --notes "Latest automated Android APK build from main commit ${{ github.sha }}."
           else
-            gh release create latest ../dist/neltech-electric-pole-survey-debug.apk \
+            gh release create latest ../dist/neltech-electric-pole-survey-*.apk \
               --repo "${{ github.repository }}" \
               --title "NelTech Electric Pole Survey APK (Latest)" \
               --notes "Latest automated Android APK build from main commit ${{ github.sha }}."

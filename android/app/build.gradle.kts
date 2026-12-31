@@ -1,8 +1,27 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
 }
+
+val keystorePropsFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply {
+  if (keystorePropsFile.exists()) {
+    keystorePropsFile.inputStream().use { load(it) }
+  }
+}
+
+val releaseStoreFilePath = (System.getenv("KEYSTORE_FILE") ?: keystoreProps.getProperty("storeFile") ?: "").trim()
+val releaseStorePassword = (System.getenv("KEYSTORE_PASSWORD") ?: keystoreProps.getProperty("storePassword") ?: "").trim()
+val releaseKeyAlias = (System.getenv("KEY_ALIAS") ?: keystoreProps.getProperty("keyAlias") ?: "").trim()
+val releaseKeyPassword = (System.getenv("KEY_PASSWORD") ?: keystoreProps.getProperty("keyPassword") ?: "").trim()
+val hasReleaseSigning = releaseStoreFilePath.isNotEmpty() &&
+  file(releaseStoreFilePath).exists() &&
+  releaseStorePassword.isNotEmpty() &&
+  releaseKeyAlias.isNotEmpty() &&
+  releaseKeyPassword.isNotEmpty()
 
 android {
   namespace = "com.neltech.polesurvey"
@@ -15,10 +34,24 @@ android {
     versionName = "3.3.1"
   }
 
+  signingConfigs {
+    if (hasReleaseSigning) {
+      create("release") {
+        storeFile = file(releaseStoreFilePath)
+        storePassword = releaseStorePassword
+        keyAlias = releaseKeyAlias
+        keyPassword = releaseKeyPassword
+      }
+    }
+  }
+
   buildTypes {
     release {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      if (hasReleaseSigning) {
+        signingConfig = signingConfigs.getByName("release")
+      }
     }
   }
   compileOptions {
